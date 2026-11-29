@@ -131,7 +131,7 @@ def get_results(
     applied to the fit.
     """
     # Import DEFit here to avoid circular imports at module load time
-    try:
+    try:  # noqa: SIM105
         from .de_types import DEFit  # noqa: F401
     except ImportError:
         pass

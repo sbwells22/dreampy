@@ -378,45 +378,37 @@ class DEFit:
             n_test = n_coef
 
         # Validate shapes if arrays are populated
-        if self.coefficients.size > 0:
-            if self.coefficients.shape != (n_genes, n_test):
-                raise ValueError(
-                    f"coefficients shape {self.coefficients.shape} != ({n_genes}, {n_test})"
-                )
+        if self.coefficients.size > 0 and self.coefficients.shape != (n_genes, n_test):
+            raise ValueError(
+                f"coefficients shape {self.coefficients.shape} != ({n_genes}, {n_test})"
+            )
 
-        if self.stdev_unscaled.size > 0:
-            if self.stdev_unscaled.shape != (n_genes, n_test):
-                raise ValueError(
-                    f"stdev_unscaled shape {self.stdev_unscaled.shape} != ({n_genes}, {n_test})"
-                )
+        if self.stdev_unscaled.size > 0 and self.stdev_unscaled.shape != (n_genes, n_test):
+            raise ValueError(
+                f"stdev_unscaled shape {self.stdev_unscaled.shape} != ({n_genes}, {n_test})"
+            )
 
-        if self.sigma.size > 0:
-            if self.sigma.shape != (n_genes,):
-                raise ValueError(f"sigma shape {self.sigma.shape} != ({n_genes},)")
+        if self.sigma.size > 0 and self.sigma.shape != (n_genes,):
+            raise ValueError(f"sigma shape {self.sigma.shape} != ({n_genes},)")
 
-        if self.df_resid_eb.size > 0:
-            if self.df_resid_eb.shape != (n_genes,):
-                raise ValueError(f"df_resid_eb shape {self.df_resid_eb.shape} != ({n_genes},)")
+        if self.df_resid_eb.size > 0 and self.df_resid_eb.shape != (n_genes,):
+            raise ValueError(f"df_resid_eb shape {self.df_resid_eb.shape} != ({n_genes},)")
 
-        if self.df_resid_test.size > 0:
-            if self.df_resid_test.shape != (n_genes, n_test):
-                raise ValueError(
-                    f"df_resid_test shape {self.df_resid_test.shape} != ({n_genes}, {n_test})"
-                )
+        if self.df_resid_test.size > 0 and self.df_resid_test.shape != (n_genes, n_test):
+            raise ValueError(
+                f"df_resid_test shape {self.df_resid_test.shape} != ({n_genes}, {n_test})"
+            )
 
-        if self.design_matrix.size > 0:
-            if self.design_matrix.shape != (n_samples, n_coef):
-                raise ValueError(
-                    f"design_matrix shape {self.design_matrix.shape} != ({n_samples}, {n_coef})"
-                )
+        if self.design_matrix.size > 0 and self.design_matrix.shape != (n_samples, n_coef):
+            raise ValueError(
+                f"design_matrix shape {self.design_matrix.shape} != ({n_samples}, {n_coef})"
+            )
 
-        if self.ave_expr.size > 0:
-            if self.ave_expr.shape != (n_genes,):
-                raise ValueError(f"ave_expr shape {self.ave_expr.shape} != ({n_genes},)")
+        if self.ave_expr.size > 0 and self.ave_expr.shape != (n_genes,):
+            raise ValueError(f"ave_expr shape {self.ave_expr.shape} != ({n_genes},)")
 
-        if self.fit_status.size > 0:
-            if self.fit_status.shape != (n_genes,):
-                raise ValueError(f"fit_status shape {self.fit_status.shape} != ({n_genes},)")
+        if self.fit_status.size > 0 and self.fit_status.shape != (n_genes,):
+            raise ValueError(f"fit_status shape {self.fit_status.shape} != ({n_genes},)")
 
         if self.test_space not in ("coef", "contrast"):
             raise ValueError(f"test_space must be 'coef' or 'contrast', got '{self.test_space}'")

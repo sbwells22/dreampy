@@ -2952,7 +2952,7 @@ def fit_models(
 # Exports
 # =============================================================================
 
-__all__ = [
+__all__ = [  # noqa: RUF022
     # Data classes
     "LMMResult",
     "OptimizationDiagnostics",

@@ -237,14 +237,17 @@ def aggregate_pseudobulk(ad: AnnData, groupby: list[str], layer: str | None = No
         X_sparse = X.tocsr() if not isinstance(X, sparse.csr_matrix) else X
 
     # Check for non-integer values and warn
-    if hasattr(X_sparse, "data") and len(X_sparse.data) > 0:
-        if not np.allclose(X_sparse.data, np.round(X_sparse.data)):
-            warnings.warn(
-                "Input contains non-integer values. aggregate_pseudobulk() expects "
-                "raw counts. Non-integer values will be truncated to integers.",
-                UserWarning,
-                stacklevel=2,
-            )
+    if (
+        hasattr(X_sparse, "data")
+        and len(X_sparse.data) > 0
+        and not np.allclose(X_sparse.data, np.round(X_sparse.data))
+    ):
+        warnings.warn(
+            "Input contains non-integer values. aggregate_pseudobulk() expects "
+            "raw counts. Non-integer values will be truncated to integers.",
+            UserWarning,
+            stacklevel=2,
+        )
 
     # Create group identifiers
     group_ids = obs.astype(str).apply(tuple, axis=1)

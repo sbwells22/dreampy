@@ -2009,7 +2009,7 @@ def _estimate_weights_anndata(
 # Exports
 # =============================================================================
 
-__all__ = [
+__all__ = [  # noqa: RUF022
     # Normalization
     "compute_tmm_factors",
     # Gene filtering

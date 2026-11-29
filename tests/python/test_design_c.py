@@ -28,6 +28,7 @@ Edge-case gene categories:
 """
 
 from pathlib import Path
+from typing import ClassVar
 
 import numpy as np
 import pandas as pd
@@ -112,7 +113,7 @@ class TestDesignC:
     ASSAY_NAME = "celltype_A"
 
     # dreampy coef name → R CSV coef name
-    COEF_MAP = {
+    COEF_MAP: ClassVar[dict[str, str]] = {
         "condition_control": "conditioncontrol",
     }
 
@@ -713,8 +714,8 @@ class TestDesignC:
         )
 
         manifest_filt = manifest[manifest["gene"].isin(genes)].set_index("gene")
-        effect_t = t_vals[manifest_filt["has_condition_effect"] == True].mean()
-        null_t = t_vals[manifest_filt["has_condition_effect"] == False].mean()
+        effect_t = t_vals[manifest_filt["has_condition_effect"]].mean()
+        null_t = t_vals[~manifest_filt["has_condition_effect"]].mean()
 
         assert effect_t > null_t, (
             f"Effect genes mean |t| ({effect_t:.3f}) should exceed "
