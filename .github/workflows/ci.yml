@@ -1,0 +1,186 @@
+# Continuous integration for dreampy.
+#
+# Three jobs:
+#   lint          ruff 0.15.5 on src/ and tests/. Blocking.
+#   test (macOS)  suite in the locked test environment. Informational for now.
+#   test (Linux)  suite in the test environment. Informational for now.
+#
+# A test job builds its environment from its platform lock when that file
+# exists in envs/, and from envs/test.yml when it does not. Each run uploads
+# the environment it resolved, so a platform's first run produces its lock.
+#
+# "Informational" means continue-on-error: a failing test job is shown as
+# failed but does not fail the workflow. Remove that line from a job to make
+# it blocking.
+
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - "release/**"
+  pull_request:
+    branches:
+      - main
+      - "release/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Lint (ruff 0.15.5)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install ruff
+        run: pipx install ruff==0.15.5
+
+      - name: Show ruff version
+        run: ruff --version
+
+      - name: Lint
+        run: ruff check src tests
+
+      - name: Check formatting
+        run: ruff format --check src tests
+
+  test:
+    name: Test (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    # Informational until the measurement run has been reviewed.
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: osx-arm64
+            runner: macos-latest
+            lock: envs/test_lock_osx_arm64_explicit.txt
+          - platform: linux-64
+            runner: ubuntu-latest
+            lock: envs/test_lock_linux_64_explicit.txt
+    defaults:
+      run:
+        # A login shell, so that conda is initialised in every step.
+        shell: bash -el {0}
+    env:
+      # Linear algebra runs single-threaded on every host.
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      VECLIB_MAXIMUM_THREADS: "1"
+      LOCK: ${{ matrix.lock }}
+      PLATFORM: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Set up conda (Miniforge)
+        uses: conda-incubator/setup-miniconda@v3
+        with:
+          miniforge-version: latest
+          activate-environment: ""
+          auto-activate-base: true
+
+      - name: Show host and conda
+        run: |
+          uname -sm
+          conda info
+
+      - name: Create environment from the platform lock
+        if: hashFiles(matrix.lock) != ''
+        run: |
+          echo "Building from $LOCK"
+          conda create --yes --name dreampy-test --file "$LOCK"
+          conda activate dreampy-test
+          python -m pip install --no-deps --requirement envs/test_lock_pip.txt
+
+      - name: Create environment from envs/test.yml (no lock for this platform yet)
+        if: hashFiles(matrix.lock) == ''
+        run: |
+          echo "No lock at $LOCK; resolving from envs/test.yml"
+          conda env create --file envs/test.yml
+
+      - name: Record the resolved environment
+        run: |
+          conda activate dreampy-test
+          mkdir -p resolved-env
+          conda list --explicit > "resolved-env/test_lock_${PLATFORM//-/_}_explicit.txt"
+          conda list > resolved-env/conda_list.txt
+          python -m pip list --format=freeze > resolved-env/pip_list.txt
+          cat resolved-env/conda_list.txt
+
+      - name: Install dreampy
+        run: |
+          conda activate dreampy-test
+          python -m pip install --no-deps .
+
+      - name: Require Py-BOBYQA
+        # Without it the fitter falls back to another optimiser without failing.
+        run: |
+          conda activate dreampy-test
+          python -c "import pybobyqa; print('Py-BOBYQA', pybobyqa.__version__)"
+
+      - name: Show what is being tested
+        run: |
+          conda activate dreampy-test
+          python -c "import dreampy; print('dreampy', dreampy.__version__, 'from', dreampy.__file__)"
+          python -m threadpoolctl -i numpy scipy
+
+      - name: Run the test suite
+        run: |
+          conda activate dreampy-test
+          mkdir -p test-results
+          python -m pytest -ra --junitxml=test-results/junit.xml
+
+      - name: Summarise the results
+        if: always()
+        # Uses the base Python, so it still reports when the environment failed to build.
+        run: |
+          python - <<'EOF'
+          import os
+          import xml.etree.ElementTree as ET
+
+          path = "test-results/junit.xml"
+          lines = [f"### Tests on {os.environ['PLATFORM']}", ""]
+          if not os.path.exists(path):
+              lines.append("No test results were produced. A step before the suite failed.")
+          else:
+              root = ET.parse(path).getroot()
+              suites = [root] if root.tag == "testsuite" else list(root)
+              total = sum(int(s.get("tests", 0)) for s in suites)
+              failed = sum(int(s.get("failures", 0)) for s in suites)
+              errors = sum(int(s.get("errors", 0)) for s in suites)
+              skipped = sum(int(s.get("skipped", 0)) for s in suites)
+              passed = total - failed - errors - skipped
+              lines.append(
+                  f"{passed} passed, {failed} failed, {errors} errors, "
+                  f"{skipped} skipped, of {total}."
+              )
+              for case in root.iter("testcase"):
+                  if case.find("failure") is not None or case.find("error") is not None:
+                      lines.append(f"- `{case.get('classname')}::{case.get('name')}`")
+          text = "\n".join(lines) + "\n"
+          print(text)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
+              out.write(text)
+          EOF
+
+      - name: Upload test results and the resolved environment
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-${{ matrix.platform }}
+          path: |
+            test-results/
+            resolved-env/
+          if-no-files-found: warn
