@@ -223,7 +223,7 @@ def aggregate_pseudobulk(ad: AnnData, groupby: list[str], layer: str | None = No
     validate_assay(ad, layer)
 
     obs = ad.obs[groupby].copy()
- 
+
     # Get expression matrix
     if layer is None:
         X = ad.X
@@ -242,10 +242,11 @@ def aggregate_pseudobulk(ad: AnnData, groupby: list[str], layer: str | None = No
             warnings.warn(
                 "Input contains non-integer values. aggregate_pseudobulk() expects "
                 "raw counts. Non-integer values will be truncated to integers.",
-                UserWarning, stacklevel=2
+                UserWarning,
+                stacklevel=2,
             )
 
-    # Create group identifiers 
+    # Create group identifiers
     group_ids = obs.astype(str).apply(tuple, axis=1)
 
     # Find unique groups and their indices

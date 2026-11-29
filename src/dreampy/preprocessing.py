@@ -9,6 +9,7 @@ This module provides the Tier 1 preprocessing pipeline:
 
 These functions can be used standalone or composed into custom pipelines.
 """
+
 from __future__ import annotations
 
 import warnings
@@ -440,7 +441,7 @@ def lowess_smooth(
             warnings.warn(
                 "skmisc not available for automatic span selection. "
                 "Falling back to span=0.5. Install with: pip install scikit-misc",
-                stacklevel=2
+                stacklevel=2,
             )
             return lowess_r(x, y, f=0.5, nsteps=3, delta=None)
     else:
@@ -998,7 +999,8 @@ def _filter_by_expr_anndata(
             warnings.warn(
                 "filter_by_expr: No genes passed filtering criteria. "
                 "Consider relaxing min_count or min_prop parameters.",
-                UserWarning, stacklevel=2
+                UserWarning,
+                stacklevel=2,
             )
 
         if not quiet:
@@ -1051,7 +1053,8 @@ def _filter_by_expr_anndata(
                 warnings.warn(
                     f"filter_by_expr: No genes passed filtering for assay '{assay}'. "
                     "Consider relaxing min_count or min_prop parameters.",
-                    UserWarning, stacklevel=2
+                    UserWarning,
+                    stacklevel=2,
                 )
 
             if not quiet:
@@ -1436,7 +1439,8 @@ def _log2cpm_anndata(
         warnings.warn(
             "log2cpm: pb.X does not appear to contain count data "
             "(values are not non-negative integers).",
-            UserWarning, stacklevel=2
+            UserWarning,
+            stacklevel=2,
         )
 
     # Apply transformation
@@ -1781,8 +1785,10 @@ def _estimate_weights_array(
         print(f"estimate_weights: {n_kept}/{n_genes} genes converged with valid sigma")
 
     if n_kept < 3:
-        warnings.warn(f"Too few genes with valid model fits ({n_kept}). Returning uniform weights.",
-                      stacklevel=2)
+        warnings.warn(
+            f"Too few genes with valid model fits ({n_kept}). Returning uniform weights.",
+            stacklevel=2,
+        )
         return np.ones((n_genes, n_samples)), {}
 
     # Compute voom plot coordinates
@@ -1834,7 +1840,7 @@ def _estimate_weights_array(
         warnings.warn(
             f"Maximum precision weight is {max_weight:.2e}, suggesting poor smoothing. "
             "Consider adjusting span parameter.",
-            stacklevel=2
+            stacklevel=2,
         )
 
     trend_info = {
@@ -1924,7 +1930,7 @@ def _estimate_weights_anndata(
                 "lib_size not found in pb.obs, computing from pb.layers['counts']. "
                 "Note: lib_size should be computed BEFORE gene filtering for accurate "
                 "normalization. Consider running compute_tmm_factors() earlier in the pipeline.",
-                stacklevel=2
+                stacklevel=2,
             )
             counts_matrix = pb.layers["counts"]
             if hasattr(counts_matrix, "toarray"):

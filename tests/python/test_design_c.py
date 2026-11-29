@@ -79,14 +79,14 @@ def assert_allclose_finite(actual, expected, label="", **kwargs):
     nan_actual = ~np.isfinite(actual)
     nan_expected = ~np.isfinite(expected)
     np.testing.assert_array_equal(
-        nan_actual, nan_expected,
-        err_msg=f"{label}: NaN/Inf locations differ between Python and R"
+        nan_actual, nan_expected, err_msg=f"{label}: NaN/Inf locations differ between Python and R"
     )
 
     finite = np.isfinite(actual) & np.isfinite(expected)
     if finite.any():
         np.testing.assert_allclose(
-            actual[finite], expected[finite],
+            actual[finite],
+            expected[finite],
             err_msg=f"{label}: values differ",
             **kwargs,
         )
@@ -151,8 +151,8 @@ class TestDesignC:
         pb.obs["n_cells"] = 100
 
         results = {}
-        results["all_gene_names"] = list(counts_df.index)       # 300 genes
-        results["sample_names"] = list(counts_df.columns)        # 30 samples
+        results["all_gene_names"] = list(counts_df.index)  # 300 genes
+        results["sample_names"] = list(counts_df.columns)  # 30 samples
 
         # --- Step 2: TMM normalization (all 300 genes) ---
         pb = dp.compute_tmm_factors(pb, assay_col="assays")
@@ -169,14 +169,13 @@ class TestDesignC:
         results["log2cpm"] = pb.X.copy()
 
         # --- Step 5: Voom weights ---
-        pb = dp.estimate_weights(
-            pb, self.FORMULA, reml=False, n_jobs=-1, span=0.5
-        )
+        pb = dp.estimate_weights(pb, self.FORMULA, reml=False, n_jobs=-1, span=0.5)
         results["weights"] = pb.layers["weights"].copy()
 
         # --- Step 6: Satterthwaite fit ---
         fit = dp.fit_models(
-            pb, self.FORMULA,
+            pb,
+            self.FORMULA,
             reml=True,
             n_jobs=-1,
             assay_name=self.ASSAY_NAME,
@@ -190,7 +189,7 @@ class TestDesignC:
 
         # --- Metadata for downstream tests ---
         results["pb"] = pb
-        results["gene_names"] = list(pb.var_names)               # 292 genes
+        results["gene_names"] = list(pb.var_names)  # 292 genes
 
         return results
 
@@ -273,9 +272,11 @@ class TestDesignC:
         all_genes = pipeline["all_gene_names"]
         mask_python = np.array([g in kept for g in all_genes])
 
-        mask_r = ref["keep"].map(
-            {"TRUE": True, "FALSE": False, True: True, False: False}
-        ).values.astype(bool)
+        mask_r = (
+            ref["keep"]
+            .map({"TRUE": True, "FALSE": False, True: True, False: False})
+            .values.astype(bool)
+        )
 
         np.testing.assert_array_equal(mask_python, mask_r)
 
@@ -315,9 +316,7 @@ class TestDesignC:
         assert python_vals.shape == ref_vals.shape, (
             f"log2CPM shape mismatch: Python {python_vals.shape} vs R {ref_vals.shape}"
         )
-        assert_allclose_finite(
-            python_vals, ref_vals, label="log2CPM", **TOL_LOG2CPM
-        )
+        assert_allclose_finite(python_vals, ref_vals, label="log2CPM", **TOL_LOG2CPM)
 
     # =================================================================
     # Voom weights
@@ -335,9 +334,7 @@ class TestDesignC:
         assert python_vals.shape == ref_vals.shape, (
             f"Voom weights shape mismatch: Python {python_vals.shape} vs R {ref_vals.shape}"
         )
-        assert_allclose_finite(
-            python_vals, ref_vals, label="voom_weights", **TOL_VOOM_WEIGHTS
-        )
+        assert_allclose_finite(python_vals, ref_vals, label="voom_weights", **TOL_VOOM_WEIGHTS)
 
     def test_voom_weights_positive(self, pipeline):
         """All voom weights must be strictly positive."""
@@ -411,9 +408,7 @@ class TestDesignC:
         truly_failed = failed & ~boundary
         if truly_failed.any():
             failed_genes = np.array(pipeline["gene_names"])[truly_failed]
-            pytest.fail(
-                f"{truly_failed.sum()} genes failed: {list(failed_genes[:10])}"
-            )
+            pytest.fail(f"{truly_failed.sum()} genes failed: {list(failed_genes[:10])}")
 
     # -----------------------------------------------------------------
     # Theta (variance components) — two RE keys
@@ -651,8 +646,7 @@ class TestDesignC:
                 )
 
         assert n_both_zero >= 3, (
-            f"Expected ≥3 of 5 both_boundary_theta genes to have both θ≈0, "
-            f"got {n_both_zero}"
+            f"Expected ≥3 of 5 both_boundary_theta genes to have both θ≈0, got {n_both_zero}"
         )
 
     def test_site_only_genes(self, pipeline):
@@ -674,8 +668,7 @@ class TestDesignC:
 
         assert len(site_thetas) > 0, "No site_only genes found"
         assert np.mean(site_thetas) > 0.3, (
-            f"site_only genes mean site θ={np.mean(site_thetas):.4f}, "
-            f"expected > 0.3"
+            f"site_only genes mean site θ={np.mean(site_thetas):.4f}, expected > 0.3"
         )
 
     def test_both_high_var_genes(self, pipeline):

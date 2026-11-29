@@ -13,6 +13,7 @@ References:
 - variancePartition::topTable()
 - dreamlet::topTable()
 """
+
 from __future__ import annotations
 from typing import TYPE_CHECKING
 
@@ -130,7 +131,7 @@ def get_results(
     """
     # Import DEFit here to avoid circular imports at module load time
     try:
-        from .de_types import DEFit # noqa: F401
+        from .de_types import DEFit  # noqa: F401
     except ImportError:
         pass
 

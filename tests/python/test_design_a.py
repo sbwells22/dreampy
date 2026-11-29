@@ -76,14 +76,14 @@ def assert_allclose_finite(actual, expected, label="", **kwargs):
     nan_actual = ~np.isfinite(actual)
     nan_expected = ~np.isfinite(expected)
     np.testing.assert_array_equal(
-        nan_actual, nan_expected,
-        err_msg=f"{label}: NaN/Inf locations differ between Python and R"
+        nan_actual, nan_expected, err_msg=f"{label}: NaN/Inf locations differ between Python and R"
     )
 
     finite = np.isfinite(actual) & np.isfinite(expected)
     if finite.any():
         np.testing.assert_allclose(
-            actual[finite], expected[finite],
+            actual[finite],
+            expected[finite],
             err_msg=f"{label}: values differ",
             **kwargs,
         )
@@ -143,8 +143,8 @@ class TestDesignA:
         pb.obs["n_cells"] = 100
 
         results = {}
-        results["all_gene_names"] = list(counts_df.index)       # 200 genes
-        results["sample_names"] = list(counts_df.columns)        # 20 samples
+        results["all_gene_names"] = list(counts_df.index)  # 200 genes
+        results["sample_names"] = list(counts_df.columns)  # 20 samples
 
         # --- Step 2: TMM normalization (all 200 genes) ---
         pb = dp.compute_tmm_factors(pb, assay_col="assays")
@@ -161,14 +161,13 @@ class TestDesignA:
         results["log2cpm"] = pb.X.copy()
 
         # --- Step 5: Voom weights ---
-        pb = dp.estimate_weights(
-            pb, self.FORMULA, reml=False, n_jobs=-1, span=0.5
-        )
+        pb = dp.estimate_weights(pb, self.FORMULA, reml=False, n_jobs=-1, span=0.5)
         results["weights"] = pb.layers["weights"].copy()
 
         # --- Step 6: Model fitting (FE, explicit Satterthwaite) ---
         fit = dp.fit_models(
-            pb, self.FORMULA,
+            pb,
+            self.FORMULA,
             reml=True,
             n_jobs=-1,
             assay_name=self.ASSAY_NAME,
@@ -182,7 +181,7 @@ class TestDesignA:
 
         # --- Metadata for downstream tests ---
         results["pb"] = pb
-        results["gene_names"] = list(pb.var_names)               # 190 genes
+        results["gene_names"] = list(pb.var_names)  # 190 genes
 
         return results
 
@@ -268,9 +267,11 @@ class TestDesignA:
         all_genes = pipeline["all_gene_names"]
         mask_python = np.array([g in kept for g in all_genes])
 
-        mask_r = ref["keep"].map(
-            {"TRUE": True, "FALSE": False, True: True, False: False}
-        ).values.astype(bool)
+        mask_r = (
+            ref["keep"]
+            .map({"TRUE": True, "FALSE": False, True: True, False: False})
+            .values.astype(bool)
+        )
 
         np.testing.assert_array_equal(mask_python, mask_r)
 
@@ -304,9 +305,7 @@ class TestDesignA:
         assert python_vals.shape == ref_vals.shape, (
             f"log2CPM shape mismatch: Python {python_vals.shape} vs R {ref_vals.shape}"
         )
-        assert_allclose_finite(
-            python_vals, ref_vals, label="log2CPM", **TOL_LOG2CPM
-        )
+        assert_allclose_finite(python_vals, ref_vals, label="log2CPM", **TOL_LOG2CPM)
 
     # -----------------------------------------------------------------
     # Stage: Voom weights
@@ -325,9 +324,7 @@ class TestDesignA:
         assert python_vals.shape == ref_vals.shape, (
             f"Voom weights shape mismatch: Python {python_vals.shape} vs R {ref_vals.shape}"
         )
-        assert_allclose_finite(
-            python_vals, ref_vals, label="voom_weights", **TOL_VOOM_WEIGHTS
-        )
+        assert_allclose_finite(python_vals, ref_vals, label="voom_weights", **TOL_VOOM_WEIGHTS)
 
     def test_voom_weights_positive(self, pipeline):
         """All voom weights must be strictly positive."""
@@ -399,9 +396,7 @@ class TestDesignA:
         failed = fit.fit_status != FitStatus.SUCCESS
         if failed.any():
             failed_genes = np.array(pipeline["gene_names"])[failed]
-            pytest.fail(
-                f"{failed.sum()} genes failed: {list(failed_genes[:10])}"
-            )
+            pytest.fail(f"{failed.sum()} genes failed: {list(failed_genes[:10])}")
 
     # -----------------------------------------------------------------
     # FE-specific df checks
@@ -497,9 +492,7 @@ class TestDesignA:
         r_df_total = ref.loc[genes, "df_total"].values
 
         # df_total should be uniform for Design A
-        assert ref["df_total"].nunique() == 1, (
-            f"R df_total not uniform: {ref['df_total'].unique()}"
-        )
+        assert ref["df_total"].nunique() == 1, f"R df_total not uniform: {ref['df_total'].unique()}"
 
         for j in range(fit_eb.df_total.shape[1]):
             assert_allclose_finite(
@@ -595,6 +588,5 @@ class TestDesignA:
             if gene in ref.index:
                 adj_p = ref.loc[gene, "adj_p_conditioncontrol"]
                 assert adj_p > 0.05, (
-                    f"{gene} (null_moderate) has adj_p={adj_p:.4f}, "
-                    f"expected > 0.05"
+                    f"{gene} (null_moderate) has adj_p={adj_p:.4f}, expected > 0.05"
                 )
