@@ -1,17 +1,15 @@
 # Continuous integration for dreampy.
 #
 # Three jobs:
-#   lint          ruff 0.15.5 on src/ and tests/. Blocking.
-#   test (macOS)  suite in the locked test environment. Informational for now.
-#   test (Linux)  suite in the test environment. Informational for now.
+#   lint          ruff 0.15.5 on src/ and tests/.
+#   test (macOS)  suite in the locked test environment.
+#   test (Linux)  suite in the locked test environment.
+#
+# All three are blocking: a failure in any of them fails the workflow.
 #
 # A test job builds its environment from its platform lock when that file
 # exists in envs/, and from envs/test.yml when it does not. Each run uploads
 # the environment it resolved, so a platform's first run produces its lock.
-#
-# "Informational" means continue-on-error: a failing test job is shown as
-# failed but does not fail the workflow. Remove that line from a job to make
-# it blocking.
 
 name: CI
 
@@ -57,8 +55,6 @@ jobs:
     name: Test (${{ matrix.platform }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
-    # Informational until the measurement run has been reviewed.
-    continue-on-error: true
     strategy:
       fail-fast: false
       matrix:
