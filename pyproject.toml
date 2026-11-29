@@ -36,6 +36,7 @@ dev = [
     "mypy>=1.0.0",
     "ipython>=8.0.0",
     "jupyter>=1.0.0",
+    "ruff==0.15.5",
 ]
 
 [project.urls]
