@@ -20,12 +20,12 @@ Design A specifics:
   - squeezeVar dispatches into legacy (equal-df) mode
 """
 
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import pytest
 from anndata import AnnData
-from pathlib import Path
-from numpy.testing import assert_allclose
 
 import dreampy as dp
 

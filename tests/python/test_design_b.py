@@ -24,12 +24,12 @@ Edge-case gene categories:
   - site_condition_corr (236–240): site effect correlated with condition.
 """
 
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import pytest
 from anndata import AnnData
-from pathlib import Path
-from numpy.testing import assert_allclose
 
 import dreampy as dp
 

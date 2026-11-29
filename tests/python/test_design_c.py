@@ -27,12 +27,12 @@ Edge-case gene categories:
   - both_high_var (281–285): true site σ=1.5, batch σ=1.5. Both θ large.
 """
 
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import pytest
 from anndata import AnnData
-from pathlib import Path
-from numpy.testing import assert_allclose
 
 import dreampy as dp
 
