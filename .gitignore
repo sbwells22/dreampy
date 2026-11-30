@@ -34,7 +34,7 @@ MANIFEST
 
 # Installer logs
 pip-log.txt
-pip-delete-this-directory.txt
+pip-delete-this-directory
 
 # Unit test / coverage reports
 htmlcov/
@@ -231,3 +231,4 @@ baseline_*.txt
 
 test_scripts
 .DS_Store
+dreampy.code-workspace

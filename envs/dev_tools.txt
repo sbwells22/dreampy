@@ -1,0 +1,42 @@
+# Development tools for dreampy, installed on top of the macOS test lock.
+#
+# The test lock fixes the numerical packages the suite runs on. This file adds
+# what is needed to develop: lint, notebooks, plotting, and scanpy for the
+# tutorial. Versions are those of the environment that produced the 0.1.1
+# baseline (envs/env_0_1_1_baseline_explicit_osx_arm64.txt).
+#
+# To build the development environment (run from the repository root):
+#
+#   conda create --name dreampy-dev --file envs/test_lock_osx_arm64_explicit.txt
+#   conda activate dreampy-dev
+#   python -m pip install --no-deps --requirement envs/test_lock_pip.txt
+#   conda install --name dreampy-dev --override-channels --channel conda-forge \
+#       --freeze-installed --file envs/dev_tools.txt
+#   python -m pip install --no-deps --editable .
+#
+# --freeze-installed keeps every package of the lock as it is. If conda cannot
+# add a tool without changing one, it stops and says so.
+
+# Lint and type checking
+ruff=0.15.5
+mypy=1.19.1
+
+# Tests
+pytest-cov=7.0.0
+
+# Tutorial and analysis
+scanpy=1.12
+
+# Plotting
+matplotlib=3.10.8
+seaborn=0.13.2
+matplotlib-venn=1.1.2
+
+# Notebooks
+jupyter=1.1.1
+jupyterlab=4.5.6
+ipykernel=7.2.0
+
+# Version control, as in envs/env.yml
+git=2.53.0
+git-lfs=3.7.1

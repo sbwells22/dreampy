@@ -22,7 +22,7 @@ FILENAME="perez2022.h5ad"
 # TODO: populate after first verified download
 SHA256="7ba85edbdc033a9aeeecabe7a1cfcb0660282cc24b04f49fb52dd3825052c620"
 
-OUTDIR="${1:-../data/perez2022}"
+OUTDIR="${1:-./validation/data/perez2022}"
 OUTPATH="${OUTDIR}/${FILENAME}"
 
 mkdir -p "${OUTDIR}"

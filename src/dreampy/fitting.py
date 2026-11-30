@@ -33,16 +33,18 @@ References
 - lme4pureR: https://github.com/lme4/lme4pureR
 - Hoffman & Roussos (2024). "dreamlet" R package
 """
+
 from __future__ import annotations
 
 import time
 import warnings
 from dataclasses import dataclass, field
-from typing import Literal, TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 if TYPE_CHECKING:
     import pandas as pd
     from anndata import AnnData
+
     from .de_types import DEFit
 
 import numpy as np
@@ -1972,7 +1974,9 @@ def fit_lmm(
                 return theta_opt, success, result.nf, f"BOBYQA: flag={result.flag}"
 
             except Exception as e:
-                warnings.warn(f"pybobyqa failed ({e}), falling back to scipy.minimize", stacklevel=2)
+                warnings.warn(
+                    f"pybobyqa failed ({e}), falling back to scipy.minimize", stacklevel=2
+                )
 
         # L-BFGS-B fallback
         result = minimize(
@@ -2064,7 +2068,9 @@ def fit_lmm(
             p=p,
         )
     except Exception as e:
-        warnings.warn(f"Trace-based rdf computation failed: {e}. Using classical n-p.", stacklevel=2)
+        warnings.warn(
+            f"Trace-based rdf computation failed: {e}. Using classical n-p.", stacklevel=2
+        )
         df_resid = max(n - p, 0)
 
     # Compute Satterthwaite degrees of freedom if requested
@@ -2125,9 +2131,7 @@ def fit_lmm(
         # Expensive fields (None unless explicitly requested)
         surface_thetas=surface_thetas,
         surface_deviances=surface_deviances,
-        surface_grid_min=np.atleast_1d(surface_grid_min)
-        if surface_grid_min is not None
-        else None,
+        surface_grid_min=np.atleast_1d(surface_grid_min) if surface_grid_min is not None else None,
         theta_path=theta_path,
         deviance_path=deviance_path,
         path_truncated=path_truncated,
@@ -2709,7 +2713,8 @@ def fit_genes_parallel(
             if n_jobs != 1:
                 warnings.warn(
                     "threadpoolctl not available. Parallel execution may cause "
-                    "BLAS thread oversubscription.", stacklevel=2
+                    "BLAS thread oversubscription.",
+                    stacklevel=2,
                 )
             results_unordered = Parallel(n_jobs=n_jobs, backend=backend)(
                 delayed(_fit_one_gene)(i, y_slices[i], w_slices[i]) for i in iterator
@@ -2947,7 +2952,7 @@ def fit_models(
 # Exports
 # =============================================================================
 
-__all__ = [
+__all__ = [  # noqa: RUF022
     # Data classes
     "LMMResult",
     "OptimizationDiagnostics",

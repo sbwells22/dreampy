@@ -11,6 +11,7 @@ Key Functions:
 - eBayes(): Full empirical Bayes moderation pipeline
 """
 
+import warnings
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
@@ -30,8 +31,17 @@ if TYPE_CHECKING:
 # Constants
 # =============================================================================
 
-# Variance floor constant (matches limma behavior)
-VARIANCE_FLOOR_FACTOR = 1e-15  # Floor = VARIANCE_FLOOR_FACTOR * median(sigma^2)
+# Variance floors used when the prior is estimated. Both are multiples of a
+# median, and both are taken from limma 3.66.0.
+#   Equal residual df (fitFDist):             x <- pmax(x, 1e-5 * m)
+#   Unequal residual df (fitFDistUnequalDF1): xpos <- pmax(x, 1e-12 * m)
+VARIANCE_FLOOR_FACTOR = 1e-5
+_UNEQUAL_DF_FLOOR_FACTOR = 1e-12
+
+# limma's warnings about exact-zero variances (fitFDist.R), reused word for word
+# so that a user who searches for one finds limma's documentation of it.
+_WARN_SOME_ZERO = "Zero sample variances detected, have been offset away from zero"
+_WARN_MOST_ZERO = "More than half of residual variances are exactly zero: eBayes unreliable"
 
 # Smallest p-value used when converting a t-statistic to a standardized z-score.
 # Matches variancePartition::topTable(), which applies pmax(P.Value, 1e-300)
@@ -127,35 +137,62 @@ def trigamma_inverse(x: np.ndarray) -> np.ndarray:
 
 def _apply_variance_floor(sigma_sq: np.ndarray) -> np.ndarray:
     """
-    Apply variance floor matching limma exactly.
+    Move small and zero variances away from zero, as limma::fitFDist does.
+
+    Used only when the prior is estimated on the equal-df path. The posterior
+    variance of each gene is computed from its original value, not from the
+    floored one.
 
     Parameters
     ----------
     sigma_sq : np.ndarray
-        Gene-wise variance estimates
+        Variances that take part in estimating the prior. They must be finite.
+        Exact zeros are allowed. Values a rounding error below zero are
+        treated as zero.
 
     Returns
     -------
     sigma_sq_floored : np.ndarray
-        Variances with floor applied
+        The variances, none smaller than the floor.
+
+    Warns
+    -----
+    UserWarning
+        If some variances are exactly zero, or if more than half are. The
+        texts are limma's. Only one of the two is given.
 
     Notes
     -----
-    From limma: s2[s2 < 1e-15*median(s2)] <- 1e-15*median(s2)
+    From limma 3.66.0, fitFDist.R:
 
-    Edge case: If median of positive variances is 0 or no positive variances
-    exist, return unchanged (no floor applicable).
+        x <- pmax(x, 0)
+        m <- median(x)
+        if (m == 0) {
+            warning("More than half of residual variances are exactly zero: ...")
+            m <- 1
+        } else {
+            if (any(x == 0)) warning("Zero sample variances detected, ...")
+        }
+        x <- pmax(x, 1e-5 * m)
+
+    The median is taken over all the values, zeros included. When more than
+    half are zero the median is zero, and the floor becomes the absolute value
+    1e-5, which does not depend on the scale of the data. limma calls the
+    result unreliable in that case, and so does the warning.
     """
-    positive_mask = sigma_sq > 0
-    if not np.any(positive_mask):
-        return sigma_sq.copy()
+    s2 = np.maximum(np.asarray(sigma_sq, dtype=np.float64), 0.0)
+    if s2.size == 0:
+        return s2
 
-    median_var = np.median(sigma_sq[positive_mask])
-    if median_var <= 0:
-        return sigma_sq.copy()
+    m = float(np.median(s2))
+    if m == 0:
+        # stacklevel 4: the caller of squeezeVar
+        warnings.warn(_WARN_MOST_ZERO, UserWarning, stacklevel=4)
+        m = 1.0
+    elif np.any(s2 == 0):
+        warnings.warn(_WARN_SOME_ZERO, UserWarning, stacklevel=4)
 
-    floor = VARIANCE_FLOOR_FACTOR * median_var
-    return np.maximum(sigma_sq, floor)
+    return np.maximum(s2, VARIANCE_FLOOR_FACTOR * m)
 
 
 def _logmdigamma(a: np.ndarray) -> np.ndarray:
@@ -204,37 +241,52 @@ def _fit_f_dist(
     s2_prior : float
         Prior variance (scale parameter)
     df_prior : float
-        Prior degrees of freedom
+        Prior degrees of freedom. Infinite when the variances are no more
+        spread out than sampling alone predicts.
+
+    Warns
+    -----
+    UserWarning
+        If any variance that takes part is exactly zero. See
+        _apply_variance_floor.
 
     Notes
     -----
-    Algorithm from limma::fitFDist():
+    Algorithm from limma::fitFDist(), limma 3.66.0:
 
-    1. Filter: keep only genes with df > 0 and finite, positive variance
-    2. Apply variance floor: 1e-15 * median
+    1. Keep genes with finite, positive df and a finite variance that is not
+       negative. Exact zeros are kept.
+    2. Apply the variance floor: 1e-5 * median (see _apply_variance_floor).
     3. Moment estimation:
        - E[log(s²)] = digamma(df/2) - log(df/2) + log(s²_prior)
        - Var[log(s²)] = trigamma(df/2) + trigamma(df_prior/2)
-    4. Solve for df_prior using trigamma_inverse
-    5. Compute s2_prior from first moment
+    4. If the observed variance of log(s²) exceeds trigamma(df/2), solve for
+       df_prior using trigamma_inverse, and compute s2_prior from the first
+       moment.
+    5. Otherwise the genes are no more variable than sampling predicts.
+       df_prior is infinite and s2_prior is the mean of the floored variances,
+       which is the maximum likelihood estimate of the scale in that case.
 
-    Edge case: If df_prior < 1e-6, set df_prior = 0 (no shrinkage)
+    limma has no lower limit on df_prior, and neither does this function. A
+    very small df_prior is returned as it is.
 
-    Reference: limma/R/ebayes.R::fitFDist
+    With fewer than two usable genes nothing can be estimated, and
+    (1.0, 0.0) is returned, which squeezeVar treats as no shrinkage.
+
+    Reference: limma/R/fitFDist.R::fitFDist
     """
-    sigma_sq = np.asarray(sigma_sq)
-    df = np.asarray(df)
+    sigma_sq = np.asarray(sigma_sq, dtype=np.float64)
+    df = np.asarray(df, dtype=np.float64)
 
-    # Filter valid observations
-    valid = (df > 0) & np.isfinite(sigma_sq) & (sigma_sq > 0)
+    # Filter valid observations. A NaN in either array compares False.
+    valid = np.isfinite(df) & (df > 0) & np.isfinite(sigma_sq) & (sigma_sq > -1e-15)
     if np.sum(valid) < 2:
         return 1.0, 0.0  # No shrinkage possible
 
-    s2 = sigma_sq[valid].copy()
     d = df[valid]
 
-    # Apply variance floor
-    s2 = _apply_variance_floor(s2)
+    # Apply variance floor (warns if any variance is exactly zero)
+    s2 = _apply_variance_floor(sigma_sq[valid])
 
     # Log-variance statistics
     log_s2 = np.log(s2)
@@ -250,15 +302,12 @@ def _fit_f_dist(
 
     # Solve for df_prior
     target_trigamma = var_log_s2 - mean_trigamma
-    if target_trigamma > 0:
-        df_prior = 2 * trigamma_inverse(target_trigamma)
-    else:
-        df_prior = np.inf  # No shrinkage (variance is too low)
+    if target_trigamma <= 0:
+        # No excess variance: full shrinkage toward the pooled variance.
+        # limma: df2 <- Inf; s20 <- mean(x)
+        return float(np.mean(s2)), np.inf
 
-    # Handle edge cases
-    if not np.isfinite(df_prior) or df_prior < 1e-6:
-        # No meaningful shrinkage
-        return np.median(s2), 0.0
+    df_prior = 2 * trigamma_inverse(target_trigamma)
 
     # Compute s2_prior from first moment
     log_s2_prior = e_log_s2 - mean_digamma_term + digamma(df_prior / 2) - np.log(df_prior / 2)
@@ -295,8 +344,10 @@ def _fit_f_dist_unequal_df1(
     -----
     Algorithm from limma::fitFDistUnequalDF1():
 
-    1. Filter valid observations: x > 0, df1 >= 0.01
-    2. Apply variance floor: xpos = max(x, 1e-12 * median(x))
+    1. Keep genes with a finite variance that is not negative and df1 >= 0.01.
+       Exact zeros are kept. At least two positive variances are needed.
+    2. Apply variance floor: xpos = max(x, 1e-12 * m), where m is the median
+       of the positive variances. limma gives no warning about zeros here.
     3. Compute transformed response: e = log(xpos) + logmdigamma(df1/2)
     4. Compute precision weights: w = 1 / trigamma(df1/2)
     5. Weighted mean: emean = sum(w * e) / sum(w)
@@ -326,9 +377,10 @@ def _fit_f_dist_unequal_df1(
     # =========================================================================
     # Filter valid observations
     # =========================================================================
-    # Mark invalid: NA, x <= 0, df1 < 0.01
-    valid = np.isfinite(x) & (x > 0) & np.isfinite(df1) & (df1 >= 0.01)
-    n_informative = np.sum(valid)
+    # Mark invalid: NA, x < 0, df1 < 0.01. Exact zeros stay in and are floored
+    # below, as in limma. Only positive variances count as informative.
+    valid = np.isfinite(x) & (x >= 0) & np.isfinite(df1) & (df1 >= 0.01)
+    n_informative = np.sum(valid & (x > 0))
 
     if n_informative < 2:
         return np.nan, np.nan
@@ -340,8 +392,10 @@ def _fit_f_dist_unequal_df1(
     # =========================================================================
     # Apply variance floor (matching limma)
     # =========================================================================
-    m = np.median(x_valid)
-    xpos = np.maximum(x_valid, 1e-12 * m)
+    # limma: m <- median(x[i]) with i the informative (positive) values;
+    #        xpos <- pmax(x, 1e-12 * m)
+    m = np.median(x_valid[x_valid > 0])
+    xpos = np.maximum(x_valid, _UNEQUAL_DF_FLOOR_FACTOR * m)
 
     # =========================================================================
     # Compute transformed response and weights
@@ -491,9 +545,30 @@ def squeezeVar(
 
     This matters for LMMs where trace-based rdf varies per gene.
 
-    Edge case handling:
-    - df <= 0: s2_post = s2_prior (full shrinkage to prior)
-    - df_prior = 0 or inf: s2_post = s2 (no shrinkage)
+    Edge case handling, as in limma 3.66.0 unless stated:
+    - Fewer than three variances: returned unshrunk, df_prior = 0. limma
+      returns the variances themselves as the prior variance; this function
+      returns their median, which is the value limma::eBayes goes on to use.
+    - df_prior = inf: every gene gets s2_prior (full shrinkage). This happens
+      when the variances are no more spread out than sampling predicts.
+    - df_prior = 0: s2_post = s2 (no shrinkage)
+    - df <= 0: the gene is left out of the prior and gets s2_post = s2_prior
+    - Variance missing, df > 0: the gene is left out of the prior and its
+      s2_post is NaN
+    - Exact-zero variances are kept and floored when the prior is estimated;
+      see _apply_variance_floor for the equal-df path and
+      _fit_f_dist_unequal_df1 for the unequal-df path. The gene's own s2_post
+      is computed from its original value.
+    - df missing (NaN): the gene is left out of the prior and its s2_post is
+      always NaN, under an infinite prior too. dreampy marks a failed fit this
+      way. This is dreampy's own rule. limma has no such gene; given one, it
+      chooses the equal-df estimator even when the other df differ.
+
+    Warns
+    -----
+    UserWarning
+        On the equal-df path, if any variance that takes part in the prior is
+        exactly zero. The texts are limma's.
 
     Reference: limma/R/squeezeVar.R
     """
@@ -502,6 +577,16 @@ def squeezeVar(
 
     if robust:
         raise NotImplementedError("Robust squeezeVar not yet implemented")
+
+    # =========================================================================
+    # Fewer than three variances: no empirical Bayes
+    # =========================================================================
+    # limma: if(n < 3L) return(list(var.post=var,var.prior=var,df.prior=0))
+    # The count is of all the values, not only the usable ones.
+    if sigma_sq.size < 3:
+        finite = sigma_sq[np.isfinite(sigma_sq)]
+        median_s2 = float(np.median(finite)) if finite.size > 0 else 1.0
+        return sigma_sq.copy(), median_s2, 0.0
 
     # =========================================================================
     # Determine whether to use legacy mode (all df identical) or unequal df1
@@ -543,12 +628,14 @@ def squeezeVar(
     # =========================================================================
     # Compute posterior variances
     # =========================================================================
-    if df_prior == 0 or not np.isfinite(df_prior):
+    if np.isinf(df_prior):
+        # Full shrinkage to prior, for every gene that was fitted.
+        # limma's .squeezeVar fills every position; a gene with missing df was
+        # not fitted and stays NaN (see the docstring).
+        s2_post = np.where(np.isnan(df), np.nan, float(s2_prior))
+    elif df_prior == 0:
         # No shrinkage
         s2_post = sigma_sq.copy()
-    elif np.isinf(df_prior):
-        # Full shrinkage to prior
-        s2_post = np.full_like(sigma_sq, s2_prior)
     else:
         # Normal case: weighted average
         # s2_post = (df * s2 + df_prior * s2_prior) / (df + df_prior)
@@ -804,7 +891,11 @@ def eBayes(
     # t = beta / (sqrt(s2_post) * stdev_unscaled)
     # Broadcast: (n_genes,) -> (n_genes, 1) for element-wise ops
     se = np.sqrt(s2_post[:, np.newaxis]) * stdev_unscaled
-    t = np.where(se > 0, coefficients / se, 0.0)
+    # No statistic without a usable standard error. This covers failed genes,
+    # whose inputs are NaN. A standard error of exactly zero also gives NaN;
+    # limma would report an infinite t there.
+    with np.errstate(divide="ignore", invalid="ignore"):
+        t = np.where(se > 0, coefficients / se, np.nan)
 
     # Compute p-values from moderated t
     # Each gene AND coefficient has its own df_total
@@ -1133,6 +1224,19 @@ def ebayes(
     # =================================================================
     # Step 2: Extract arrays from DEFit
     # =================================================================
+
+    # Tell the user once, with a count, when genes failed. Their statistics are
+    # NaN on the returned fit. Boundary fits are valid and are not counted.
+    if fit.fit_status.size == n_genes:
+        n_failed = len(fit.failed_genes())
+        if n_failed > 0:
+            warnings.warn(
+                f"{n_failed} of {n_genes} genes failed to fit and have NaN for every "
+                "statistic. See fit.failed_genes() for their names and "
+                "fit.fit_messages for the reasons.",
+                UserWarning,
+                stacklevel=2,
+            )
 
     coefficients = fit.coefficients  # (n_genes, n_coef)
     stdev_unscaled = fit.stdev_unscaled  # (n_genes, n_coef)

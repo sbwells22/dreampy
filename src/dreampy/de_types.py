@@ -32,9 +32,9 @@ class FitStatus(IntEnum):
     and array storage as integers.
     """
 
-    SUCCESS = 0  # Converged normally
-    FAILED = 1  # Optimization failed
-    BOUNDARY = 2  # Converged to boundary (theta ≈ 0)
+    SUCCESS = 0  # Converged, every variance component above zero
+    FAILED = 1  # Raised an error, did not converge, or residual variance zero or not finite
+    BOUNDARY = 2  # Converged with a variance component at zero (theta ≈ 0). A valid fit
     SINGULAR = 3  # Design matrix singular after QR
     LOW_DF = 4  # Residual df < 1, unreliable inference
     NO_VARIANCE = 5  # Gene has zero variance
@@ -207,8 +207,22 @@ class DEFit:
     This affects the interpretation of coefficients, df, and test statistics.
 
     **Failed gene handling:**
-    Genes that fail to fit are marked in fit_status, NOT dropped. Downstream
-    functions (ebayes, top_table) propagate NaN for failed genes.
+    Genes that fail to fit are marked in fit_status, NOT dropped. Every fitted
+    statistic of a failed gene is NaN (coefficients, stdev_unscaled, sigma,
+    sigma_u, theta and the degrees of freedom), whether or not the optimiser
+    left numbers behind. Its status, its message in fit_messages and its
+    ave_expr are kept. Downstream functions (ebayes, get_results) propagate
+    the NaN, and ebayes warns once with the number of failed genes.
+
+    limma has no fit status. It gives a gene whose residual variance is
+    exactly zero a moderated t-statistic and warns the analyst to filter;
+    dreampy marks that gene FAILED and gives it NaN. The difference is
+    deliberate.
+
+    **Boundary fits:**
+    A BOUNDARY fit converged with at least one variance component estimated
+    at zero. It is a valid result and is treated as a success everywhere:
+    failed_genes() does not list it, and its component is reported as 0.
 
     Example
     -------
@@ -378,45 +392,37 @@ class DEFit:
             n_test = n_coef
 
         # Validate shapes if arrays are populated
-        if self.coefficients.size > 0:
-            if self.coefficients.shape != (n_genes, n_test):
-                raise ValueError(
-                    f"coefficients shape {self.coefficients.shape} != ({n_genes}, {n_test})"
-                )
+        if self.coefficients.size > 0 and self.coefficients.shape != (n_genes, n_test):
+            raise ValueError(
+                f"coefficients shape {self.coefficients.shape} != ({n_genes}, {n_test})"
+            )
 
-        if self.stdev_unscaled.size > 0:
-            if self.stdev_unscaled.shape != (n_genes, n_test):
-                raise ValueError(
-                    f"stdev_unscaled shape {self.stdev_unscaled.shape} != ({n_genes}, {n_test})"
-                )
+        if self.stdev_unscaled.size > 0 and self.stdev_unscaled.shape != (n_genes, n_test):
+            raise ValueError(
+                f"stdev_unscaled shape {self.stdev_unscaled.shape} != ({n_genes}, {n_test})"
+            )
 
-        if self.sigma.size > 0:
-            if self.sigma.shape != (n_genes,):
-                raise ValueError(f"sigma shape {self.sigma.shape} != ({n_genes},)")
+        if self.sigma.size > 0 and self.sigma.shape != (n_genes,):
+            raise ValueError(f"sigma shape {self.sigma.shape} != ({n_genes},)")
 
-        if self.df_resid_eb.size > 0:
-            if self.df_resid_eb.shape != (n_genes,):
-                raise ValueError(f"df_resid_eb shape {self.df_resid_eb.shape} != ({n_genes},)")
+        if self.df_resid_eb.size > 0 and self.df_resid_eb.shape != (n_genes,):
+            raise ValueError(f"df_resid_eb shape {self.df_resid_eb.shape} != ({n_genes},)")
 
-        if self.df_resid_test.size > 0:
-            if self.df_resid_test.shape != (n_genes, n_test):
-                raise ValueError(
-                    f"df_resid_test shape {self.df_resid_test.shape} != ({n_genes}, {n_test})"
-                )
+        if self.df_resid_test.size > 0 and self.df_resid_test.shape != (n_genes, n_test):
+            raise ValueError(
+                f"df_resid_test shape {self.df_resid_test.shape} != ({n_genes}, {n_test})"
+            )
 
-        if self.design_matrix.size > 0:
-            if self.design_matrix.shape != (n_samples, n_coef):
-                raise ValueError(
-                    f"design_matrix shape {self.design_matrix.shape} != ({n_samples}, {n_coef})"
-                )
+        if self.design_matrix.size > 0 and self.design_matrix.shape != (n_samples, n_coef):
+            raise ValueError(
+                f"design_matrix shape {self.design_matrix.shape} != ({n_samples}, {n_coef})"
+            )
 
-        if self.ave_expr.size > 0:
-            if self.ave_expr.shape != (n_genes,):
-                raise ValueError(f"ave_expr shape {self.ave_expr.shape} != ({n_genes},)")
+        if self.ave_expr.size > 0 and self.ave_expr.shape != (n_genes,):
+            raise ValueError(f"ave_expr shape {self.ave_expr.shape} != ({n_genes},)")
 
-        if self.fit_status.size > 0:
-            if self.fit_status.shape != (n_genes,):
-                raise ValueError(f"fit_status shape {self.fit_status.shape} != ({n_genes},)")
+        if self.fit_status.size > 0 and self.fit_status.shape != (n_genes,):
+            raise ValueError(f"fit_status shape {self.fit_status.shape} != ({n_genes},)")
 
         if self.test_space not in ("coef", "contrast"):
             raise ValueError(f"test_space must be 'coef' or 'contrast', got '{self.test_space}'")
@@ -444,13 +450,28 @@ class DEFit:
         return self.n_coef
 
     def failed_genes(self) -> np.ndarray:
-        """Return gene names with failed fits."""
-        mask = self.fit_status != FitStatus.SUCCESS
+        """
+        Return the names of genes whose fit failed.
+
+        A fit fails when it raises an error, does not converge, or has a
+        residual variance that is zero or not finite. The reason for each gene
+        is in ``fit_messages``. Every fitted statistic of a failed gene is NaN.
+
+        Boundary fits are not failures and are not listed here; see
+        ``successful_genes``.
+        """
+        mask = _is_failed(self.fit_status)
         return self.gene_names[mask]
 
     def successful_genes(self) -> np.ndarray:
-        """Return gene names with successful fits."""
-        mask = self.fit_status == FitStatus.SUCCESS
+        """
+        Return the names of genes with a usable fit.
+
+        This includes boundary fits. A boundary fit converged with at least
+        one variance component estimated at zero, which is a valid result: it
+        says the data show no variation attributable to that random effect.
+        """
+        mask = ~_is_failed(self.fit_status)
         return self.gene_names[mask]
 
     def summary(self) -> str:
@@ -554,7 +575,13 @@ class DEResult:
         Returns
         -------
         df : pd.DataFrame
-            Columns: assay, n_genes, n_samples, n_success, n_failed, eb_applied
+            Columns: assay, n_genes, n_samples, n_success, n_failed,
+            eb_applied, n_boundary.
+
+            n_success counts genes with a usable fit, boundary fits included.
+            n_failed counts failed fits only, so n_success + n_failed equals
+            n_genes. n_boundary says how many of the successes have a variance
+            component estimated at zero.
         """
         rows = []
         for assay in self.assay_order:
@@ -564,9 +591,10 @@ class DEResult:
                     "assay": assay,
                     "n_genes": fit.n_genes,
                     "n_samples": fit.n_samples,
-                    "n_success": int(np.sum(fit.fit_status == FitStatus.SUCCESS)),
-                    "n_failed": int(np.sum(fit.fit_status != FitStatus.SUCCESS)),
+                    "n_success": int(np.sum(~_is_failed(fit.fit_status))),
+                    "n_failed": int(np.sum(_is_failed(fit.fit_status))),
                     "eb_applied": fit.eb_applied,
+                    "n_boundary": int(np.sum(fit.fit_status == FitStatus.BOUNDARY)),
                 }
             )
 
@@ -589,6 +617,35 @@ class DEResult:
 # =============================================================================
 # Factory Functions
 # =============================================================================
+
+
+def _is_failed(fit_status: np.ndarray) -> np.ndarray:
+    """
+    Boolean mask of genes whose fit failed.
+
+    Every status other than SUCCESS and BOUNDARY counts as failed, so a status
+    added later is treated as a failure until it is given a rule of its own.
+    """
+    status = np.asarray(fit_status)
+    return (status != FitStatus.SUCCESS) & (status != FitStatus.BOUNDARY)
+
+
+def _failure_message(result: dict, converged: bool, sigma: float) -> str:
+    """
+    Say why a gene's fit failed.
+
+    An error message from the fitter is used as it is. Otherwise the message
+    names the first condition that applies: no convergence, a residual
+    variance that is not finite, or a residual variance of zero.
+    """
+    error = result.get("error")
+    if error:
+        return str(error)
+    if not converged:
+        return "Fit did not converge"
+    if not np.isfinite(sigma):
+        return "Residual variance is not finite"
+    return "Residual variance is zero"
 
 
 def create_de_fit_from_results(
@@ -642,14 +699,15 @@ def create_de_fit_from_results(
     n_genes = len(gene_results)
     n_coef = len(coef_names)
 
-    # Allocate arrays
-    coefficients = np.zeros((n_genes, n_coef))
-    stdev_unscaled = np.zeros((n_genes, n_coef))
-    sigma = np.zeros(n_genes)
-    ave_expr = np.zeros(n_genes)
+    # Allocate arrays. Numeric arrays start as NaN, so a position that no
+    # result fills can never be read as a number.
+    coefficients = np.full((n_genes, n_coef), np.nan)
+    stdev_unscaled = np.full((n_genes, n_coef), np.nan)
+    sigma = np.full(n_genes, np.nan)
+    ave_expr = np.full(n_genes, np.nan)
     fit_status = np.zeros(n_genes, dtype=np.int32)
     fit_messages = {}
-    df_resid_eb = np.zeros(n_genes)
+    df_resid_eb = np.full(n_genes, np.nan)
 
     # For LMM, collect variance components
     sigma_u_dict: dict[str, np.ndarray] = {}
@@ -690,7 +748,7 @@ def create_de_fit_from_results(
 
         if not converged or not np.isfinite(sigma[i]) or sigma[i] <= 0:
             fit_status[i] = FitStatus.FAILED
-            fit_messages[gene] = result.get("error", "Fit did not converge")
+            fit_messages[gene] = _failure_message(result, converged, sigma[i])
         elif hit_boundary:
             fit_status[i] = FitStatus.BOUNDARY
         else:
@@ -708,10 +766,12 @@ def create_de_fit_from_results(
             if isinstance(sigma_u_val, dict):
                 for re_name, val in sigma_u_val.items():
                     if re_name not in sigma_u_dict:
-                        sigma_u_dict[re_name] = np.zeros(n_genes)
+                        sigma_u_dict[re_name] = np.full(n_genes, np.nan)
                     sigma_u_dict[re_name][i] = val
             elif sigma_u_val > 0:
-                # Single RE case
+                # Single RE case. Earlier genes with no positive value were
+                # left at 0 by this branch, and that is kept: a scalar result
+                # does not say whether 0 was estimated or is merely absent.
                 if "group" not in sigma_u_dict:
                     sigma_u_dict["group"] = np.zeros(n_genes)
                 sigma_u_dict["group"][i] = sigma_u_val
@@ -722,7 +782,7 @@ def create_de_fit_from_results(
                 if isinstance(theta_val, dict):
                     for re_name, val in theta_val.items():
                         if re_name not in theta_dict:
-                            theta_dict[re_name] = np.zeros(n_genes)
+                            theta_dict[re_name] = np.full(n_genes, np.nan)
                         theta_dict[re_name][i] = val
                 elif isinstance(theta_val, (int, float)):
                     # Single RE scalar case
@@ -757,6 +817,26 @@ def create_de_fit_from_results(
     else:
         # Fallback: replicate scalar df for all coefficients
         df_resid_test = np.tile(df_resid_eb[:, np.newaxis], (1, n_coef))
+
+    # Mask failed genes. A fit that did not converge, or that has no usable
+    # residual variance, can still carry numbers. They are not estimates, so
+    # they are removed here, in one place, for every fitted quantity. The
+    # status, the message and the average expression are kept: the first two
+    # say what happened, and the last describes the data, not the fit.
+    failed = _is_failed(fit_status)
+    if np.any(failed):
+        coefficients[failed, :] = np.nan
+        stdev_unscaled[failed, :] = np.nan
+        sigma[failed] = np.nan
+        df_resid_eb[failed] = np.nan
+        df_resid_test[failed, :] = np.nan
+        if df_satterthwaite_dict is not None:
+            for values in df_satterthwaite_dict.values():
+                values[failed] = np.nan
+        for values in sigma_u_dict.values():
+            values[failed] = np.nan
+        for values in theta_dict.values():
+            values[failed] = np.nan
 
     return DEFit(
         gene_names=gene_names,

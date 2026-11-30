@@ -24,12 +24,13 @@ Edge-case gene categories:
   - site_condition_corr (236–240): site effect correlated with condition.
 """
 
+from pathlib import Path
+from typing import ClassVar
+
 import numpy as np
 import pandas as pd
 import pytest
 from anndata import AnnData
-from pathlib import Path
-from numpy.testing import assert_allclose
 
 import dreampy as dp
 
@@ -77,14 +78,14 @@ def assert_allclose_finite(actual, expected, label="", **kwargs):
     nan_actual = ~np.isfinite(actual)
     nan_expected = ~np.isfinite(expected)
     np.testing.assert_array_equal(
-        nan_actual, nan_expected,
-        err_msg=f"{label}: NaN/Inf locations differ between Python and R"
+        nan_actual, nan_expected, err_msg=f"{label}: NaN/Inf locations differ between Python and R"
     )
 
     finite = np.isfinite(actual) & np.isfinite(expected)
     if finite.any():
         np.testing.assert_allclose(
-            actual[finite], expected[finite],
+            actual[finite],
+            expected[finite],
             err_msg=f"{label}: values differ",
             **kwargs,
         )
@@ -109,7 +110,7 @@ class TestDesignB:
     ASSAY_NAME = "celltype_A"
 
     # dreampy coef name → R CSV coef name
-    COEF_MAP = {
+    COEF_MAP: ClassVar[dict[str, str]] = {
         "condition_control": "conditioncontrol",
     }
 
@@ -144,8 +145,8 @@ class TestDesignB:
         pb.obs["n_cells"] = 100
 
         results = {}
-        results["all_gene_names"] = list(counts_df.index)       # 250 genes
-        results["sample_names"] = list(counts_df.columns)        # 24 samples
+        results["all_gene_names"] = list(counts_df.index)  # 250 genes
+        results["sample_names"] = list(counts_df.columns)  # 24 samples
 
         # --- Step 2: TMM normalization (all 250 genes) ---
         pb = dp.compute_tmm_factors(pb, assay_col="assays")
@@ -163,13 +164,17 @@ class TestDesignB:
 
         # --- Step 5: Voom weights ---
         pb = dp.estimate_weights(
-            pb, self.FORMULA, reml=False, n_jobs=-1,
+            pb,
+            self.FORMULA,
+            reml=False,
+            n_jobs=-1,
         )
         results["weights"] = pb.layers["weights"].copy()
 
         # --- Step 6a: Satterthwaite fit ---
         fit_satt = dp.fit_models(
-            pb, self.FORMULA,
+            pb,
+            self.FORMULA,
             reml=True,
             n_jobs=-1,
             assay_name=self.ASSAY_NAME,
@@ -183,7 +188,8 @@ class TestDesignB:
 
         # --- Step 6b: Kenward-Roger fit ---
         fit_kr = dp.fit_models(
-            pb, self.FORMULA,
+            pb,
+            self.FORMULA,
             reml=True,
             n_jobs=-1,
             assay_name=self.ASSAY_NAME,
@@ -197,7 +203,7 @@ class TestDesignB:
 
         # --- Metadata for downstream tests ---
         results["pb"] = pb
-        results["gene_names"] = list(pb.var_names)               # 240 genes
+        results["gene_names"] = list(pb.var_names)  # 240 genes
 
         return results
 
@@ -280,9 +286,11 @@ class TestDesignB:
         all_genes = pipeline["all_gene_names"]
         mask_python = np.array([g in kept for g in all_genes])
 
-        mask_r = ref["keep"].map(
-            {"TRUE": True, "FALSE": False, True: True, False: False}
-        ).values.astype(bool)
+        mask_r = (
+            ref["keep"]
+            .map({"TRUE": True, "FALSE": False, True: True, False: False})
+            .values.astype(bool)
+        )
 
         np.testing.assert_array_equal(mask_python, mask_r)
 
@@ -322,9 +330,7 @@ class TestDesignB:
         assert python_vals.shape == ref_vals.shape, (
             f"log2CPM shape mismatch: Python {python_vals.shape} vs R {ref_vals.shape}"
         )
-        assert_allclose_finite(
-            python_vals, ref_vals, label="log2CPM", **TOL_LOG2CPM
-        )
+        assert_allclose_finite(python_vals, ref_vals, label="log2CPM", **TOL_LOG2CPM)
 
     # =================================================================
     # Voom weights
@@ -342,9 +348,7 @@ class TestDesignB:
         assert python_vals.shape == ref_vals.shape, (
             f"Voom weights shape mismatch: Python {python_vals.shape} vs R {ref_vals.shape}"
         )
-        assert_allclose_finite(
-            python_vals, ref_vals, label="voom_weights", **TOL_VOOM_WEIGHTS
-        )
+        assert_allclose_finite(python_vals, ref_vals, label="voom_weights", **TOL_VOOM_WEIGHTS)
 
     def test_voom_weights_positive(self, pipeline):
         """All voom weights must be strictly positive."""
@@ -419,9 +423,7 @@ class TestDesignB:
         truly_failed = failed & ~boundary
         if truly_failed.any():
             failed_genes = np.array(pipeline["gene_names"])[truly_failed]
-            pytest.fail(
-                f"{truly_failed.sum()} genes failed: {list(failed_genes[:10])}"
-            )
+            pytest.fail(f"{truly_failed.sum()} genes failed: {list(failed_genes[:10])}")
 
     # -----------------------------------------------------------------
     # Satterthwaite: theta (variance components)
@@ -644,8 +646,9 @@ class TestDesignB:
         fit_kr = pipeline["fit_kr"]
 
         np.testing.assert_array_equal(
-            fit_satt.coefficients, fit_kr.coefficients,
-            err_msg="KR coefficients should be identical to Satterthwaite"
+            fit_satt.coefficients,
+            fit_kr.coefficients,
+            err_msg="KR coefficients should be identical to Satterthwaite",
         )
 
     def test_kr_sigma_matches_satt(self, pipeline):
@@ -654,8 +657,7 @@ class TestDesignB:
         fit_kr = pipeline["fit_kr"]
 
         np.testing.assert_array_equal(
-            fit_satt.sigma, fit_kr.sigma,
-            err_msg="KR sigma should be identical to Satterthwaite"
+            fit_satt.sigma, fit_kr.sigma, err_msg="KR sigma should be identical to Satterthwaite"
         )
 
     def test_kr_stdev_unscaled_differs_from_satt(self, pipeline):
@@ -666,8 +668,7 @@ class TestDesignB:
         # At least some genes should have different stdev_unscaled
         diff = np.abs(fit_satt.stdev_unscaled - fit_kr.stdev_unscaled)
         assert diff.max() > 1e-6, (
-            "KR stdev_unscaled should differ from Satterthwaite — "
-            "KR may not be engaged"
+            "KR stdev_unscaled should differ from Satterthwaite — KR may not be engaged"
         )
 
     def test_kr_stdev_unscaled(self, pipeline):
@@ -692,8 +693,9 @@ class TestDesignB:
         fit_kr = pipeline["fit_kr"]
 
         np.testing.assert_array_equal(
-            fit_satt.df_resid_eb, fit_kr.df_resid_eb,
-            err_msg="KR rdf should be identical to Satterthwaite"
+            fit_satt.df_resid_eb,
+            fit_kr.df_resid_eb,
+            err_msg="KR rdf should be identical to Satterthwaite",
         )
 
     def test_kr_df_resid_test(self, pipeline):
@@ -813,12 +815,8 @@ class TestDesignB:
             theta = fit.theta[self.RE_KEY][idx]
             rdf = fit.df_resid_eb[idx]
 
-            assert abs(theta) < 1e-6, (
-                f"{gene}: θ={theta}, expected ≈ 0"
-            )
-            assert abs(rdf - 22.0) < 0.01, (
-                f"{gene}: rdf={rdf}, expected ≈ 22 (FE equivalent)"
-            )
+            assert abs(theta) < 1e-6, f"{gene}: θ={theta}, expected ≈ 0"
+            assert abs(rdf - 22.0) < 0.01, f"{gene}: rdf={rdf}, expected ≈ 22 (FE equivalent)"
 
     def test_high_site_var_genes(self, pipeline):
         """
@@ -843,15 +841,11 @@ class TestDesignB:
 
         # θ should be substantially > 0
         mean_theta = np.mean(thetas)
-        assert mean_theta > 0.5, (
-            f"high_site_var genes mean θ={mean_theta:.4f}, expected > 0.5"
-        )
+        assert mean_theta > 0.5, f"high_site_var genes mean θ={mean_theta:.4f}, expected > 0.5"
 
         # rdf should be near 19 (much less than 22)
         mean_rdf = np.mean(rdfs)
-        assert mean_rdf < 20.0, (
-            f"high_site_var genes mean rdf={mean_rdf:.4f}, expected < 20"
-        )
+        assert mean_rdf < 20.0, f"high_site_var genes mean rdf={mean_rdf:.4f}, expected < 20"
 
     # =================================================================
     # Statistical sanity
@@ -871,8 +865,8 @@ class TestDesignB:
         )
 
         manifest_filt = manifest[manifest["gene"].isin(genes)].set_index("gene")
-        effect_t = t_vals[manifest_filt["has_condition_effect"] == True].mean()
-        null_t = t_vals[manifest_filt["has_condition_effect"] == False].mean()
+        effect_t = t_vals[manifest_filt["has_condition_effect"]].mean()
+        null_t = t_vals[~manifest_filt["has_condition_effect"]].mean()
 
         assert effect_t > null_t, (
             f"Effect genes mean |t| ({effect_t:.3f}) should exceed "

@@ -1,0 +1,6 @@
+"key","value"
+"limma_version","3.66.0"
+"r_version","4.5.2"
+"platform","aarch64-apple-darwin20.0.0"
+"script","tests/R/generate_d6_refs.R"
+"environment_file","envs/r_reference_0_1_2.yml"

@@ -7,6 +7,181 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 While the version is below 1.0.0, a minor release (0.x.0) may change behaviour;
 a patch release (0.x.y) contains fixes only.
 
+## [0.1.2] - 2026-11-30
+
+A release for statistical fidelity. Several fixes change results, and three
+turn a silent problem into an error or a missing value. Read "Behaviour
+changes" before upgrading. Nothing a script written for 0.1.1 relies on is
+removed or renamed.
+
+### Behaviour changes
+
+- **Fixed-effects fits whose genes vary no more than chance predicts now
+  receive full variance moderation.** Empirical Bayes estimates how strongly
+  to shrink each gene's residual variance toward a shared value. When the
+  variances are no more spread out than sampling alone would produce, limma
+  shrinks completely: every gene gets the pooled variance, and the test uses
+  the pooled degrees of freedom. dreampy 0.1.1 applied no shrinkage at all in
+  this case (see "Fixed"). It now matches limma, and `df_prior` is reported
+  as `inf` for such a fit. P-values change for every gene in an affected
+  assay. This is rare in real expression data, where genes differ in
+  variance, and more likely with few genes or with simulated data.
+  Mixed-model fits are not affected.
+- **The variance floor used when the prior is estimated is 1e-5 times the
+  median residual variance**, as in limma. It was 1e-15 times the median.
+  Only a fixed-effects assay containing a gene whose variance is more than
+  100,000 times smaller than the median is affected; in such an assay the
+  estimated prior changes, and with it the moderated statistics of every
+  gene.
+- **`squeezeVar` keeps exact-zero variances when it estimates the prior**, as
+  limma does. They used to be dropped without notice. With equal residual
+  degrees of freedom a zero is raised to the floor above and a warning is
+  given, in limma's words. When more than half the variances are zero, a
+  second warning says the result is unreliable. With unequal residual degrees
+  of freedom a zero is raised to 1e-12 times the median of the positive
+  variances, with no warning, again as in limma. In every case the gene's own
+  moderated variance is computed from its original value.
+- **`squeezeVar` returns one or two variances unshrunk**, with `df_prior` of
+  0, as limma does. Two variances used to be shrunk toward each other.
+- **A very small estimated `df_prior` is returned as it is.** Values below
+  1e-6 used to be replaced by 0. limma has no such rule. A prior that weak
+  changes the moderated variances by a negligible amount either way.
+- **`joblib` is now a required dependency**, and a new optional extra,
+  `parallel`, installs `tqdm` (progress bar) and `threadpoolctl` (thread
+  limits): `pip install ".[parallel]"`. Fitting already needed `joblib`; it
+  was only missing from the declared dependencies.
+- **A gene whose fit failed now reports NaN for every fitted statistic.** A
+  fit fails when it raises an error, does not converge, or has a residual
+  variance that is zero or not finite. Such a gene used to keep whatever
+  numbers the optimiser left behind, and went on to receive a t-statistic and
+  a p-value like any other gene. Now its coefficients, standard errors,
+  residual standard deviation, variance components and degrees of freedom are
+  NaN on the fit object, and so are its moderated statistics after `ebayes`
+  and its row in `get_results`. Its status, its message in `fit_messages` and
+  its average expression are kept.
+- **A gene with a residual variance of exactly zero is a failed gene and
+  reports NaN.** This differs from limma on purpose. limma gives such a gene
+  a moderated t-statistic and warns the analyst to filter it. dreampy gives
+  it no statistic and warns: a warning alone can be ignored, and a missing
+  value cannot be misread. `squeezeVar` called directly still treats zeros as
+  limma does (see above).
+- **Failed genes no longer influence the other genes.** They used to
+  contribute to the variance prior and to the prior of the B-statistic. In an
+  assay with failed genes, the moderated statistics of the remaining genes
+  can therefore shift slightly, and their adjusted p-values are computed over
+  the genes that were fitted.
+- **`ebayes` warns once per call when any gene failed**, giving the number of
+  failed genes and pointing to `fit.failed_genes()` and `fit.fit_messages`.
+  Nothing used to tell the user.
+- **Failure messages name the cause.** A zero-variance gene used to carry the
+  message "Fit did not converge", although its fit had converged. The
+  messages are now the fitter's own error text, "Fit did not converge",
+  "Residual variance is not finite" or "Residual variance is zero".
+- **Boundary fits are no longer listed as failures.** A boundary fit
+  converged with a variance component estimated at zero, which is a valid
+  result. `failed_genes()` now lists failed genes only, and
+  `successful_genes()` includes boundary fits. Anyone who filtered on
+  `failed_genes()` was discarding them: in the two validation datasets,
+  boundary fits are 18% (Wells 2025) and 39% (Perez 2022) of all gene fits.
+- **The multi-assay `summary()` counts boundary fits under `n_success`** and
+  reports their number in a new last column, `n_boundary`. `n_failed` now
+  counts failed fits only, so `n_success + n_failed` equals `n_genes`.
+- **Variance components are NaN, not 0, for a gene with no estimate.** This
+  applies to `sigma_u` and `theta` on the fit object and in the dictionary
+  `estimate_weights` returns. A value of 0 read as "no donor effect"; it now
+  appears only where zero was actually estimated.
+- **A coefficient with a standard error of zero gets a NaN t-statistic** from
+  `ebayes`, where it used to get 0 and a p-value of 1. limma would report an
+  infinite t-statistic.
+- **A random effect is no longer dropped as "collinear" with a numeric
+  covariate.** With a formula such as `~ age + (1|donor)`, dreampy 0.1.1
+  removed the donor term whenever every donor had a different age, warned
+  that it was "collinear with fixed effect 'age'", and fitted a fixed-effects
+  model (see "Fixed"). The term is now kept and the assay is fitted as a
+  mixed model, as lme4 and dreamlet fit it. For an affected design the
+  standard errors, degrees of freedom, t-statistics and p-values all change;
+  the old ones treated repeated samples from one donor as independent, which
+  makes donor-level covariates look more significant than they are. A design
+  is affected when a numeric covariate is constant within each level of a
+  grouping variable and different in every level, with more than two levels.
+  Designs in which two groups share a value were already fitted correctly,
+  and so were designs whose covariates are factors.
+- **A design with no more samples than fixed-effect columns now raises an
+  error.** With as many columns as samples the model reproduces every gene
+  exactly and there is no residual variance to estimate. dreampy 0.1.1 fitted
+  such a design anyway and returned each gene as converged, with a residual
+  standard deviation that was rounding noise. `fit_models` and
+  `estimate_weights` now stop before any gene is fitted. The message gives
+  the number of samples, the number of columns and their names. The columns
+  are counted after design cleaning, so a design that cleaning rescues, for
+  example by dropping a duplicated column, is still fitted. If cleaning
+  dropped anything, the message also lists the columns the design had before
+  cleaning and what cleaning reported, and no cleaning warning is issued
+  ahead of the error: with more columns than samples, cleaning drops columns
+  until the counts are equal, and which ones it drops is arbitrary. A design
+  with one more sample than columns is fitted as before.
+- **A random effect whose grouping variable has one level per sample now
+  raises an error.** Such a random intercept cannot be separated from the
+  residual. dreampy 0.1.1 fitted it, with the variance parameter running to
+  the limit of the search, or dropped the term under an unrelated reason. The
+  error names every grouping variable at fault with its number of levels. It
+  is raised before design cleaning, and after the checks of the formula and
+  of missing values. lme4 stops in the same case. dreamlet does not: it
+  removes a text or factor variable with one example per level without a
+  message and fits the smaller model. dreampy follows lme4, because a model
+  that is silently changed can be misread and an error cannot. A grouping
+  variable with one fewer level than samples is fitted as before.
+
+### Fixed
+
+- Empirical Bayes returned unmoderated statistics when the residual
+  variances showed no excess spread. The prior degrees of freedom were set to
+  0 where limma sets them to infinity, and the code that applies full
+  shrinkage could not be reached.
+- The comment and docstring for the variance floor described a rule that
+  limma does not use.
+- The `DEFit` documentation said failed genes propagate NaN through `ebayes`
+  and the results table. They did not; now they do.
+- Design cleaning dropped a random-effect grouping variable whenever its
+  levels mapped one-to-one onto the values of a fixed term, without asking
+  whether that term was numeric. A numeric covariate adds a single column to
+  the design and cannot stand in for the indicators of more than two groups,
+  so the two are not collinear. The rule now applies only to a categorical
+  term, or to a numeric term with exactly two distinct values. dreamlet has
+  no check of a grouping variable against a fixed term; this one is dreampy's
+  own, and it is kept for the cases where the variance component really
+  cannot be told apart from the fixed effects.
+- The docstrings in `design.py` cited variancePartition for
+  `removeConstantTerms` and `dropRedundantTerms`. Both are in dreamlet.
+
+### Added
+
+- Tests that compare `squeezeVar` and `eBayes` with limma 3.66.0 on
+  constructed inputs, with the reference values in
+  `tests/data/limma_reference/`.
+- `envs/r_reference_0_1_2.yml` and its lock, which record the R environment
+  the reference values were generated in.
+- Tests for a random intercept beside a numeric covariate, including a
+  comparison of a fit of `~ age + (1|donor)` with `variancePartition::dream`
+  1.40.2. The reference values are in `tests/data/dream_reference/`, and
+  variancePartition is added to the recorded R environment.
+- Tests for designs with too few samples and for grouping variables with one
+  level per sample.
+
+### Changed
+
+- The tutorial notebook is re-run, so its stored output is that of this
+  version. The output committed with 0.1.0 still showed `z_std` saturated at
+  about 8.03 for very significant results, which 0.1.1 corrected.
+- `src/` and `tests/` are formatted and linted with ruff 0.15.5, and every
+  push is linted and tested on macOS and Linux by continuous integration.
+- Tests for failed and boundary fits, built from constructed per-gene
+  results.
+- The validation scripts record the fit status of every gene:
+  `{celltype}_py_fit_status.csv` per cell type and
+  `{dataset}_fit_status_summary.csv` per dataset. In the runs of 30 Nov 2026
+  no gene failed in either dataset, out of 151,799 gene fits.
+
 ## [0.1.1] - 2026-11-25
 
 A bug-fix release. Three of the fixes change results or turn a silent
@@ -113,5 +288,6 @@ problem into an error. Read "Behaviour changes" before upgrading.
 
 Initial release.
 
+[0.1.2]: https://github.com/sbwells22/dreampy/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/sbwells22/dreampy/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/sbwells22/dreampy/releases/tag/v0.1.0

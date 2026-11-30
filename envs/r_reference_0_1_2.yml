@@ -1,0 +1,15 @@
+# R environment for generating reference values from limma and variancePartition.
+# Holds R, limma and variancePartition, with whatever they depend on (lme4,
+# lmerTest and pbkrtest among them). limma is at the version recorded in
+# tests/R/README.md for the existing references.
+# The platform lock is generated from this file.
+name: dreampy-r-0_1_2
+channels:
+  - conda-forge
+  - bioconda
+  - nodefaults
+
+dependencies:
+  - r-base=4.5.2
+  - bioconductor-limma=3.66.0
+  - bioconductor-variancepartition=1.40.2

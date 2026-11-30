@@ -9,14 +9,16 @@ This module provides the Tier 1 preprocessing pipeline:
 
 These functions can be used standalone or composed into custom pipelines.
 """
+
 from __future__ import annotations
 
 import warnings
-from typing import Optional, Union, TYPE_CHECKING
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     import pandas as pd
     from anndata import AnnData
+
     from .formula import Formula
 
 import numpy as np
@@ -440,7 +442,7 @@ def lowess_smooth(
             warnings.warn(
                 "skmisc not available for automatic span selection. "
                 "Falling back to span=0.5. Install with: pip install scikit-misc",
-                stacklevel=2
+                stacklevel=2,
             )
             return lowess_r(x, y, f=0.5, nsteps=3, delta=None)
     else:
@@ -479,7 +481,7 @@ def _quantile_r(x: np.ndarray, p: float) -> float:
 
 
 def compute_tmm_factors(
-    data: Union[np.ndarray, sparse.csr_matrix, AnnData],
+    data: np.ndarray | sparse.csr_matrix | AnnData,
     lib_size: np.ndarray | None = None,
     method: str = "TMM",
     ref_column: int | None = None,
@@ -492,7 +494,7 @@ def compute_tmm_factors(
     assay_col: str | None = "assays",
     inplace: bool = False,
     quiet: bool = False,
-) -> Union[np.ndarray, AnnData, None]:
+) -> np.ndarray | AnnData | None:
     """
     Compute normalization factors for RNA-seq count data.
 
@@ -602,7 +604,7 @@ def _compute_tmm_factors_anndata(
     assay_col: str | None = "assays",
     inplace: bool = False,
     quiet: bool = False,
-) -> Optional[AnnData]:
+) -> AnnData | None:
     """Compute TMM factors for AnnData, optionally per-assay."""
 
     if not inplace:
@@ -850,7 +852,7 @@ def _calc_factor_quantile(counts: np.ndarray, lib_size: np.ndarray, p: float = 0
 
 
 def filter_by_expr(
-    data: Union[np.ndarray, sparse.csr_matrix, AnnData],
+    data: np.ndarray | sparse.csr_matrix | AnnData,
     lib_size: np.ndarray | None = None,
     norm_factors: np.ndarray | None = None,
     min_count: int = 5,
@@ -861,7 +863,7 @@ def filter_by_expr(
     assay_col: str | None = "assays",
     inplace: bool = False,
     quiet: bool = False,
-) -> Union[np.ndarray, AnnData, dict[str, AnnData], None]:
+) -> np.ndarray | AnnData | dict[str, AnnData] | None:
     """
     Filter genes by expression levels.
 
@@ -968,7 +970,7 @@ def _filter_by_expr_anndata(
     assay_col: str | None = "assays",
     inplace: bool = False,
     quiet: bool = False,
-) -> Union[AnnData, dict[str, AnnData], None]:
+) -> AnnData | dict[str, AnnData] | None:
     """Filter genes in AnnData, optionally per-assay."""
 
     # Get lib_size and norm_factors from .obs if not provided
@@ -998,7 +1000,8 @@ def _filter_by_expr_anndata(
             warnings.warn(
                 "filter_by_expr: No genes passed filtering criteria. "
                 "Consider relaxing min_count or min_prop parameters.",
-                UserWarning, stacklevel=2
+                UserWarning,
+                stacklevel=2,
             )
 
         if not quiet:
@@ -1051,7 +1054,8 @@ def _filter_by_expr_anndata(
                 warnings.warn(
                     f"filter_by_expr: No genes passed filtering for assay '{assay}'. "
                     "Consider relaxing min_count or min_prop parameters.",
-                    UserWarning, stacklevel=2
+                    UserWarning,
+                    stacklevel=2,
                 )
 
             if not quiet:
@@ -1129,7 +1133,7 @@ def filter_samples(
     n_cells_col: str = "n_cells",
     inplace: bool = False,
     quiet: bool = False,
-) -> Optional[AnnData]:
+) -> AnnData | None:
     """
     Filter pseudobulk samples by minimum cell count.
 
@@ -1280,14 +1284,14 @@ def filter_samples(
 
 
 def log2cpm(
-    data: Union[np.ndarray, sparse.csr_matrix, AnnData],
+    data: np.ndarray | sparse.csr_matrix | AnnData,
     lib_size: np.ndarray | None = None,
     norm_factors: np.ndarray | None = None,
     prior_count: float = 0.5,
     *,
     inplace: bool = False,
     quiet: bool = False,
-) -> Union[np.ndarray, AnnData, None]:
+) -> np.ndarray | AnnData | None:
     """
     Transform count data to log2 counts per million (log2 CPM).
 
@@ -1398,7 +1402,7 @@ def _log2cpm_anndata(
     prior_count: float = 0.5,
     inplace: bool = False,
     quiet: bool = False,
-) -> Optional[AnnData]:
+) -> AnnData | None:
     """Transform AnnData counts to log2 CPM, replacing .X."""
 
     if not inplace:
@@ -1436,7 +1440,8 @@ def _log2cpm_anndata(
         warnings.warn(
             "log2cpm: pb.X does not appear to contain count data "
             "(values are not non-negative integers).",
-            UserWarning, stacklevel=2
+            UserWarning,
+            stacklevel=2,
         )
 
     # Apply transformation
@@ -1499,9 +1504,9 @@ def _log2cpm_array(
 
 
 def estimate_weights(
-    data: Union[np.ndarray, AnnData],
-    formula: Union[str, Formula],
-    metadata: Optional[pd.DataFrame] = None,
+    data: np.ndarray | AnnData,
+    formula: str | Formula,
+    metadata: pd.DataFrame | None = None,
     lib_size: np.ndarray | None = None,
     *,
     norm_factors: np.ndarray | None = None,
@@ -1512,7 +1517,7 @@ def estimate_weights(
     diagnostics_surface: bool = False,
     diagnostics_path: bool = False,
     quiet: bool = False,
-) -> Union[tuple[np.ndarray, dict], AnnData]:
+) -> tuple[np.ndarray, dict] | AnnData:
     """
     Estimate voom precision weights from mean-variance trend.
 
@@ -1631,7 +1636,7 @@ def estimate_weights(
 
 def _estimate_weights_array(
     Y: np.ndarray,
-    formula: Union[str, Formula],
+    formula: str | Formula,
     metadata: pd.DataFrame,
     lib_size: np.ndarray,
     *,
@@ -1749,9 +1754,11 @@ def _estimate_weights_array(
     theta_dict: dict[str, np.ndarray] = {}
     sigma_u_dict: dict[str, np.ndarray] = {}
     if re_names:
+        # NaN, not 0, for a gene whose fit returns no estimate: 0 would read
+        # as a variance component estimated at zero.
         for name in re_names:
-            theta_dict[name] = np.zeros(n_genes)
-            sigma_u_dict[name] = np.zeros(n_genes)
+            theta_dict[name] = np.full(n_genes, np.nan)
+            sigma_u_dict[name] = np.full(n_genes, np.nan)
 
     for i, fit in enumerate(results):
         sigma[i] = fit["sigma"]
@@ -1781,8 +1788,10 @@ def _estimate_weights_array(
         print(f"estimate_weights: {n_kept}/{n_genes} genes converged with valid sigma")
 
     if n_kept < 3:
-        warnings.warn(f"Too few genes with valid model fits ({n_kept}). Returning uniform weights.",
-                      stacklevel=2)
+        warnings.warn(
+            f"Too few genes with valid model fits ({n_kept}). Returning uniform weights.",
+            stacklevel=2,
+        )
         return np.ones((n_genes, n_samples)), {}
 
     # Compute voom plot coordinates
@@ -1834,7 +1843,7 @@ def _estimate_weights_array(
         warnings.warn(
             f"Maximum precision weight is {max_weight:.2e}, suggesting poor smoothing. "
             "Consider adjusting span parameter.",
-            stacklevel=2
+            stacklevel=2,
         )
 
     trend_info = {
@@ -1857,7 +1866,7 @@ def _estimate_weights_array(
 
 def _estimate_weights_anndata(
     pb: AnnData,
-    formula: Union[str, Formula],
+    formula: str | Formula,
     *,
     lib_size: np.ndarray | None = None,
     norm_factors: np.ndarray | None = None,
@@ -1924,7 +1933,7 @@ def _estimate_weights_anndata(
                 "lib_size not found in pb.obs, computing from pb.layers['counts']. "
                 "Note: lib_size should be computed BEFORE gene filtering for accurate "
                 "normalization. Consider running compute_tmm_factors() earlier in the pipeline.",
-                stacklevel=2
+                stacklevel=2,
             )
             counts_matrix = pb.layers["counts"]
             if hasattr(counts_matrix, "toarray"):
@@ -2002,7 +2011,7 @@ def _estimate_weights_anndata(
 # Exports
 # =============================================================================
 
-__all__ = [
+__all__ = [  # noqa: RUF022
     # Normalization
     "compute_tmm_factors",
     # Gene filtering

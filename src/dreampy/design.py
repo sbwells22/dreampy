@@ -2,7 +2,10 @@
 Design Matrix Cleaning in dreampy
 
 Functions for removing constant and redundant terms from formulas and design matrices.
-Matches variancePartition/limma R implementations.
+The two formula-level steps follow dreamlet's removeConstantTerms() and
+dropRedundantTerms(). The checks of a random-effect grouping variable against
+a fixed term, and against another grouping variable, are dreampy's own:
+dreamlet has neither.
 
 Key Functions (Public):
 - remove_constant_terms(): Formula-level constant term removal
@@ -13,7 +16,9 @@ Key Functions (Public):
 These are called BEFORE fitting models to ensure design matrix is full rank.
 """
 
+import contextlib
 import difflib
+import io
 import re
 import warnings
 from collections.abc import Collection
@@ -57,7 +62,7 @@ def remove_constant_terms(
     The intercept is never removed.
     Random effects terms like (1|group) are checked for the grouping variable.
 
-    Reference: variancePartition::removeConstantTerms()
+    Reference: dreamlet::removeConstantTerms()
     """
     dropped_warnings = []
 
@@ -154,7 +159,7 @@ def drop_redundant_terms(
 
     Notes
     -----
-    Algorithm from variancePartition::dropRedundantTerms():
+    Algorithm from dreamlet::dropRedundantTerms():
     1. Extract fixed effect terms from formula
     2. Create design matrix from formula (fixed effects only)
     3. Compute correlation matrix of predictors
@@ -163,7 +168,7 @@ def drop_redundant_terms(
 
     Random effects (1|group) are preserved without checking.
 
-    Reference: variancePartition::dropRedundantTerms()
+    Reference: dreamlet::dropRedundantTerms()
     """
     dropped_warnings = []
 
@@ -380,7 +385,9 @@ def clean_design_matrix(
 
     Random effect grouping variables are included in collinearity checking.
     When a random effect is collinear with a fixed effect, the random effect
-    is dropped (fixed effects take precedence).
+    is dropped (fixed effects take precedence). A numeric fixed effect with
+    more than two distinct values is never collinear with a grouping variable
+    (see Notes).
 
     Parameters
     ----------
@@ -420,7 +427,20 @@ def clean_design_matrix(
     - Fixed effect ↔ Random effect: drops the random effect
     - Random effect ↔ Random effect: drops later random effect
 
-    Reference: variancePartition/limma R implementations
+    Fixed effect ↔ Random effect. A grouping variable is dropped when its
+    levels and the values of one fixed term map one-to-one onto each other,
+    and the fixed term spans the same space as the group indicators. That
+    holds for a categorical term, whose indicator columns are the group
+    indicators under other names, and for a numeric term with exactly two
+    distinct values, which separates two groups as an indicator would. It does
+    not hold for a numeric term with more than two distinct values: such a
+    term adds one column, and k groups span k - 1 dimensions beyond the
+    intercept. A formula such as "~ age + (1|donor)" therefore keeps its
+    donor term when every donor has a different age. dreampy 0.1.1 dropped it.
+
+    The first two steps follow dreamlet's removeConstantTerms() and
+    dropRedundantTerms(). The two checks that involve a grouping variable are
+    dreampy's own; dreamlet compares fixed-effect columns only.
     """
     all_warnings = []
 
@@ -589,9 +609,10 @@ def clean_design_matrix(
                 )
 
     # Check RE ↔ Fixed collinearity
-    # An RE grouping var is collinear with fixed effects if the grouping is
-    # fully determined by the fixed effects (each combination of fixed effect
-    # values maps to exactly one RE group)
+    # An RE grouping var is collinear with a fixed term if the two map
+    # one-to-one onto each other AND the fixed term spans the same space as
+    # the group indicators. A categorical term does. A numeric term does only
+    # when it has two distinct values (see the Notes of the docstring).
     for re_var in re_vars_list:
         if re_var in re_to_drop:
             continue
@@ -606,6 +627,14 @@ def clean_design_matrix(
 
             # Skip constant fixed effects - they'll be handled by remove_constant_terms
             if data[fixed_term].nunique() < constant_tol:
+                continue
+
+            # A numeric term enters the design as one column
+            # (_build_simple_design_matrix uses the same test of the dtype).
+            # With more than two distinct values it cannot reproduce the
+            # indicators of the groups, so it is not collinear with them,
+            # however its values line up with the groups.
+            if pd.api.types.is_numeric_dtype(data[fixed_term]) and data[fixed_term].nunique() > 2:
                 continue
 
             fixed_vals = data[fixed_term].values
@@ -831,9 +860,28 @@ def build_model_matrices(
         effect other than a random intercept on a single metadata column.
         Also if any variable used by the formula has missing values. Nothing
         is dropped silently in either case.
+    ValueError
+        If a random-effect grouping variable has as many levels as there are
+        samples. Its random intercept could not be separated from the
+        residual. This is checked before cleaning, on the metadata as given,
+        and every such variable is named.
+    ValueError
+        If, after cleaning, the number of samples is not greater than the
+        number of fixed-effect columns. There would be no residual variance
+        to estimate. The message gives both counts and the column names, and
+        what cleaning dropped. Cleaning warnings are not issued in this case.
 
     Notes
     -----
+    Order of the checks: the formula and missing values, then the levels of
+    the grouping variables, then cleaning, then the number of samples against
+    the number of columns. The last check comes after cleaning because
+    cleaning can rescue a design, for example by dropping a duplicated column.
+
+    lme4 stops on a grouping variable with one level per sample. dreamlet
+    removes such a variable without a message when it is text or a factor, and
+    fits the smaller model. dreampy follows lme4.
+
     The returned Z and block_sizes are constant for a given assay and should be
     passed to fit_lmm / fit_genes_parallel directly. They must NOT be rebuilt
     per gene.
@@ -845,18 +893,50 @@ def build_model_matrices(
     # Step 0: Reject formulas and metadata that cannot be fitted as written.
     # This runs before any cleaning, so that an unusable term raises an error
     # here and is never skipped further down.
-    formula_str = formula if isinstance(formula, str) else formula.original
-    formula_str = _validate_formula(formula_str, metadata)
+    formula_given = (formula if isinstance(formula, str) else formula.original).strip()
+    formula_str = _validate_formula(formula_given, metadata)
+    n_samples = len(metadata)
 
-    # Step 1: Clean formula and build X
-    formula_clean, X, coef_names, all_warnings = clean_design_matrix(
-        formula_str,
-        metadata,
-        verbose=verbose,
-        constant_tol=constant_tol,
-        corr_tol=corr_tol,
-        qr_tol=qr_tol,
+    # Step 0b: A grouping variable with one level per sample cannot be fitted.
+    # Checked here, on the metadata as given, because cleaning may drop such a
+    # variable under another reason, and the error should name every one.
+    fixed_terms_given, group_vars_given = _split_fixed_and_grouping(formula_str)
+    _check_grouping_levels(formula_given, metadata, group_vars_given)
+
+    # Step 1: Clean formula and build X.
+    # What cleaning prints and warns is held back until the design is known to
+    # be fittable. If it is not, the error below reports what cleaning did;
+    # warnings ahead of that error would read as a diagnosis of the design.
+    held_output = io.StringIO()
+    cleaning_error: Exception | None = None
+    with (
+        warnings.catch_warnings(record=True) as held_warnings,
+        contextlib.redirect_stdout(held_output),
+    ):
+        warnings.simplefilter("always")
+        try:
+            formula_clean, X, coef_names, all_warnings = clean_design_matrix(
+                formula_str,
+                metadata,
+                verbose=verbose,
+                constant_tol=constant_tol,
+                corr_tol=corr_tol,
+                qr_tol=qr_tol,
+            )
+        except Exception as error:
+            cleaning_error = error
+
+    if cleaning_error is not None:
+        # Cleaning itself failed. Show what it had printed and warned, then
+        # let its own error out, as before this hold existed.
+        _release_held(held_output, held_warnings)
+        raise cleaning_error
+
+    # Step 1b: There must be more samples than fixed-effect columns.
+    _check_sample_count(
+        formula_given, metadata, n_samples, coef_names, fixed_terms_given, all_warnings
     )
+    _release_held(held_output, held_warnings)
 
     # Step 2: Parse cleaned formula for surviving RE terms
     f = Formula(formula_clean)
@@ -901,6 +981,187 @@ def build_model_matrices(
 # =============================================================================
 # Private helper functions
 # =============================================================================
+
+
+def _count(number: int, noun: str) -> str:
+    """'1 sample', '3 samples'."""
+    return f"{number} {noun}" if number == 1 else f"{number} {noun}s"
+
+
+def _quoted(names) -> str:
+    """\"'a', 'b', 'c'\"."""
+    return ", ".join(f"'{name}'" for name in names)
+
+
+def _split_fixed_and_grouping(formula: str) -> tuple[list[str], list[str]]:
+    """
+    Split a validated formula into its fixed terms and its grouping variables.
+
+    Parameters
+    ----------
+    formula : str
+        A formula as returned by _validate_formula(), in which every random
+        effect is written '(1|group)'.
+
+    Returns
+    -------
+    fixed_terms : list of str
+        Fixed terms in formula order, including '0' or '1' if present.
+    group_vars : list of str
+        Grouping variables in formula order, each listed once.
+    """
+    body = formula.split("~", 1)[1] if "~" in formula else formula
+    fixed_terms: list[str] = []
+    group_vars: list[str] = []
+    for raw_term in _split_formula_terms(body):
+        term = raw_term.strip()
+        if not term:
+            continue
+        random_effect = _RANDOM_EFFECT_TERM.fullmatch(term)
+        if random_effect is None:
+            fixed_terms.append(term)
+        else:
+            group_var = random_effect.group(2).strip()
+            if group_var not in group_vars:
+                group_vars.append(group_var)
+    return fixed_terms, group_vars
+
+
+def _check_grouping_levels(formula: str, data: pd.DataFrame, group_vars: list[str]) -> None:
+    """
+    Raise if a grouping variable has as many levels as there are samples.
+
+    A random intercept with one level per sample cannot be separated from the
+    residual. lme4 stops in this case ("number of levels of each grouping
+    factor must be < number of observations").
+
+    Parameters
+    ----------
+    formula : str
+        The formula as the user gave it, for the message.
+    data : pd.DataFrame
+        Sample metadata. The variables have no missing values;
+        _validate_formula() has checked that.
+    group_vars : list of str
+        Grouping variables of the formula.
+
+    Raises
+    ------
+    ValueError
+        Naming every grouping variable at fault, with its number of levels.
+    """
+    n_samples = len(data)
+    at_fault = []
+    for group_var in group_vars:
+        n_levels = int(data[group_var].nunique())
+        if n_levels >= n_samples:
+            at_fault.append(f"'{group_var}' has {_count(n_levels, 'level')}")
+    if not at_fault:
+        return
+
+    raise ValueError(
+        f"Formula '{formula}' cannot be fitted to {_count(n_samples, 'sample')}: "
+        + "; ".join(at_fault)
+        + ". A random-effect grouping variable must have fewer levels than there are "
+        "samples. With one level per sample, the random effect cannot be separated from "
+        "the residual variation. Remove the term, or use a grouping variable whose levels "
+        "repeat across samples."
+    )
+
+
+def _check_sample_count(
+    formula: str,
+    data: pd.DataFrame,
+    n_samples: int,
+    coef_names: list[str],
+    fixed_terms_given: list[str],
+    cleaning_notes: list[str],
+) -> None:
+    """
+    Raise if the samples do not outnumber the fixed-effect columns.
+
+    With n samples and p columns the residual degrees of freedom are n - p.
+    At n <= p the model reproduces every gene exactly and no residual variance
+    can be estimated.
+
+    Parameters
+    ----------
+    formula : str
+        The formula as the user gave it, for the message.
+    data : pd.DataFrame
+        Sample metadata.
+    n_samples : int
+        Number of samples.
+    coef_names : list of str
+        Columns of the design after cleaning.
+    fixed_terms_given : list of str
+        Fixed terms of the formula before cleaning, used to list the columns
+        the design had before anything was dropped.
+    cleaning_notes : list of str
+        What cleaning reported.
+
+    Raises
+    ------
+    ValueError
+        Giving the number of samples, the number of columns and their names.
+        If cleaning dropped or reported anything, also the number and names of
+        the columns before cleaning and what cleaning reported. With too few
+        samples, cleaning drops columns until the two counts are equal, and
+        which ones it drops is arbitrary.
+    """
+    n_columns = len(coef_names)
+    if n_samples > n_columns:
+        return
+
+    message = (
+        f"Formula '{formula}' cannot be fitted: the design has "
+        f"{_count(n_columns, 'fixed-effect column')} and only {_count(n_samples, 'sample')}. "
+        "The number of samples must be greater than the number of columns, or no residual "
+        f"variance can be estimated. Columns: {_quoted(coef_names)}."
+    )
+
+    # The design as written, before cleaning. This is for the message only.
+    # If it cannot be built, the message goes without it; the error being
+    # reported must not be replaced by another one.
+    try:
+        names_given = _build_simple_design_matrix(fixed_terms_given, data)[1]
+    except Exception:
+        names_given = None
+
+    dropped_something = names_given is not None and list(names_given) != list(coef_names)
+    if dropped_something:
+        message += (
+            f" The design had {_count(len(names_given), 'column')} before cleaning: "
+            f"{_quoted(names_given)}."
+        )
+    if cleaning_notes:
+        message += " Cleaning reported: " + "; ".join(cleaning_notes) + "."
+    if dropped_something:
+        message += (
+            " With this few samples, which columns cleaning drops is arbitrary; the list is "
+            "not a recommendation."
+        )
+    message += " Remove terms from the formula, or add samples."
+
+    raise ValueError(message)
+
+
+def _release_held(held_output: io.StringIO, held_warnings: list) -> None:
+    """
+    Print the output and re-issue the warnings held back during cleaning.
+
+    Each warning keeps its category and the place it was raised from.
+    """
+    text = held_output.getvalue()
+    if text:
+        print(text, end="")
+    for held in held_warnings:
+        warnings.warn_explicit(
+            message=held.message,
+            category=held.category,
+            filename=held.filename,
+            lineno=held.lineno,
+        )
 
 
 # Matches a trailing "- 1" on a formula term, e.g. "disease - 1" or "-1".

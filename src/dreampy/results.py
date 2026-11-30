@@ -13,7 +13,9 @@ References:
 - variancePartition::topTable()
 - dreamlet::topTable()
 """
+
 from __future__ import annotations
+
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -129,8 +131,8 @@ def get_results(
     applied to the fit.
     """
     # Import DEFit here to avoid circular imports at module load time
-    try:
-        from .de_types import DEFit # noqa: F401
+    try:  # noqa: SIM105
+        from .de_types import DEFit  # noqa: F401
     except ImportError:
         pass
 
