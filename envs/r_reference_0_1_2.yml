@@ -1,0 +1,13 @@
+# R environment for generating reference values from limma.
+# Holds R and limma and nothing else. Versions are those recorded in
+# tests/R/README.md for the existing references.
+# The platform lock is generated from this file.
+name: dreampy-r-0_1_2
+channels:
+  - conda-forge
+  - bioconda
+  - nodefaults
+
+dependencies:
+  - r-base=4.5.2
+  - bioconductor-limma=3.66.0
