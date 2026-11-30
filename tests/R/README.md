@@ -29,6 +29,8 @@ Scripts 3 and 4 print their session info to stdout — copy it here.
 
 Scripts 1 to 4 use `set.seed(11)` — dreampy signature convention.
 `generate_d6_refs.R` has no randomness and sets no seed.
+`generate_d11_refs.R` uses `set.seed(20261130)` and records the seed in its
+provenance file.
 
 ## Usage
 
@@ -134,7 +136,9 @@ variance.
 
 ### Environment
 
-The script has its own recorded R environment, R 4.5.2 with limma 3.66.0:
+The script has its own recorded R environment, R 4.5.2 with limma 3.66.0.
+The same environment also holds variancePartition 1.40.2, for
+`generate_d11_refs.R` (below):
 
 ```bash
 # from the repository root
@@ -193,6 +197,77 @@ Cases `c18` and `c19` have a gene with missing degrees of freedom. limma never
 produces such a gene itself. dreampy uses it to mark a failed fit and treats
 it differently from limma on purpose in `c19`; the test for that case explains
 why.
+
+## dream reference values for a numeric covariate: `generate_d11_refs.R`
+
+This script is separate from scripts 1 to 4 as well. It needs no input files.
+It simulates a small repeated-measures dataset (12 donors with 3 samples each,
+60 genes) in which every donor has a different age, fits `~ age + (1 | donor)`
+to each gene with `variancePartition::dream`, and applies `eBayes`. The fit is
+unweighted, with the Satterthwaite method and REML.
+
+It exists because dreampy 0.1.1 dropped the donor term from exactly this kind
+of formula, as "collinear with fixed effect 'age'", and fitted a fixed-effects
+model.
+
+### Environment
+
+The same recorded environment as `generate_d6_refs.R`:
+`envs/r_reference_0_1_2.yml`, which holds R 4.5.2, limma 3.66.0 and
+variancePartition 1.40.2. In the run that produced the committed files, lme4
+was 2.0.6; `d11_provenance.csv` records it with the versions of lmerTest,
+pbkrtest and Matrix. R reported that variancePartition, lme4, Matrix and
+ggplot2 were built under R 4.5.3; they load and run under 4.5.2.
+
+These are not the versions that produced the Design B and C references
+(variancePartition 1.40.0 and lme4 1.1.38, listed at the top of this file).
+Those references were not regenerated.
+
+### Usage
+
+Run it from the repository root:
+
+```bash
+Rscript tests/R/generate_d11_refs.R
+```
+
+It prints any warning from `dream` or `eBayes`, the number of genes with a
+donor variance of exactly zero, and the prior, and writes to
+`tests/data/dream_reference/`. A different output folder can be given as the
+first argument.
+
+### What it exports
+
+| File | Contents |
+|------|----------|
+| `d11_expression.csv` | The simulated expression matrix: genes in rows, samples in columns, with 17 significant digits |
+| `d11_metadata.csv` | `sample`, `donor`, `age` |
+| `d11_fit.csv` | One row per gene: `sigma`, `rdf`, `varcomp_donor`, `varcomp_resid`, `s2_post`, and for each coefficient `coef_`, `stdev_unscaled_`, `df_residual_`, `df_total_`, `t_`, `p_` and `lods_` |
+| `d11_scalars.csv` | `key`, `value`: `s2_prior`, `df_prior` and the counts of genes, samples, donors and boundary genes |
+| `d11_conditions.csv` | One row per warning from `dream` or `eBayes`: `step`, `kind`, `message` |
+| `d11_provenance.csv` | `key`, `value`: package versions, R version, platform, script, environment file, formula, method and seed |
+| `d11_session_info.txt` | `sessionInfo()`, for people to read |
+
+`tests/python/test_random_effect_numeric_covariate.py` reads the expression
+matrix and the metadata from these files, so R and Python fit the same numbers.
+
+### The variancePartition version is enforced
+
+The script stops unless variancePartition is 1.40.2, and the Python tests fail
+if `d11_provenance.csv` names any other version. The other package versions
+are recorded and not enforced. To move to a new variancePartition, change
+`expected_vp` in the script and `EXPECTED_VARIANCEPARTITION` in the test file
+in the same commit, and review every value that changes.
+
+### Checking a regeneration
+
+The seed is fixed and no date is written, so a rerun in the same environment
+should leave the files unchanged:
+
+```bash
+Rscript tests/R/generate_d11_refs.R
+git status --short tests/data/dream_reference/     # no output: reproduced exactly
+```
 
 ## Troubleshooting
 

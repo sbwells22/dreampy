@@ -90,6 +90,19 @@ Changes made so far for 0.1.2.
 - **A coefficient with a standard error of zero gets a NaN t-statistic** from
   `ebayes`, where it used to get 0 and a p-value of 1. limma would report an
   infinite t-statistic.
+- **A random effect is no longer dropped as "collinear" with a numeric
+  covariate.** With a formula such as `~ age + (1|donor)`, dreampy 0.1.1
+  removed the donor term whenever every donor had a different age, warned
+  that it was "collinear with fixed effect 'age'", and fitted a fixed-effects
+  model (see "Fixed"). The term is now kept and the assay is fitted as a
+  mixed model, as lme4 and dreamlet fit it. For an affected design the
+  standard errors, degrees of freedom, t-statistics and p-values all change;
+  the old ones treated repeated samples from one donor as independent, which
+  makes donor-level covariates look more significant than they are. A design
+  is affected when a numeric covariate is constant within each level of a
+  grouping variable and different in every level, with more than two levels.
+  Designs in which two groups share a value were already fitted correctly,
+  and so were designs whose covariates are factors.
 
 ### Fixed
 
@@ -101,6 +114,17 @@ Changes made so far for 0.1.2.
   limma does not use.
 - The `DEFit` documentation said failed genes propagate NaN through `ebayes`
   and the results table. They did not; now they do.
+- Design cleaning dropped a random-effect grouping variable whenever its
+  levels mapped one-to-one onto the values of a fixed term, without asking
+  whether that term was numeric. A numeric covariate adds a single column to
+  the design and cannot stand in for the indicators of more than two groups,
+  so the two are not collinear. The rule now applies only to a categorical
+  term, or to a numeric term with exactly two distinct values. dreamlet has
+  no check of a grouping variable against a fixed term; this one is dreampy's
+  own, and it is kept for the cases where the variance component really
+  cannot be told apart from the fixed effects.
+- The docstrings in `design.py` cited variancePartition for
+  `removeConstantTerms` and `dropRedundantTerms`. Both are in dreamlet.
 
 ### Added
 
@@ -109,6 +133,10 @@ Changes made so far for 0.1.2.
   `tests/data/limma_reference/`.
 - `envs/r_reference_0_1_2.yml` and its lock, which record the R environment
   the reference values were generated in.
+- Tests for a random intercept beside a numeric covariate, including a
+  comparison of a fit of `~ age + (1|donor)` with `variancePartition::dream`
+  1.40.2. The reference values are in `tests/data/dream_reference/`, and
+  variancePartition is added to the recorded R environment.
 - Tests for failed and boundary fits, built from constructed per-gene
   results.
 - The validation scripts record the fit status of every gene:
