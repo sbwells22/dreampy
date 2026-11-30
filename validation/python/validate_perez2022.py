@@ -151,6 +151,16 @@ skip_no_refs = pytest.mark.skipif(
 METRICS_LOG = []
 
 # =============================================================================
+# Fit status collection — one row per assay, written at session end
+# =============================================================================
+
+STATUS_LOG = []
+
+# A variance component counts as at the boundary when its theta is below this.
+# Same value as boundary_tol in dreampy.fitting, which sets the BOUNDARY status.
+BOUNDARY_THETA_TOL = 1e-5
+
+# =============================================================================
 # Helpers — exact matching (TMM, log2CPM)
 # =============================================================================
 
@@ -378,6 +388,134 @@ def _write_metrics_csv():
               f"{(~df['passed'].astype(bool)).sum()} failed")
     except OSError as e:
         print(f"WARNING: Could not write metrics CSV: {e}")
+
+# =============================================================================
+# Helpers — fit status (what happened to each gene)
+# =============================================================================
+
+
+def _save_fit_status(assay_name, fit, fit_eb, ref_dir):
+    """
+    Record what happened to every gene of one assay, and return the counts.
+
+    Writes {assay}_py_fit_status.csv with one row per gene:
+      gene                 gene name
+      status               success, boundary or failed (the FitStatus name)
+      boundary_components  random effects whose theta is at the boundary,
+                           separated by ";" (empty if none)
+      sigma                residual standard deviation as stored on the fit
+      t_finite             whether every moderated t-statistic is finite
+      message              the stored fit message (empty unless the fit failed)
+
+    The three status counts are exclusive and sum to n_genes. They count the
+    status codes as stored, so "success" here does not include boundary fits.
+
+    Returns a dict for STATUS_LOG. Never raises: a problem is printed and the
+    returned row carries what could be counted.
+    """
+    from dreampy import FitStatus
+
+    row = {"assay": assay_name}
+    try:
+        genes = np.asarray(fit.gene_names)
+        codes = np.asarray(fit.fit_status)
+        n_genes = len(genes)
+
+        names = []
+        for code in codes:
+            try:
+                names.append(FitStatus(int(code)).name.lower())
+            except ValueError:
+                names.append(f"unknown_{int(code)}")
+        names = np.asarray(names, dtype=object)
+
+        # Which random effects are at the boundary, gene by gene. theta is NaN
+        # for a gene with no estimate, and NaN < tol is False.
+        theta = fit.theta if fit.theta is not None else {}
+        at_boundary = {
+            re_name: np.asarray(values, dtype=float) < BOUNDARY_THETA_TOL
+            for re_name, values in theta.items()
+        }
+        components = [
+            ";".join(re_name for re_name, flags in at_boundary.items() if flags[i])
+            for i in range(n_genes)
+        ]
+
+        t_stats = getattr(fit_eb, "t", None)
+        if t_stats is not None and np.size(t_stats) > 0:
+            t_finite = np.all(np.isfinite(np.asarray(t_stats, dtype=float)), axis=1)
+        else:
+            t_finite = np.full(n_genes, False)
+
+        messages = fit.fit_messages if fit.fit_messages is not None else {}
+
+        per_gene = pd.DataFrame({
+            "gene": genes,
+            "status": names,
+            "boundary_components": components,
+            "sigma": np.asarray(fit.sigma, dtype=float),
+            "t_finite": t_finite,
+            "message": [str(messages.get(g, "")) for g in genes],
+        })
+        per_gene.to_csv(Path(ref_dir) / f"{assay_name}_py_fit_status.csv", index=False)
+
+        row["n_genes"] = n_genes
+        row["n_status_success"] = int(np.sum(names == "success"))
+        row["n_status_boundary"] = int(np.sum(names == "boundary"))
+        row["n_status_failed"] = int(np.sum(names == "failed"))
+        row["n_status_other"] = int(
+            n_genes - row["n_status_success"] - row["n_status_boundary"] - row["n_status_failed"]
+        )
+        row["n_t_not_finite"] = int(np.sum(~t_finite))
+        sigma = np.asarray(fit.sigma, dtype=float)
+        row["n_sigma_zero"] = int(np.sum(sigma == 0))
+        row["n_sigma_not_finite"] = int(np.sum(~np.isfinite(sigma)))
+        for re_name, flags in at_boundary.items():
+            row[f"n_boundary_{re_name}"] = int(np.sum(flags))
+    except Exception as e:
+        print(f"  WARNING: {assay_name}: could not record fit status: {e}")
+    return row
+
+
+def _write_status_csv():
+    """
+    Write STATUS_LOG to CSV, and report genes left out of any comparison.
+
+    assert_agreement compares only gene positions that are finite in both
+    Python and R, so a gene whose statistics are NaN in dreampy drops out of
+    the comparison without failing it. The column max_genes_not_compared makes
+    that visible: for each assay it is the largest value, over the per-gene
+    quantities that were compared, of n_genes_shared - n_compared.
+    """
+    if not STATUS_LOG:
+        return
+
+    df = pd.DataFrame(STATUS_LOG)
+
+    not_compared = {}
+    for m in METRICS_LOG:
+        if m["quantity"] == "voom_weights":
+            continue  # gene x sample values, not one per gene
+        gap = int(m["n_genes_shared"]) - int(m["n_compared"])
+        not_compared[m["assay"]] = max(not_compared.get(m["assay"], 0), gap)
+    # Blank, not 0, for an assay with no comparison in this session.
+    df["max_genes_not_compared"] = [not_compared.get(a, "") for a in df["assay"]]
+
+    csv_path = REF_DIR / "perez2022_fit_status_summary.csv"
+    try:
+        df.to_csv(csv_path, index=False)
+        print(f"\nFit status summary written to: {csv_path}")
+    except OSError as e:
+        print(f"WARNING: Could not write fit status summary: {e}")
+
+    print(df.to_string(index=False))
+    dropped = {a: n for a, n in not_compared.items() if n > 0}
+    if dropped:
+        print(
+            "\nNOTE: genes were left out of at least one Python-vs-R comparison "
+            f"because a value was not finite: {dropped}"
+        )
+
 
 # =============================================================================
 # Helpers — gene/sample mapping
@@ -725,6 +863,7 @@ def pipeline():
         results_table.to_csv(REF_DIR / f"{assay_name}_py_results.csv")
 
         _save_py_outputs(assay_name, rec, all_gene_names, REF_DIR)
+        STATUS_LOG.append(_save_fit_status(assay_name, fit, fit_eb, REF_DIR))
 
     t_fitting = time.perf_counter() - t0_fitting
     print(
@@ -761,6 +900,7 @@ def pipeline():
     yield results
 
     _write_metrics_csv()
+    _write_status_csv()
 
 
 # =============================================================================
