@@ -7,9 +7,12 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 While the version is below 1.0.0, a minor release (0.x.0) may change behaviour;
 a patch release (0.x.y) contains fixes only.
 
-## [Unreleased]
+## [0.1.2] - 2026-11-30
 
-Changes made so far for 0.1.2.
+A release for statistical fidelity. Several fixes change results, and three
+turn a silent problem into an error or a missing value. Read "Behaviour
+changes" before upgrading. Nothing a script written for 0.1.1 relies on is
+removed or renamed.
 
 ### Behaviour changes
 
@@ -164,6 +167,14 @@ Changes made so far for 0.1.2.
   variancePartition is added to the recorded R environment.
 - Tests for designs with too few samples and for grouping variables with one
   level per sample.
+
+### Changed
+
+- The tutorial notebook is re-run, so its stored output is that of this
+  version. The output committed with 0.1.0 still showed `z_std` saturated at
+  about 8.03 for very significant results, which 0.1.1 corrected.
+- `src/` and `tests/` are formatted and linted with ruff 0.15.5, and every
+  push is linted and tested on macOS and Linux by continuous integration.
 - Tests for failed and boundary fits, built from constructed per-gene
   results.
 - The validation scripts record the fit status of every gene:
@@ -277,5 +288,6 @@ problem into an error. Read "Behaviour changes" before upgrading.
 
 Initial release.
 
+[0.1.2]: https://github.com/sbwells22/dreampy/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/sbwells22/dreampy/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/sbwells22/dreampy/releases/tag/v0.1.0
