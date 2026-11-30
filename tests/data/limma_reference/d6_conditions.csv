@@ -1,0 +1,4 @@
+"case","kind","message"
+"c06","warning","Zero sample variances detected, have been offset away from zero"
+"c08","warning","More than half of residual variances are exactly zero: eBayes unreliable"
+"c09","warning","More than half of residual variances are exactly zero: eBayes unreliable"
