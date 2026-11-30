@@ -891,7 +891,11 @@ def eBayes(
     # t = beta / (sqrt(s2_post) * stdev_unscaled)
     # Broadcast: (n_genes,) -> (n_genes, 1) for element-wise ops
     se = np.sqrt(s2_post[:, np.newaxis]) * stdev_unscaled
-    t = np.where(se > 0, coefficients / se, 0.0)
+    # No statistic without a usable standard error. This covers failed genes,
+    # whose inputs are NaN. A standard error of exactly zero also gives NaN;
+    # limma would report an infinite t there.
+    with np.errstate(divide="ignore", invalid="ignore"):
+        t = np.where(se > 0, coefficients / se, np.nan)
 
     # Compute p-values from moderated t
     # Each gene AND coefficient has its own df_total
@@ -1220,6 +1224,19 @@ def ebayes(
     # =================================================================
     # Step 2: Extract arrays from DEFit
     # =================================================================
+
+    # Tell the user once, with a count, when genes failed. Their statistics are
+    # NaN on the returned fit. Boundary fits are valid and are not counted.
+    if fit.fit_status.size == n_genes:
+        n_failed = len(fit.failed_genes())
+        if n_failed > 0:
+            warnings.warn(
+                f"{n_failed} of {n_genes} genes failed to fit and have NaN for every "
+                "statistic. See fit.failed_genes() for their names and "
+                "fit.fit_messages for the reasons.",
+                UserWarning,
+                stacklevel=2,
+            )
 
     coefficients = fit.coefficients  # (n_genes, n_coef)
     stdev_unscaled = fit.stdev_unscaled  # (n_genes, n_coef)

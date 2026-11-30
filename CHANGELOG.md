@@ -47,6 +47,49 @@ Changes made so far for 0.1.2.
   `parallel`, installs `tqdm` (progress bar) and `threadpoolctl` (thread
   limits): `pip install ".[parallel]"`. Fitting already needed `joblib`; it
   was only missing from the declared dependencies.
+- **A gene whose fit failed now reports NaN for every fitted statistic.** A
+  fit fails when it raises an error, does not converge, or has a residual
+  variance that is zero or not finite. Such a gene used to keep whatever
+  numbers the optimiser left behind, and went on to receive a t-statistic and
+  a p-value like any other gene. Now its coefficients, standard errors,
+  residual standard deviation, variance components and degrees of freedom are
+  NaN on the fit object, and so are its moderated statistics after `ebayes`
+  and its row in `get_results`. Its status, its message in `fit_messages` and
+  its average expression are kept.
+- **A gene with a residual variance of exactly zero is a failed gene and
+  reports NaN.** This differs from limma on purpose. limma gives such a gene
+  a moderated t-statistic and warns the analyst to filter it. dreampy gives
+  it no statistic and warns: a warning alone can be ignored, and a missing
+  value cannot be misread. `squeezeVar` called directly still treats zeros as
+  limma does (see above).
+- **Failed genes no longer influence the other genes.** They used to
+  contribute to the variance prior and to the prior of the B-statistic. In an
+  assay with failed genes, the moderated statistics of the remaining genes
+  can therefore shift slightly, and their adjusted p-values are computed over
+  the genes that were fitted.
+- **`ebayes` warns once per call when any gene failed**, giving the number of
+  failed genes and pointing to `fit.failed_genes()` and `fit.fit_messages`.
+  Nothing used to tell the user.
+- **Failure messages name the cause.** A zero-variance gene used to carry the
+  message "Fit did not converge", although its fit had converged. The
+  messages are now the fitter's own error text, "Fit did not converge",
+  "Residual variance is not finite" or "Residual variance is zero".
+- **Boundary fits are no longer listed as failures.** A boundary fit
+  converged with a variance component estimated at zero, which is a valid
+  result. `failed_genes()` now lists failed genes only, and
+  `successful_genes()` includes boundary fits. Anyone who filtered on
+  `failed_genes()` was discarding them: in the two validation datasets,
+  boundary fits are 18% (Wells 2025) and 39% (Perez 2022) of all gene fits.
+- **The multi-assay `summary()` counts boundary fits under `n_success`** and
+  reports their number in a new last column, `n_boundary`. `n_failed` now
+  counts failed fits only, so `n_success + n_failed` equals `n_genes`.
+- **Variance components are NaN, not 0, for a gene with no estimate.** This
+  applies to `sigma_u` and `theta` on the fit object and in the dictionary
+  `estimate_weights` returns. A value of 0 read as "no donor effect"; it now
+  appears only where zero was actually estimated.
+- **A coefficient with a standard error of zero gets a NaN t-statistic** from
+  `ebayes`, where it used to get 0 and a p-value of 1. limma would report an
+  infinite t-statistic.
 
 ### Fixed
 
@@ -56,6 +99,8 @@ Changes made so far for 0.1.2.
   shrinkage could not be reached.
 - The comment and docstring for the variance floor described a rule that
   limma does not use.
+- The `DEFit` documentation said failed genes propagate NaN through `ebayes`
+  and the results table. They did not; now they do.
 
 ### Added
 
@@ -64,6 +109,12 @@ Changes made so far for 0.1.2.
   `tests/data/limma_reference/`.
 - `envs/r_reference_0_1_2.yml` and its lock, which record the R environment
   the reference values were generated in.
+- Tests for failed and boundary fits, built from constructed per-gene
+  results.
+- The validation scripts record the fit status of every gene:
+  `{celltype}_py_fit_status.csv` per cell type and
+  `{dataset}_fit_status_summary.csv` per dataset. In the runs of 30 Nov 2026
+  no gene failed in either dataset, out of 151,799 gene fits.
 
 ## [0.1.1] - 2026-11-25
 

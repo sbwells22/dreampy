@@ -1754,9 +1754,11 @@ def _estimate_weights_array(
     theta_dict: dict[str, np.ndarray] = {}
     sigma_u_dict: dict[str, np.ndarray] = {}
     if re_names:
+        # NaN, not 0, for a gene whose fit returns no estimate: 0 would read
+        # as a variance component estimated at zero.
         for name in re_names:
-            theta_dict[name] = np.zeros(n_genes)
-            sigma_u_dict[name] = np.zeros(n_genes)
+            theta_dict[name] = np.full(n_genes, np.nan)
+            sigma_u_dict[name] = np.full(n_genes, np.nan)
 
     for i, fit in enumerate(results):
         sigma[i] = fit["sigma"]
