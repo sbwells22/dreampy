@@ -27,7 +27,8 @@ Scripts 3 and 4 print their session info to stdout — copy it here.
 
 ## Seed
 
-All scripts use `set.seed(11)` — dreampy signature convention.
+Scripts 1 to 4 use `set.seed(11)` — dreampy signature convention.
+`generate_d6_refs.R` has no randomness and sets no seed.
 
 ## Usage
 
@@ -121,6 +122,77 @@ Rather than construct these manually, we:
 This guarantees all internal structures match what dreamlet expects. The fake
 cell counts only affect the `min.cells` filter — we pass `min.cells=1` to
 `processAssays` to prevent spurious sample exclusion.
+
+## limma reference values for empirical Bayes: `generate_d6_refs.R`
+
+This script is separate from scripts 1 to 4. It needs no input files and only
+limma. It runs `limma::squeezeVar` and `limma::eBayes` on small constructed
+inputs that cover the cases where dreampy once differed from limma: an
+infinite prior, the variance floor, exact-zero variances, fewer than three
+variances, and genes with zero residual degrees of freedom or a missing
+variance.
+
+### Environment
+
+The script has its own recorded R environment, R 4.5.2 with limma 3.66.0:
+
+```bash
+# from the repository root
+conda env create --file envs/r_reference_0_1_2.yml
+conda activate dreampy-r-0_1_2
+```
+
+On an Apple silicon Mac the exact packages can be rebuilt from the lock:
+
+```bash
+conda create --name dreampy-r-0_1_2 --file envs/r_reference_0_1_2_lock_osx_arm64_explicit.txt
+```
+
+### Usage
+
+Unlike scripts 1 to 4, run it from the repository root:
+
+```bash
+Rscript tests/R/generate_d6_refs.R
+```
+
+It prints every case as it runs and writes to `tests/data/limma_reference/`.
+A different output folder can be given as the first argument.
+
+### What it exports
+
+| File | Contents |
+|------|----------|
+| `d6_cases.csv` | One row per case: `case`, `fn` (the limma function called), `description` |
+| `d6_values.csv` | One row per number: `case`, `quantity`, `position`, `value`. Holds the inputs (`input_*`) as well as limma's results, with 17 significant digits |
+| `d6_conditions.csv` | One row per warning or error limma gave: `case`, `kind`, `message` |
+| `d6_provenance.csv` | `key`, `value`: limma version, R version, platform, script, environment file |
+| `d6_session_info.txt` | `sessionInfo()`, for people to read |
+
+`tests/python/test_ebayes_limma_reference.py` reads the inputs and the
+expected results from these files, so R and Python are given the same numbers.
+
+### The limma version is enforced
+
+The script stops unless limma is 3.66.0, and the Python tests fail if
+`d6_provenance.csv` names any other version. To move to a new limma, change
+`expected_limma` in the script and `EXPECTED_LIMMA` in the test file in the
+same commit, and review every value that changes.
+
+### Checking a regeneration
+
+No date is written, so a rerun in the same environment leaves the files
+unchanged:
+
+```bash
+Rscript tests/R/generate_d6_refs.R
+git status --short tests/data/limma_reference/     # no output: reproduced exactly
+```
+
+Cases `c18` and `c19` have a gene with missing degrees of freedom. limma never
+produces such a gene itself. dreampy uses it to mark a failed fit and treats
+it differently from limma on purpose in `c19`; the test for that case explains
+why.
 
 ## Troubleshooting
 

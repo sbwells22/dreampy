@@ -7,6 +7,64 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 While the version is below 1.0.0, a minor release (0.x.0) may change behaviour;
 a patch release (0.x.y) contains fixes only.
 
+## [Unreleased]
+
+Changes made so far for 0.1.2.
+
+### Behaviour changes
+
+- **Fixed-effects fits whose genes vary no more than chance predicts now
+  receive full variance moderation.** Empirical Bayes estimates how strongly
+  to shrink each gene's residual variance toward a shared value. When the
+  variances are no more spread out than sampling alone would produce, limma
+  shrinks completely: every gene gets the pooled variance, and the test uses
+  the pooled degrees of freedom. dreampy 0.1.1 applied no shrinkage at all in
+  this case (see "Fixed"). It now matches limma, and `df_prior` is reported
+  as `inf` for such a fit. P-values change for every gene in an affected
+  assay. This is rare in real expression data, where genes differ in
+  variance, and more likely with few genes or with simulated data.
+  Mixed-model fits are not affected.
+- **The variance floor used when the prior is estimated is 1e-5 times the
+  median residual variance**, as in limma. It was 1e-15 times the median.
+  Only a fixed-effects assay containing a gene whose variance is more than
+  100,000 times smaller than the median is affected; in such an assay the
+  estimated prior changes, and with it the moderated statistics of every
+  gene.
+- **`squeezeVar` keeps exact-zero variances when it estimates the prior**, as
+  limma does. They used to be dropped without notice. With equal residual
+  degrees of freedom a zero is raised to the floor above and a warning is
+  given, in limma's words. When more than half the variances are zero, a
+  second warning says the result is unreliable. With unequal residual degrees
+  of freedom a zero is raised to 1e-12 times the median of the positive
+  variances, with no warning, again as in limma. In every case the gene's own
+  moderated variance is computed from its original value.
+- **`squeezeVar` returns one or two variances unshrunk**, with `df_prior` of
+  0, as limma does. Two variances used to be shrunk toward each other.
+- **A very small estimated `df_prior` is returned as it is.** Values below
+  1e-6 used to be replaced by 0. limma has no such rule. A prior that weak
+  changes the moderated variances by a negligible amount either way.
+- **`joblib` is now a required dependency**, and a new optional extra,
+  `parallel`, installs `tqdm` (progress bar) and `threadpoolctl` (thread
+  limits): `pip install ".[parallel]"`. Fitting already needed `joblib`; it
+  was only missing from the declared dependencies.
+
+### Fixed
+
+- Empirical Bayes returned unmoderated statistics when the residual
+  variances showed no excess spread. The prior degrees of freedom were set to
+  0 where limma sets them to infinity, and the code that applies full
+  shrinkage could not be reached.
+- The comment and docstring for the variance floor described a rule that
+  limma does not use.
+
+### Added
+
+- Tests that compare `squeezeVar` and `eBayes` with limma 3.66.0 on
+  constructed inputs, with the reference values in
+  `tests/data/limma_reference/`.
+- `envs/r_reference_0_1_2.yml` and its lock, which record the R environment
+  the reference values were generated in.
+
 ## [0.1.1] - 2026-11-25
 
 A bug-fix release. Three of the fixes change results or turn a silent
