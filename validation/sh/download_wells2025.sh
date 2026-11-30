@@ -22,7 +22,7 @@ FILENAME="wells2025.h5ad"
 # TODO: populate after first verified download
 SHA256="de47634244ff060af7273e4485816326734b36dbabe78253b8c2e70bbf0181bc"
 
-OUTDIR="${1:-../data/wells2025}"
+OUTDIR="${1:-./validation/data/wells2025}"
 OUTPATH="${OUTDIR}/${FILENAME}"
 
 mkdir -p "${OUTDIR}"
