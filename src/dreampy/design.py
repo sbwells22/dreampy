@@ -2,7 +2,10 @@
 Design Matrix Cleaning in dreampy
 
 Functions for removing constant and redundant terms from formulas and design matrices.
-Matches variancePartition/limma R implementations.
+The two formula-level steps follow dreamlet's removeConstantTerms() and
+dropRedundantTerms(). The checks of a random-effect grouping variable against
+a fixed term, and against another grouping variable, are dreampy's own:
+dreamlet has neither.
 
 Key Functions (Public):
 - remove_constant_terms(): Formula-level constant term removal
@@ -57,7 +60,7 @@ def remove_constant_terms(
     The intercept is never removed.
     Random effects terms like (1|group) are checked for the grouping variable.
 
-    Reference: variancePartition::removeConstantTerms()
+    Reference: dreamlet::removeConstantTerms()
     """
     dropped_warnings = []
 
@@ -154,7 +157,7 @@ def drop_redundant_terms(
 
     Notes
     -----
-    Algorithm from variancePartition::dropRedundantTerms():
+    Algorithm from dreamlet::dropRedundantTerms():
     1. Extract fixed effect terms from formula
     2. Create design matrix from formula (fixed effects only)
     3. Compute correlation matrix of predictors
@@ -163,7 +166,7 @@ def drop_redundant_terms(
 
     Random effects (1|group) are preserved without checking.
 
-    Reference: variancePartition::dropRedundantTerms()
+    Reference: dreamlet::dropRedundantTerms()
     """
     dropped_warnings = []
 
@@ -380,7 +383,9 @@ def clean_design_matrix(
 
     Random effect grouping variables are included in collinearity checking.
     When a random effect is collinear with a fixed effect, the random effect
-    is dropped (fixed effects take precedence).
+    is dropped (fixed effects take precedence). A numeric fixed effect with
+    more than two distinct values is never collinear with a grouping variable
+    (see Notes).
 
     Parameters
     ----------
@@ -420,7 +425,20 @@ def clean_design_matrix(
     - Fixed effect ↔ Random effect: drops the random effect
     - Random effect ↔ Random effect: drops later random effect
 
-    Reference: variancePartition/limma R implementations
+    Fixed effect ↔ Random effect. A grouping variable is dropped when its
+    levels and the values of one fixed term map one-to-one onto each other,
+    and the fixed term spans the same space as the group indicators. That
+    holds for a categorical term, whose indicator columns are the group
+    indicators under other names, and for a numeric term with exactly two
+    distinct values, which separates two groups as an indicator would. It does
+    not hold for a numeric term with more than two distinct values: such a
+    term adds one column, and k groups span k - 1 dimensions beyond the
+    intercept. A formula such as "~ age + (1|donor)" therefore keeps its
+    donor term when every donor has a different age. dreampy 0.1.1 dropped it.
+
+    The first two steps follow dreamlet's removeConstantTerms() and
+    dropRedundantTerms(). The two checks that involve a grouping variable are
+    dreampy's own; dreamlet compares fixed-effect columns only.
     """
     all_warnings = []
 
@@ -589,9 +607,10 @@ def clean_design_matrix(
                 )
 
     # Check RE ↔ Fixed collinearity
-    # An RE grouping var is collinear with fixed effects if the grouping is
-    # fully determined by the fixed effects (each combination of fixed effect
-    # values maps to exactly one RE group)
+    # An RE grouping var is collinear with a fixed term if the two map
+    # one-to-one onto each other AND the fixed term spans the same space as
+    # the group indicators. A categorical term does. A numeric term does only
+    # when it has two distinct values (see the Notes of the docstring).
     for re_var in re_vars_list:
         if re_var in re_to_drop:
             continue
@@ -606,6 +625,14 @@ def clean_design_matrix(
 
             # Skip constant fixed effects - they'll be handled by remove_constant_terms
             if data[fixed_term].nunique() < constant_tol:
+                continue
+
+            # A numeric term enters the design as one column
+            # (_build_simple_design_matrix uses the same test of the dtype).
+            # With more than two distinct values it cannot reproduce the
+            # indicators of the groups, so it is not collinear with them,
+            # however its values line up with the groups.
+            if pd.api.types.is_numeric_dtype(data[fixed_term]) and data[fixed_term].nunique() > 2:
                 continue
 
             fixed_vals = data[fixed_term].values
