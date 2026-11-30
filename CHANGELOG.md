@@ -103,6 +103,31 @@ Changes made so far for 0.1.2.
   grouping variable and different in every level, with more than two levels.
   Designs in which two groups share a value were already fitted correctly,
   and so were designs whose covariates are factors.
+- **A design with no more samples than fixed-effect columns now raises an
+  error.** With as many columns as samples the model reproduces every gene
+  exactly and there is no residual variance to estimate. dreampy 0.1.1 fitted
+  such a design anyway and returned each gene as converged, with a residual
+  standard deviation that was rounding noise. `fit_models` and
+  `estimate_weights` now stop before any gene is fitted. The message gives
+  the number of samples, the number of columns and their names. The columns
+  are counted after design cleaning, so a design that cleaning rescues, for
+  example by dropping a duplicated column, is still fitted. If cleaning
+  dropped anything, the message also lists the columns the design had before
+  cleaning and what cleaning reported, and no cleaning warning is issued
+  ahead of the error: with more columns than samples, cleaning drops columns
+  until the counts are equal, and which ones it drops is arbitrary. A design
+  with one more sample than columns is fitted as before.
+- **A random effect whose grouping variable has one level per sample now
+  raises an error.** Such a random intercept cannot be separated from the
+  residual. dreampy 0.1.1 fitted it, with the variance parameter running to
+  the limit of the search, or dropped the term under an unrelated reason. The
+  error names every grouping variable at fault with its number of levels. It
+  is raised before design cleaning, and after the checks of the formula and
+  of missing values. lme4 stops in the same case. dreamlet does not: it
+  removes a text or factor variable with one example per level without a
+  message and fits the smaller model. dreampy follows lme4, because a model
+  that is silently changed can be misread and an error cannot. A grouping
+  variable with one fewer level than samples is fitted as before.
 
 ### Fixed
 
@@ -137,6 +162,8 @@ Changes made so far for 0.1.2.
   comparison of a fit of `~ age + (1|donor)` with `variancePartition::dream`
   1.40.2. The reference values are in `tests/data/dream_reference/`, and
   variancePartition is added to the recorded R environment.
+- Tests for designs with too few samples and for grouping variables with one
+  level per sample.
 - Tests for failed and boundary fits, built from constructed per-gene
   results.
 - The validation scripts record the fit status of every gene:
