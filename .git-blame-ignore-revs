@@ -15,4 +15,4 @@
 # Optional. Apply ruff safe lint fixes to src and tests (29 Nov 2026, release 0.1.2):
 # import sorting, annotation syntax and three unused imports. Remove the leading
 # "# " from the next line to skip it as well.
-# f991facb64587c0509286bb66797067c2d16f235
+f991facb64587c0509286bb66797067c2d16f235
