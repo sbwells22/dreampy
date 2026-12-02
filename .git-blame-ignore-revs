@@ -1,0 +1,18 @@
+# Commits that git blame should skip, because they changed layout and not logic.
+#
+# GitHub applies this file automatically in its blame view.
+# For local use, run once in each clone:
+#
+#     git config blame.ignoreRevsFile .git-blame-ignore-revs
+#
+# Each entry is a full 40-character commit hash. The hashes stay valid only
+# while these commits keep their identity, so branches that contain them are
+# merged with a merge commit, never squashed or rebased.
+
+# Format src and tests with ruff 0.15.5 (29 Nov 2026, release 0.1.2)
+42e67f94f218d5c3c1f1321fd299857e858f6d5f
+
+# Optional. Apply ruff safe lint fixes to src and tests (29 Nov 2026, release 0.1.2):
+# import sorting, annotation syntax and three unused imports. Remove the leading
+# "# " from the next line to skip it as well.
+# f991facb64587c0509286bb66797067c2d16f235
