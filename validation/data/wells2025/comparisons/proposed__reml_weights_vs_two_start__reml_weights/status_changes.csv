@@ -1,0 +1,12 @@
+assay,gene,status_a,status_b,boundary_components_a,boundary_components_b,message_a,message_b
+cd4_temra,AGAP1,boundary,success,tissue_abbrev,,,
+cd8_cm,AKAP17A,boundary,success,tissue_abbrev,,,
+cd8_mait,PTPRC,boundary,success,tissue_abbrev,,,
+cd8_mait,POLR1H,boundary,success,tissue_abbrev,,,
+cd8_mait,ZNF292,boundary,success,tissue_abbrev,,,
+cd8_mait,IFITM2,boundary,success,tissue_abbrev,,,
+cd8_mait,COX16,boundary,success,tissue_abbrev,,,
+cd8_mait,RBM39,boundary,success,tissue_abbrev,,,
+cd8_mait,SH2D1A,boundary,success,tissue_abbrev,,,
+cd8_trm,FAHD2B,boundary,success,tissue_abbrev,,,
+cd8_trm,CPSF1,boundary,success,tissue_abbrev,,,

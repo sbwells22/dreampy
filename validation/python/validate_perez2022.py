@@ -19,27 +19,59 @@ Validation strategy:
   - voom weights through eBayes: validation_metrics (7-metric report) +
     assert_agreement (correlation floor + fraction-based tolerance gate)
 
-Outputs:
+Settings, read from the environment:
+  DREAMPY_FIT_CONFIG         which fit settings to run. Default: proposed.
+                               baseline   restart=False, boundary_check="none"
+                                          (the fitting of 0.1.2)
+                               proposed   restart=True, boundary_check="step"
+                               two_start  restart=True, boundary_check="two_start"
+  DREAMPY_WEIGHTS_ESTIMATOR  ML or REML, for the weights step. Default: ML,
+                             which is what the R reference used. With REML the
+                             pipeline runs and writes its outputs, and every
+                             comparison with R is skipped: there is no R
+                             reference for that combination.
+  PEREZ2022_REF            folder of the R reference CSVs.
+                             Default: validation/data/perez2022/r_ref
+  PEREZ2022_OUT            folder the outputs are written to. Default:
+                             validation/data/perez2022/<folder of the config>,
+                             which is baseline_check, proposed or two_start,
+                             with a subfolder reml_weights when the weights
+                             are fitted by REML.
+
+  The input is validation/data/perez2022/perez2022_filtered.h5ad. It is not read
+  from the environment.
+
+Outputs, in the output folder:
+  - <assay>_py_*.csv: every intermediate quantity, mirroring the R reference
   - perez2022_validation_metrics.csv: one row per (assay, quantity,
-    coefficient) with all 7 metrics + gate results, for the paper
-  - py_perez2022_timing_{timestamp}.txt: per-assay timing breakdown
+    coefficient) with all 7 metrics + gate results, for the paper. Not written
+    when the comparison with R is skipped.
+  - perez2022_fit_status_summary.csv: status counts per assay
+  - run_info.json: the settings of the run and its timings
+Output, in validation/data/perez2022/timing:
+  - py_perez2022_timing_<label>_<timestamp>.txt: per-assay timing breakdown.
+    The label is the config, with _reml_weights added for REML weights.
+
+The stored outputs of 0.1.2, in v0_1_2, and the R references are never written
+to: the script stops if the output folder is one of them or the dataset folder.
 
 Prerequisites:
   1. preprocess_perez2022.py has produced perez2022_filtered.h5ad
-  2. reference_perez2022.R has produced *_ref_*.csv files in DATADIR
-
-Environment:
-  INPUT_H5AD  — path to perez2022_filtered.h5ad (required)
-  PEREZ2022_REF   — path to reference CSV directory (optional, defaults to
-                     ../data/perez2022 relative to this file)
+  2. reference_perez2022.R has produced *_ref_*.csv files, now kept in r_ref
 
 Usage:
   pytest validation/python/validate_perez2022.py -v
 
-  # Override input path:
-  INPUT_H5AD=/path/to/perez2022_filtered.h5ad pytest validation/python/validate_perez2022.py -v
+  # The fitting of 0.1.2, into baseline_check:
+  DREAMPY_FIT_CONFIG=baseline pytest validation/python/validate_perez2022.py -v
+
+  # Default usage, REML weights, into proposed/reml_weights:
+  DREAMPY_WEIGHTS_ESTIMATOR=REML pytest validation/python/validate_perez2022.py -v
+
+Two runs are compared with validation/python/compare_runs.py.
 """
 
+import json
 import os
 import numpy as np
 import pandas as pd
@@ -92,13 +124,81 @@ TOL_DF_PRIOR = dict(rtol=0.005)
 SCRIPT_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPT_DIR.parent.parent  # dreampy/
 
-INPUT_H5AD = str(REPO_ROOT / "validation/data/perez2022/perez2022_filtered.h5ad")
-REF_DIR = Path(
-    os.environ.get(
-        "PEREZ2022_REF",
-        Path(__file__).parent.parent / "data" / "perez2022",
+DATASET = "perez2022"
+DATA_DIR = REPO_ROOT / "validation" / "data" / DATASET
+
+INPUT_H5AD = str(DATA_DIR / f"{DATASET}_filtered.h5ad")
+
+# =============================================================================
+# Run settings, from the environment
+# =============================================================================
+
+# The fit settings a run can use, and the folder each writes to.
+FIT_CONFIGS = {
+    "baseline": dict(restart=False, boundary_check="none"),   # the fitting of 0.1.2
+    "proposed": dict(restart=True, boundary_check="step"),
+    "two_start": dict(restart=True, boundary_check="two_start"),
+}
+CONFIG_FOLDERS = {
+    "baseline": "baseline_check",
+    "proposed": "proposed",
+    "two_start": "two_start",
+}
+
+FIT_CONFIG = os.environ.get("DREAMPY_FIT_CONFIG", "proposed").strip()
+if FIT_CONFIG not in FIT_CONFIGS:
+    raise ValueError(
+        f"DREAMPY_FIT_CONFIG={FIT_CONFIG!r} is not one of {sorted(FIT_CONFIGS)}"
     )
-)
+FIT_SETTINGS = FIT_CONFIGS[FIT_CONFIG]
+
+# The R reference fitted the weights by ML. REML is dreampy's default usage and
+# has no R reference, so a run with REML weights is not compared with R.
+WEIGHTS_ESTIMATOR = os.environ.get("DREAMPY_WEIGHTS_ESTIMATOR", "ML").strip().upper()
+if WEIGHTS_ESTIMATOR not in ("ML", "REML"):
+    raise ValueError(
+        f"DREAMPY_WEIGHTS_ESTIMATOR={WEIGHTS_ESTIMATOR!r} is not ML or REML"
+    )
+WEIGHTS_REML = WEIGHTS_ESTIMATOR == "REML"
+COMPARE_WITH_R = not WEIGHTS_REML
+
+RUN_LABEL = FIT_CONFIG + ("_reml_weights" if WEIGHTS_REML else "")
+
+REF_DIR = Path(os.environ.get("PEREZ2022_REF", DATA_DIR / "r_ref"))
+
+_default_out = DATA_DIR / CONFIG_FOLDERS[FIT_CONFIG]
+if WEIGHTS_REML:
+    _default_out = _default_out / "reml_weights"
+OUT_DIR = Path(os.environ.get("PEREZ2022_OUT", _default_out))
+
+TIMING_DIR = DATA_DIR / "timing"
+
+# Folders a run must never write into.
+STORED_DIR = DATA_DIR / "v0_1_2"
+
+
+def _check_out_dir():
+    """Stop before anything is written to the stored outputs or the references."""
+    out = OUT_DIR.resolve()
+    for protected, what in (
+        (STORED_DIR, "the stored outputs of 0.1.2"),
+        (REF_DIR, "the R references"),
+        (TIMING_DIR, "the timing files"),
+    ):
+        protected = Path(protected).resolve()
+        if out == protected or protected in out.parents:
+            raise RuntimeError(
+                f"The output folder {OUT_DIR} is, or is inside, {what} ({protected}). "
+                f"Set PEREZ2022_OUT to another folder."
+            )
+    if out == DATA_DIR.resolve():
+        raise RuntimeError(
+            f"The output folder {OUT_DIR} is the dataset folder itself. Outputs go "
+            f"in a folder of their own; set PEREZ2022_OUT or leave it unset."
+        )
+
+
+_check_out_dir()
 
 # =============================================================================
 # Pipeline constants — must match reference_perez2022.R exactly
@@ -379,7 +479,7 @@ def _write_metrics_csv():
     """Write METRICS_LOG to CSV for the paper."""
     if not METRICS_LOG:
         return
-    csv_path = REF_DIR / "perez2022_validation_metrics.csv"
+    csv_path = OUT_DIR / "perez2022_validation_metrics.csv"
     try:
         df = pd.DataFrame(METRICS_LOG)
         df.to_csv(csv_path, index=False, float_format="%.6f")
@@ -501,7 +601,7 @@ def _write_status_csv():
     # Blank, not 0, for an assay with no comparison in this session.
     df["max_genes_not_compared"] = [not_compared.get(a, "") for a in df["assay"]]
 
-    csv_path = REF_DIR / "perez2022_fit_status_summary.csv"
+    csv_path = OUT_DIR / "perez2022_fit_status_summary.csv"
     try:
         df.to_csv(csv_path, index=False)
         print(f"\nFit status summary written to: {csv_path}")
@@ -524,6 +624,10 @@ def _write_status_csv():
 
 def load_ref(assay, ref_type, index_col=None):
     """Load an R reference CSV: {assay}_ref_{ref_type}.csv"""
+    if not COMPARE_WITH_R:
+        pytest.skip(
+            "weights fitted by REML: there is no R reference for this combination"
+        )
     path = REF_DIR / f"{assay}_ref_{ref_type}.csv"
     if not path.exists():
         pytest.skip(f"Reference file not found: {path.name}")
@@ -763,6 +867,18 @@ def pipeline():
     if len(ASSAYS) == 0:
         pytest.skip(f"No reference CSVs found in {REF_DIR}")
 
+    _check_out_dir()
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    print(
+        f"\n╔══ Run settings ══╗\n"
+        f"║  config: {FIT_CONFIG} {FIT_SETTINGS}\n"
+        f"║  weights fitted by {WEIGHTS_ESTIMATOR}; fit by REML\n"
+        f"║  references: {REF_DIR}\n"
+        f"║  outputs:    {OUT_DIR}\n"
+        f"║  compared with R: {COMPARE_WITH_R}\n"
+        f"╚══════════════════╝"
+    )
+
     # --- Load filtered data ---
     ad = sc.read_h5ad(INPUT_H5AD)
 
@@ -809,7 +925,8 @@ def pipeline():
         rec["log2cpm"] = assay_pb.X.copy()
 
         assay_pb = dp.estimate_weights(
-            assay_pb, formula=FORMULA, reml=False, n_jobs=-1, span=0.5
+            assay_pb, formula=FORMULA, reml=WEIGHTS_REML, n_jobs=-1, span=0.5,
+            **FIT_SETTINGS,
         )
         assert "weights" in assay_pb.layers, (
             f"{assay_name}: weights layer missing after estimate_weights"
@@ -847,6 +964,7 @@ def pipeline():
             reml=True,
             assay_name=assay_name,
             ddf="Satterthwaite",
+            **FIT_SETTINGS,
         )
         rec["fit"] = fit
 
@@ -860,10 +978,10 @@ def pipeline():
         print(f"  {assay_name}: {n_genes} genes, {t_assay:.1f} sec")
 
         results_table = dp.get_results(fit_eb, assay_name=assay_name)
-        results_table.to_csv(REF_DIR / f"{assay_name}_py_results.csv")
+        results_table.to_csv(OUT_DIR / f"{assay_name}_py_results.csv")
 
-        _save_py_outputs(assay_name, rec, all_gene_names, REF_DIR)
-        STATUS_LOG.append(_save_fit_status(assay_name, fit, fit_eb, REF_DIR))
+        _save_py_outputs(assay_name, rec, all_gene_names, OUT_DIR)
+        STATUS_LOG.append(_save_fit_status(assay_name, fit, fit_eb, OUT_DIR))
 
     t_fitting = time.perf_counter() - t0_fitting
     print(
@@ -876,13 +994,19 @@ def pipeline():
     # -- Write timing file --
     from datetime import datetime
     timestamp = datetime.now().strftime("%d%b%Y_%H%M%S")
-    timing_path = REF_DIR / f"py_perez2022_timing_{timestamp}.txt"
+    timing_path = TIMING_DIR / f"py_perez2022_timing_{RUN_LABEL}_{timestamp}.txt"
     try:
+        TIMING_DIR.mkdir(parents=True, exist_ok=True)
         timing_lines = [
             f"preprocessing: {t_preproc:.1f} sec",
             f"model_fitting: {t_fitting:.1f} sec",
             f"total: {t_preproc + t_fitting:.1f} sec",
             f"n_assays: {n_assays}",
+            f"config: {FIT_CONFIG}",
+            f"restart: {FIT_SETTINGS['restart']}",
+            f"boundary_check: {FIT_SETTINGS['boundary_check']}",
+            f"weights_estimator: {WEIGHTS_ESTIMATOR}",
+            f"dreampy: {getattr(dp, '__version__', 'unknown')}",
             "",
             "per_assay_fitting:",
         ]
@@ -895,6 +1019,35 @@ def pipeline():
         print(f"Timing written to: {timing_path}")
     except OSError as e:
         print(f"WARNING: Could not write timing file: {e}")
+
+    # -- Record the settings of this run beside its outputs --
+    run_info = {
+        "dataset": DATASET,
+        "config": FIT_CONFIG,
+        "label": RUN_LABEL,
+        "restart": FIT_SETTINGS["restart"],
+        "boundary_check": FIT_SETTINGS["boundary_check"],
+        "weights_estimator": WEIGHTS_ESTIMATOR,
+        "fit_estimator": "REML",
+        "compared_with_r": COMPARE_WITH_R,
+        "formula": FORMULA,
+        "n_jobs": -1,
+        "dreampy_version": getattr(dp, "__version__", "unknown"),
+        "ref_dir": str(REF_DIR),
+        "out_dir": str(OUT_DIR),
+        "timestamp": datetime.now().isoformat(timespec="seconds"),
+        "seconds": {
+            "preprocessing": round(t_preproc, 1),
+            "model_fitting": round(t_fitting, 1),
+            "total": round(t_preproc + t_fitting, 1),
+        },
+        "per_assay_fitting_seconds": {a: round(t, 1) for a, t in assay_timings.items()},
+        "n_genes": {a: len(results[a]["gene_names"]) for a in assay_timings},
+    }
+    try:
+        (OUT_DIR / "run_info.json").write_text(json.dumps(run_info, indent=2) + "\n")
+    except OSError as e:
+        print(f"WARNING: Could not write run_info.json: {e}")
 
     # --- Yield results, write CSV on teardown ---
     yield results

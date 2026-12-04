@@ -1517,6 +1517,8 @@ def estimate_weights(
     diagnostics_surface: bool = False,
     diagnostics_path: bool = False,
     quiet: bool = False,
+    restart: bool = True,
+    boundary_check: str = "step",
 ) -> tuple[np.ndarray, dict] | AnnData:
     """
     Estimate voom precision weights from mean-variance trend.
@@ -1573,6 +1575,27 @@ def estimate_weights(
         Record optimization path for each gene. Default False.
     quiet : bool
         Suppress progress messages. Default False.
+    restart : bool
+        If True (default), a gene whose optimizer run exits uncleanly is run
+        once more from the point at which it stopped, and counts as converged
+        if the second run exits cleanly or reaches the same criterion. If
+        False, convergence is judged as in 0.1.2. Mixed models only.
+    boundary_check : str
+        What is done with a converged fit that has a variance parameter at
+        exactly zero. Mixed models only.
+        - "step" (default): a small step off zero is tried for each such
+          parameter, and the gene is fitted once more only if that lowers the
+          criterion.
+        - "two_start": every such gene is fitted once more from a second
+          starting point, and the better of the two fits is kept. On the
+          Wells 2025 and Perez 2022 validation data this took 20 to 45% more
+          function evaluations in the fitting step and changed about one fit
+          in ten thousand.
+        - "none": nothing.
+        restart=False with boundary_check="none" gives the fitting of 0.1.2.
+        Under any setting a few fits in ten thousand can stop at a local
+        optimum, as they can in lme4, and a fit can differ slightly between
+        one process and parallel workers.
 
     Returns
     -------
@@ -1595,6 +1618,11 @@ def estimate_weights(
     >>> pb = dp.estimate_weights(pb, "~ disease + (1|donor)")
     >>> # Weights now in pb.layers['weights']
     """
+    # Late import to avoid circular dependency
+    from .fitting import _validate_boundary_check
+
+    _validate_boundary_check(boundary_check)
+
     # Check if input is AnnData
     is_anndata = hasattr(data, "X") and hasattr(data, "obs")
 
@@ -1610,6 +1638,8 @@ def estimate_weights(
             diagnostics_surface=diagnostics_surface,
             diagnostics_path=diagnostics_path,
             quiet=quiet,
+            restart=restart,
+            boundary_check=boundary_check,
         )
     else:
         # Array mode
@@ -1631,6 +1661,8 @@ def estimate_weights(
             diagnostics_surface=diagnostics_surface,
             diagnostics_path=diagnostics_path,
             quiet=quiet,
+            restart=restart,
+            boundary_check=boundary_check,
         )
 
 
@@ -1648,6 +1680,8 @@ def _estimate_weights_array(
     diagnostics_surface: bool = False,
     diagnostics_path: bool = False,
     quiet: bool = False,
+    restart: bool = True,
+    boundary_check: str = "step",
 ) -> tuple[np.ndarray, dict]:
     """
     Array-mode implementation of estimate_weights.
@@ -1676,6 +1710,8 @@ def _estimate_weights_array(
         Diagnostic options
     quiet : bool
         Suppress messages
+    restart, boundary_check
+        Passed to the fitter; see estimate_weights
 
     Returns
     -------
@@ -1739,6 +1775,8 @@ def _estimate_weights_array(
         verbose=not quiet,
         diagnostics_surface=diagnostics_surface,
         diagnostics_path=diagnostics_path,
+        restart=restart,
+        boundary_check=boundary_check,
     )
 
     # Extract results
@@ -1876,6 +1914,8 @@ def _estimate_weights_anndata(
     diagnostics_surface: bool = False,
     diagnostics_path: bool = False,
     quiet: bool = False,
+    restart: bool = True,
+    boundary_check: str = "step",
 ) -> AnnData:
     """
     AnnData-mode implementation of estimate_weights.
@@ -1902,6 +1942,8 @@ def _estimate_weights_anndata(
         Diagnostic options
     quiet : bool
         Suppress messages
+    restart, boundary_check
+        Passed to the fitter; see estimate_weights
 
     Returns
     -------
@@ -1977,6 +2019,8 @@ def _estimate_weights_anndata(
         diagnostics_surface=diagnostics_surface,
         diagnostics_path=diagnostics_path,
         quiet=quiet,
+        restart=restart,
+        boundary_check=boundary_check,
     )
 
     # Store results in AnnData

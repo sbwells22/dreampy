@@ -23,7 +23,9 @@ The rules tested here:
        within 1e-8. There is never a third run of this kind. A run that stops
        at its evaluation limit is unclean, like any other flag but 0.
     2. A stop with every theta at zero and an unclean exit is run again like any
-       other. It is not accepted on sight.
+       other. If the point kept after that run has every theta at zero, the fit
+       is converged whatever the two flags, and then gets the boundary check
+       like any other converged fit with a theta at zero.
     3. With restart off the rules are those of 0.1.2: flags 0 and 1 are
        converged, and a stop with every theta at zero is converged whatever the
        flag.
@@ -229,6 +231,11 @@ def _further_off(gene):
     return tuple(1.25 * t for t in gene.optimum)
 
 
+def _far(gene):
+    """A point whose criterion is higher than at all-zero theta: the first theta far too large."""
+    return (30.0,) + tuple(0.0 for _ in gene.optimum[1:])
+
+
 def _with_zero(gene, component):
     """The optimum with one theta wrongly set to zero."""
     theta = list(gene.optimum)
@@ -352,6 +359,7 @@ def test_the_simulated_genes_are_what_the_tests_assume():
     assert both.criterion(_off(both)) - both.criterion(both.optimum) > 100 * AGREEMENT
     assert both.criterion(_further_off(both)) - both.criterion(_off(both)) > 100 * AGREEMENT
     assert both.criterion(np.ones(2)) - both.criterion(both.optimum) > 100 * AGREEMENT
+    assert both.criterion(_far(both)) - both.criterion((0.0, 0.0)) > 1.0
     for wrong in [_with_zero(both, 0), _with_zero(both, 1), (0.0, 0.0)]:
         assert both.criterion(wrong) - both.criterion(both.optimum) > 1.0
         assert _step_test_fall(both, wrong) > 100 * STEP_THRESHOLD
@@ -518,14 +526,82 @@ def test_an_unclean_stop_at_zero_that_is_the_optimum_is_confirmed_by_the_restart
     assert result.diagnostics.step_test_drop <= STEP_THRESHOLD
 
 
-def test_a_restart_that_ends_at_zero_uncleanly_from_elsewhere_is_not_converged(scripted):
+def test_two_unclean_exits_are_a_converged_fit_when_the_point_kept_is_all_zero(scripted):
     # Zero is the optimum for this gene. The first run stopped away from it, so
-    # the two criteria differ, and with restart on nothing accepts a stop at
-    # zero on sight.
+    # the two criteria differ and the agreement rule does not apply.
     gene = _gene("neither")
     away = (0.4, 0.4)
     assert gene.criterion(away) - gene.criterion((0.0, 0.0)) > 100 * AGREEMENT
     run = scripted((away, SLOW_PROGRESS, 40), ((0.0, 0.0), LINEAR_ALGEBRA, 30))
+
+    result = gene.fit()
+
+    # Two runs: the restart, and no run from the step test, which sees no fall.
+    assert len(run.calls) == 2
+    assert result.converged
+    _assert_theta(result, (0.0, 0.0))
+    assert np.all(result.hit_lower_bound)
+    assert result.diagnostics.restarted is True
+    assert result.diagnostics.step_test_drop <= STEP_THRESHOLD
+    assert result.diagnostics.boundary_rerun is False
+
+
+@pytest.mark.parametrize("boundary_check", ["step", "two_start"])
+@pytest.mark.parametrize("third_flag", [CLEAN, SLOW_PROGRESS])
+def test_a_wrong_all_zero_accepted_after_two_unclean_exits_is_caught_by_the_boundary_check(
+    scripted, boundary_check, third_flag
+):
+    gene = _gene("both")
+    run = scripted(
+        (_far(gene), SLOW_PROGRESS, 40),
+        ((0.0, 0.0), LINEAR_ALGEBRA, 30),
+        (gene.optimum, third_flag, 20),
+    )
+
+    result = gene.fit(boundary_check=boundary_check)
+
+    assert len(run.calls) == 3
+    assert result.converged
+    _assert_theta(result, gene.optimum)
+    assert not np.any(result.hit_lower_bound)
+
+    diagnostics = result.diagnostics
+    assert diagnostics.restarted is True
+    assert diagnostics.boundary_rerun is True
+    assert diagnostics.boundary_rerun_kept is True
+    assert tuple(diagnostics.exit_flags) == (SLOW_PROGRESS, LINEAR_ALGEBRA, third_flag)
+
+
+def test_an_all_zero_accepted_after_two_unclean_exits_is_not_checked_when_the_check_is_off(
+    scripted,
+):
+    gene = _gene("both")
+    run = scripted((_far(gene), SLOW_PROGRESS, 40), ((0.0, 0.0), LINEAR_ALGEBRA, 30))
+
+    result = gene.fit(boundary_check="none")
+
+    assert len(run.calls) == 2
+    assert result.converged
+    _assert_theta(result, (0.0, 0.0))
+    assert result.diagnostics.step_test_drop is None
+    assert result.diagnostics.boundary_rerun is False
+
+
+def test_an_all_zero_stop_that_is_not_the_point_kept_does_not_make_the_fit_converged(scripted):
+    # The restart stopped at zero, but the first run's point is lower and is the
+    # one kept. The exception is about the point kept, not about any run.
+    gene = _gene("both")
+    run = scripted((_off(gene), SLOW_PROGRESS, 40), ((0.0, 0.0), LINEAR_ALGEBRA, 30))
+
+    result = gene.fit()
+
+    assert len(run.calls) == 2
+    assert not result.converged
+
+
+def test_an_unclean_exit_away_from_zero_after_a_stop_at_zero_is_not_converged(scripted):
+    gene = _gene("both")
+    run = scripted(((0.0, 0.0), LINEAR_ALGEBRA, 20), (_off(gene), SLOW_PROGRESS, 30))
 
     result = gene.fit()
 
