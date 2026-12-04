@@ -209,7 +209,10 @@ __marimo__/
 validation/data/**/*.h5ad
 
 validation/data/perez2022/r_ref/
-validation/data/perez2022/v0_1_2/
+validation/data/perez2022/v0_1_2/*
+!validation/data/perez2022/v0_1_2/perez2022_fit_status_summary.csv
+!validation/data/perez2022/v0_1_2/perez2022_validation_metrics.csv
+!validation/data/perez2022/v0_1_2/sensitivity_concordance_report.csv
 validation/data/**/proposed/
 validation/data/**/two_start/
 validation/data/**/baseline_check/
