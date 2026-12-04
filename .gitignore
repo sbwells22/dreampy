@@ -208,22 +208,24 @@ __marimo__/
 
 validation/data/**/*.h5ad
 
-validation/data/perez2022/B_*.csv
-validation/data/perez2022/cDC_*.csv
-validation/data/perez2022/cM_*.csv
-validation/data/perez2022/ncM_*.csv
-validation/data/perez2022/NK_*.csv
-validation/data/perez2022/PB_*.csv
-validation/data/perez2022/pDC_*.csv
-validation/data/perez2022/Prolif_*.csv
-validation/data/perez2022/T*.csv
+validation/data/perez2022/r_ref/
+validation/data/perez2022/v0_1_2/
 
-validation/data/wells2025/cd8_*.csv
-validation/data/wells2025/cd3_*.csv
-validation/data/wells2025/cd4_cm*.csv
-validation/data/wells2025/cd4_naive*.csv
-validation/data/wells2025/cd4_tem*.csv
-validation/data/wells2025/cd4_trm*.csv
+validation/data/wells2025/r_ref/cd8_*.csv
+validation/data/wells2025/r_ref/cd3_*.csv
+validation/data/wells2025/r_ref/cd3_*.csv
+validation/data/wells2025/r_ref/cd4_cm*.csv
+validation/data/wells2025/r_ref/cd4_naive*.csv
+validation/data/wells2025/r_ref/cd4_tem*.csv
+validation/data/wells2025/r_ref/cd4_trm*.csv
+
+validation/data/wells2025/v0_1_2/cd8_*.csv
+validation/data/wells2025/v0_1_2/cd3_*.csv
+validation/data/wells2025/v0_1_2/cd3_*.csv
+validation/data/wells2025/v0_1_2/cd4_cm*.csv
+validation/data/wells2025/v0_1_2/cd4_naive*.csv
+validation/data/wells2025/v0_1_2/cd4_tem*.csv
+validation/data/wells2025/v0_1_2/cd4_trm*.csv
 
 validation/python/*.txt
 
