@@ -666,6 +666,9 @@ def _add_columns_for_rewrites(metadata):
     metadata["subject"] = metadata["donor"].str.replace("d", "subj")
     metadata["age_scaled"] = -2.0 * metadata["age"] + 3.0
     metadata["total"] = metadata["age"] + metadata["batchnum"]
+    metadata["offset"] = 1e8 + _draws(1)
+    metadata["zero"] = 0.0
+    metadata["only"] = "k"
     return metadata
 
 
@@ -677,6 +680,9 @@ REWRITES = [
     pytest.param("~ age + age_scaled", id="exactly_collinear_columns"),
     pytest.param("~ arm + cohort", id="one_redundant_column_of_a_factor"),
     pytest.param("~ age + batchnum + total", id="dependence_among_three_columns"),
+    pytest.param("~ offset + age", id="covariate_constant_for_its_size"),
+    pytest.param("~ 0 + zero + age", id="column_of_zeros"),
+    pytest.param("~ 0 + sex + only", id="reference_coded_factor_with_one_level"),
 ]
 
 
@@ -717,3 +723,121 @@ def test_a_rewrite_is_followed_by_the_check_of_samples_against_columns():
     message = _error("~ x1 + x2 + x1_copy", small)
     assert re.search(r"\b3 fixed-effect columns\b", message), message
     assert "x1_copy" in message, message
+
+
+# =============================================================================
+# 14. The intercept controls, and columns named like them
+# =============================================================================
+
+
+def test_unquoted_intercept_controls_are_never_read_as_columns(metadata):
+    """Anchor: 0, 1 and -1 control the intercept even when a column has that name."""
+    metadata["1"] = _draws(1)
+    metadata["0"] = _draws(2)
+    assert _columns("~ 1 + age", metadata) == ["(Intercept)", "age"]
+    assert _columns("~ 0 + age", metadata) == ["age"]
+    assert _columns("~ -1 + age", metadata) == ["age"]
+
+
+@pytest.mark.parametrize("name", ["1", "0", "-1"])
+def test_a_column_named_like_an_intercept_control_is_used_when_quoted(metadata, name):
+    """0.1.2 had no way to use such a column, and skipped "1" without a message."""
+    metadata[name] = _draws(1)
+    X, columns, *_ = _build(f"~ `{name}` + age", metadata)
+    assert columns == ["(Intercept)", name, "age"]
+    np.testing.assert_array_equal(X[:, 1], metadata[name].to_numpy())
+
+
+@pytest.mark.parametrize("formula", ["~ 0 + 1 + age", "~ 1 + 0 + age", "~ 1 + age - 1"])
+def test_removing_the_intercept_wins_over_asking_for_it(metadata, formula):
+    """Anchor: the order of the two controls does not matter."""
+    assert _columns(formula, metadata) == ["age"]
+
+
+# =============================================================================
+# 15. The tolerance of the rank check
+# =============================================================================
+
+
+@pytest.mark.parametrize("argument", ["constant_tol", "corr_tol", "qr_tol"])
+def test_the_tolerances_are_not_arguments(metadata, argument):
+    """The thresholds are fixed. 0.1.2 took three, on scales that no longer apply."""
+    with pytest.raises(TypeError, match=argument):
+        _build("~ age", metadata, **{argument: 1e-3})
+
+
+def test_a_covariate_that_barely_varies_for_its_size_is_removed_as_constant(metadata):
+    """
+    A column is redundant when what is left of it, after the columns before
+    it, is below 1e-7 of its own length: the tolerance lme4 uses. Here the
+    covariate varies by about 1e-8 of its size. 0.1.2 kept it and removed the
+    intercept.
+    """
+    metadata["offset"] = 1e8 + _draws(1)
+    _X, columns, _Z, _b, _r, formula_clean, messages = _build("~ offset + age", metadata)
+    assert columns == ["(Intercept)", "age"]
+    assert "offset" not in formula_clean
+    assert _mentions(messages, "'offset'")
+
+
+def test_a_covariate_that_varies_enough_for_its_size_is_kept(metadata):
+    """About 1e-6 of its size: above the tolerance, so nothing is removed."""
+    metadata["offset"] = 1e6 + _draws(1)
+    X, columns, *_rest, messages = _build("~ offset + age", metadata)
+    assert columns == ["(Intercept)", "offset", "age"]
+    assert _scaled_rank(X) == 3
+    assert messages == []
+
+
+# =============================================================================
+# 16. Columns of zeros, and a factor with one level in a no-intercept formula
+# =============================================================================
+
+
+@pytest.mark.parametrize(
+    ("formula", "expected_columns"),
+    [
+        ("~ zero + age", ["(Intercept)", "age"]),
+        ("~ 0 + zero + age", ["age"]),
+        ("~ 0 + age + zero", ["age"]),
+    ],
+)
+def test_a_column_of_zeros_is_removed_with_a_message(metadata, formula, expected_columns):
+    """Anchor. A column of zeros adds nothing, with or without an intercept."""
+    metadata["zero"] = 0.0
+    _X, columns, _Z, _b, _r, formula_clean, messages = _build(formula, metadata)
+    assert columns == expected_columns
+    assert "zero" not in formula_clean
+    assert _mentions(messages, "'zero'")
+
+
+def test_a_column_of_zeros_alone_leaves_no_fixed_effect_column(metadata):
+    metadata["zero"] = 0.0
+    message = _error("~ 0 + zero", metadata)
+    assert "fixed-effect column" in message and "'zero'" in message, message
+
+
+def test_a_factor_with_one_level_is_kept_when_it_carries_every_level(metadata):
+    """
+    In a no-intercept formula the first factor has a column for every level.
+    With one level that is a column of ones: an intercept under another name,
+    as a constant numeric column is. 0.1.2 removed it.
+    """
+    metadata["only"] = "k"
+    X, columns, *_rest, messages = _build("~ 0 + only + age", metadata)
+    assert columns == ["only_k", "age"]
+    assert messages == []
+    np.testing.assert_array_equal(X[:, 0], np.ones(N_SAMPLES))
+
+
+def test_a_factor_with_one_level_is_removed_when_it_is_reference_coded(metadata):
+    """Anchor. Its one level is the reference, so it has no column to keep."""
+    metadata["only"] = "k"
+    for formula, expected_columns in [
+        ("~ only + age", ["(Intercept)", "age"]),
+        ("~ 0 + sex + only", ["sex_F", "sex_M"]),
+    ]:
+        _X, columns, _Z, _b, _r, formula_clean, messages = _build(formula, metadata)
+        assert columns == expected_columns
+        assert "only" not in formula_clean
+        assert _mentions(messages, "'only'")
