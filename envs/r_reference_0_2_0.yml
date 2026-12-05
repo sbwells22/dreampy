@@ -1,4 +1,4 @@
-name: dreampy-r-2_0_0
+name: dreampy-r-0_2_0
 channels:
   - conda-forge
   - bioconda
