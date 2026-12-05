@@ -140,6 +140,25 @@ _THETA_SNAP_ZERO = 1e-6
 # Used in fit_lmm's restart-edge logic.
 _BOUNDARY_TOL_DEFAULT = 1e-5
 
+# Values of the boundary_check setting of fit_lmm.
+_BOUNDARY_CHECKS = ("step", "two_start", "none")
+
+# Restart after an unclean exit: two unclean runs count as a converged fit
+# when their criteria agree to within this.
+_RESTART_AGREEMENT_TOL = 1e-8
+
+# Step test for a theta at zero: the theta is set to _STEP_TEST_SIZE and the
+# fit is run again if the criterion falls by more than _STEP_TEST_THRESHOLD.
+# The criterion depends on theta through its square, so a smaller step sees
+# almost nothing: on the Wells 2025 and Perez 2022 data a step of 1e-5 found
+# none of the five fits that a step of 1e-3 found.
+_STEP_TEST_SIZE = 1e-3
+_STEP_TEST_THRESHOLD = 1e-10
+
+# boundary_check="two_start": the second start's point replaces the first
+# only if its criterion is lower by more than this.
+_TWO_START_MARGIN = 1e-8
+
 # Floor for within-group variance in method-of-moments initialization.
 # Intentionally much larger than _PARAM_FLOOR — prevents extreme initial
 # theta when var_within is near-zero (e.g., near-constant genes), which
@@ -214,6 +233,22 @@ class OptimizationDiagnostics:
     converged_to_grid_min : bool, optional
         True if theta_optimal is close to surface_grid_min.
         Only meaningful if surface was evaluated (k=1).
+    n_runs : int
+        Number of complete optimizer runs made for this fit. Always populated.
+    exit_flags : tuple
+        Exit flag of each run, in order. An int for a Py-BOBYQA run (0 is a
+        clean exit), None for an L-BFGS-B run. Always populated.
+    n_feval_runs : tuple
+        Function evaluations of each run, in order. Always populated.
+    restarted : bool
+        True if the fit was run again after an unclean exit (restart=True).
+    step_test_drop : float, optional
+        Largest fall of the criterion when one theta at zero was set to 1e-3.
+        Positive means the criterion fell. None if no step test was made.
+    boundary_rerun : bool
+        True if the boundary check made one more run.
+    boundary_rerun_kept : bool, optional
+        Whether the point of that run was kept. None if no such run was made.
     """
 
     # Surface evaluation (only if diagnostics_surface=True)
@@ -239,6 +274,17 @@ class OptimizationDiagnostics:
 
     # Convergence check (only if surface evaluated)
     converged_to_grid_min: bool | None = None
+
+    # Runs of the optimizer — always populated for every LMM gene fit
+    n_runs: int = 0
+    exit_flags: tuple = ()
+    n_feval_runs: tuple = ()
+    restarted: bool = False
+
+    # Boundary check
+    step_test_drop: float | None = None
+    boundary_rerun: bool = False
+    boundary_rerun_kept: bool | None = None
 
 
 @dataclass
@@ -1734,6 +1780,14 @@ def compute_satterthwaite_df_from_matrices(
 # =============================================================================
 
 
+def _validate_boundary_check(boundary_check) -> None:
+    """Raise ValueError unless boundary_check is one of the valid settings."""
+    if not isinstance(boundary_check, str) or boundary_check not in _BOUNDARY_CHECKS:
+        raise ValueError(
+            f"Unknown boundary_check: {boundary_check!r}. Use 'step', 'two_start' or 'none'"
+        )
+
+
 def fit_lmm(
     y: np.ndarray,
     X: np.ndarray,
@@ -1758,6 +1812,8 @@ def fit_lmm(
     surface_theta_range: tuple[float, float] = (0.0, 5.0),
     compute_satterthwaite: bool = False,
     satterthwaite_eps: float = 1e-4,
+    restart: bool = True,
+    boundary_check: str = "step",
 ) -> LMMResult:
     """
     Fit a weighted linear mixed model with k>=1 random intercept terms.
@@ -1821,6 +1877,32 @@ def fit_lmm(
         Adds ~5× overhead per gene but provides accurate df for mixed models.
     satterthwaite_eps : float
         Finite difference step size for Satterthwaite computation. Default 1e-4.
+    restart : bool
+        If True (default), a run of the optimizer that exits uncleanly is
+        followed by one more run from the point at which it stopped. Unclean
+        means any Py-BOBYQA exit flag other than 0, the evaluation limit
+        included, or an unsuccessful L-BFGS-B run. The point with the lower
+        criterion is kept. The fit is converged if the second run exits
+        cleanly, or if the two runs' criteria agree to within 1e-8.
+        If False, convergence is judged as in 0.1.2: Py-BOBYQA flags 0 and 1
+        are converged.
+        Under either setting, a fit that ends with every theta at zero and a
+        finite criterion is converged whatever the flags. With restart=True
+        this applies after the second run, to the point kept.
+    boundary_check : str
+        What is done with a converged fit that has a theta at exactly zero.
+        "step" (default): each zero theta in turn is set to 1e-3 and the
+        criterion evaluated; if it falls by more than 1e-10, the fit is run
+        once more from the point at which it stopped and the point with the
+        lower criterion is kept.
+        "two_start": the fit is run once more from a start of 1 for every
+        theta, and that point is kept only if its criterion is lower by more
+        than 1e-8. No step test is made. This costs one more run for every
+        fit with a theta at zero.
+        "none": nothing.
+        A run made by the boundary check never changes whether the fit is
+        converged. restart=False with boundary_check="none" gives the fitting
+        of 0.1.2.
 
     Returns
     -------
@@ -1847,6 +1929,8 @@ def fit_lmm(
 
     if Z.shape != (n, q_total):
         raise ValueError(f"Z shape {Z.shape} inconsistent with n={n}, sum(block_sizes)={q_total}")
+
+    _validate_boundary_check(boundary_check)
 
     # Default RE names
     if re_names is None:
@@ -1902,6 +1986,8 @@ def fit_lmm(
     # Track diagnostics
     total_nfeval = 0
     restart_edge_was_triggered = False
+    run_flags = []  # exit flag of each run: int for Py-BOBYQA, None for L-BFGS-B
+    run_nfevals = []  # function evaluations of each run
 
     # Path tracking variables
     theta_path_list = []
@@ -1945,6 +2031,12 @@ def fit_lmm(
         return deviance
 
     def run_optimization(init_theta, current_rhobeg):
+        """
+        One complete run of the optimizer.
+
+        Returns theta, converged by the rule of 0.1.2 (Py-BOBYQA flag 0 or 1),
+        function evaluations, message, and whether the exit was clean (flag 0).
+        """
         nonlocal total_nfeval
 
         init_theta = np.maximum(init_theta, _THETA_SNAP_ZERO)
@@ -1970,8 +2062,11 @@ def fit_lmm(
                 theta_opt = np.maximum(result.x, 0.0)
                 total_nfeval += result.nf
                 success = result.flag in [result.EXIT_SUCCESS, result.EXIT_MAXFUN_WARNING]
+                clean = result.flag == result.EXIT_SUCCESS
+                run_flags.append(int(result.flag))
+                run_nfevals.append(int(result.nf))
 
-                return theta_opt, success, result.nf, f"BOBYQA: flag={result.flag}"
+                return theta_opt, success, result.nf, f"BOBYQA: flag={result.flag}", clean
 
             except Exception as e:
                 warnings.warn(
@@ -1989,10 +2084,25 @@ def fit_lmm(
 
         total_nfeval += result.nfev
         theta_opt = np.maximum(result.x, 0.0)
-        return theta_opt, result.success, result.nfev, str(result.message)
+        success = bool(result.success)
+        run_flags.append(None)
+        run_nfevals.append(int(result.nfev))
+        return theta_opt, success, result.nfev, str(result.message), success
+
+    def usual_rhobeg(start):
+        """The first radius of a run that starts at `start`."""
+        return max(np.mean(start) * rhobeg_scale, 0.1) if rhobeg is None else rhobeg
+
+    def snap_to_zero(theta):
+        return np.where(theta < _THETA_SNAP_ZERO, 0.0, theta)
+
+    def profile_at(theta):
+        return profile_loglik(
+            theta, y, X, Z, weights, block_sizes, reml=reml, precomputed=precomputed
+        )
 
     # Run optimization
-    theta_opt, converged, n_iter, message = run_optimization(theta_init, _rhobeg)
+    theta_opt, converged, n_iter, message, clean_exit = run_optimization(theta_init, _rhobeg)
 
     # restart_edge logic: if we used warm-start and any theta hit boundary, restart fresh
     any_at_boundary = np.any(theta_opt < boundary_tol)
@@ -2003,7 +2113,9 @@ def fit_lmm(
             fresh_rhobeg = (
                 max(np.mean(fresh_theta) * rhobeg_scale, 0.1) if rhobeg is None else rhobeg
             )
-            theta_opt2, converged2, n_iter2, msg2 = run_optimization(fresh_theta, fresh_rhobeg)
+            theta_opt2, converged2, n_iter2, msg2, clean_exit2 = run_optimization(
+                fresh_theta, fresh_rhobeg
+            )
 
             # Use fresh result if it has fewer boundary components
             n_boundary_old = np.sum(theta_opt < boundary_tol)
@@ -2012,26 +2124,50 @@ def fit_lmm(
             if n_boundary_new < n_boundary_old or (converged2 and not converged):
                 theta_opt = theta_opt2
                 converged = converged2
+                clean_exit = clean_exit2
                 n_iter = n_iter2
                 message = f"restart_edge triggered; {msg2}"
                 restart_edge_was_triggered = True
 
     # Clean up boundary cases
-    theta_opt = np.where(theta_opt < _THETA_SNAP_ZERO, 0.0, theta_opt)
+    theta_opt = snap_to_zero(theta_opt)
 
-    # Compute boundary flags (per-component)
-    hit_lower_bound = theta_opt < boundary_tol
+    # The ProfileResult at theta_opt, once it has been computed. The steps
+    # below compute it only when they need a criterion to compare, so that a
+    # fit they do not touch costs one evaluation after its run, as in 0.1.2.
+    opt_result = None
 
-    # Recompute at optimal theta — keep ProfileResult for downstream reuse
-    opt_result = profile_loglik(
-        theta_opt, y, X, Z, weights, block_sizes, reml=reml, precomputed=precomputed
-    )
-    deviance = opt_result.deviance
-    sigma_e_sq = opt_result.sigma_e_sq
-    beta = opt_result.beta
-    u = opt_result.u
-    b = opt_result.b
-    factors = opt_result.factors
+    # Restart after an unclean exit. The point with the lower criterion is
+    # kept; on a tie, the restart's. Never more than one restart.
+    restarted = False
+    if restart and not clean_exit:
+        restarted = True
+        first_result = profile_at(theta_opt)
+        theta_r, _, n_iter_r, msg_r, clean_exit_r = run_optimization(
+            theta_opt, usual_rhobeg(theta_opt)
+        )
+        theta_r = snap_to_zero(theta_r)
+        restart_result = profile_at(theta_r)
+        first_dev = first_result.deviance
+        restart_dev = restart_result.deviance
+
+        if np.isfinite(restart_dev) and not (np.isfinite(first_dev) and first_dev < restart_dev):
+            theta_opt = theta_r
+            opt_result = restart_result
+            n_iter = n_iter_r
+        else:
+            opt_result = first_result
+
+        if clean_exit_r:
+            converged = True
+        else:
+            # Two unclean exits: converged only if they agree on the criterion.
+            converged = bool(
+                np.isfinite(first_dev)
+                and np.isfinite(restart_dev)
+                and abs(first_dev - restart_dev) <= _RESTART_AGREEMENT_TOL
+            )
+        message = f"{message}; restart: {msg_r}"
 
     # Bug #51: Override convergence for all-boundary theta with valid deviance.
     # When all theta components snap to 0.0 (no RE variance), BOBYQA may report
@@ -2040,8 +2176,71 @@ def fit_lmm(
     # lmerControl(check.conv.singular = .makeCC("ignore", tol=1e-4)).
     # Only override when ALL components are zero (partial boundary with
     # converged=False could indicate genuine optimizer failure on nonzero components).
-    if not converged and np.all(theta_opt == 0.0) and np.isfinite(deviance):
-        converged = True
+    # With restart=True this is reached after the restart, so it applies to the
+    # point kept, and the fit then goes on to the boundary check like any other.
+    if not converged and np.all(theta_opt == 0.0):
+        if opt_result is None:
+            opt_result = profile_at(theta_opt)
+        if np.isfinite(opt_result.deviance):
+            converged = True
+
+    # Boundary check: a converged fit with a theta at exactly zero. At most one
+    # more run, and it never changes whether the fit is converged.
+    step_test_drop = None
+    boundary_rerun = False
+    boundary_rerun_kept = None
+    if boundary_check != "none" and converged and np.any(theta_opt == 0.0):
+        if opt_result is None:
+            opt_result = profile_at(theta_opt)
+        stop_dev = opt_result.deviance
+
+        if np.isfinite(stop_dev):
+            extra_start = None
+            margin = 0.0
+            if boundary_check == "step":
+                drops = []
+                for i in np.flatnonzero(theta_opt == 0.0):
+                    stepped = theta_opt.copy()
+                    stepped[i] = _STEP_TEST_SIZE
+                    drop = stop_dev - profile_at(stepped).deviance
+                    if np.isfinite(drop):
+                        drops.append(float(drop))
+                # NaN if the criterion was finite at none of the stepped points.
+                step_test_drop = max(drops) if drops else float("nan")
+                if step_test_drop > _STEP_TEST_THRESHOLD:
+                    extra_start = theta_opt
+            else:  # "two_start"
+                extra_start = np.clip(np.ones(k), theta_bounds[0], theta_bounds[1])
+                margin = _TWO_START_MARGIN
+
+            if extra_start is not None:
+                boundary_rerun = True
+                theta_x, _, n_iter_x, msg_x, _ = run_optimization(
+                    extra_start, usual_rhobeg(extra_start)
+                )
+                theta_x = snap_to_zero(theta_x)
+                extra_result = profile_at(theta_x)
+                boundary_rerun_kept = bool(
+                    np.isfinite(extra_result.deviance) and extra_result.deviance < stop_dev - margin
+                )
+                if boundary_rerun_kept:
+                    theta_opt = theta_x
+                    opt_result = extra_result
+                    n_iter = n_iter_x
+                message = f"{message}; boundary_check={boundary_check}: {msg_x}"
+
+    # Compute boundary flags (per-component)
+    hit_lower_bound = theta_opt < boundary_tol
+
+    # Recompute at optimal theta — keep ProfileResult for downstream reuse
+    if opt_result is None:
+        opt_result = profile_at(theta_opt)
+    deviance = opt_result.deviance
+    sigma_e_sq = opt_result.sigma_e_sq
+    beta = opt_result.beta
+    u = opt_result.u
+    b = opt_result.b
+    factors = opt_result.factors
 
     # Compute variance components
     sigma_e = np.sqrt(sigma_e_sq)
@@ -2144,6 +2343,13 @@ def fit_lmm(
         time_elapsed=elapsed,
         hit_lower_bound=hit_lower_bound,
         restart_edge_triggered=restart_edge_was_triggered,
+        n_runs=len(run_flags),
+        exit_flags=tuple(run_flags),
+        n_feval_runs=tuple(run_nfevals),
+        restarted=restarted,
+        step_test_drop=step_test_drop,
+        boundary_rerun=boundary_rerun,
+        boundary_rerun_kept=boundary_rerun_kept,
     )
 
     return LMMResult(
@@ -2330,6 +2536,8 @@ def fit_gene(
     re_names: list[str] | None = None,
     reml: bool = False,
     ddf: Literal["Satterthwaite", "Kenward-Roger", "adaptive"] | None = "adaptive",
+    restart: bool = True,
+    boundary_check: str = "step",
     **kwargs,
 ) -> dict:
     """
@@ -2377,6 +2585,14 @@ def fit_gene(
         - "Kenward-Roger": Use Kenward-Roger small-sample correction
         - "adaptive": Use KR if n < 20, else Satterthwaite (matches dreamlet)
         - None: No df adjustment (classical n - p)
+    restart : bool
+        Run a fit once more after an unclean optimizer exit. Default True.
+        RE path only; see fit_lmm.
+    boundary_check : str
+        What is done with a fit that ends with a theta at zero: "step"
+        (default), "two_start" or "none". RE path only; see fit_lmm. An
+        unknown value raises ValueError, also for a formula with no random
+        effect.
     **kwargs
         Passed to fit_lmm (RE path only)
 
@@ -2386,6 +2602,10 @@ def fit_gene(
                    beta, u, hit_lower_bound, restart_edge_triggered, diagnostics,
                    stdev_unscaled, df_resid, df_satterthwaite, ddf_method
     """
+    # Checked before anything is fitted: an error raised inside the fit below
+    # is turned into a failed gene, and a mistyped setting is not a failed fit.
+    _validate_boundary_check(boundary_check)
+
     n = len(y)
     p = X.shape[1]
 
@@ -2461,6 +2681,8 @@ def fit_gene(
             re_names=re_names,
             reml=reml,
             compute_satterthwaite=compute_satt,
+            restart=restart,
+            boundary_check=boundary_check,
             **kwargs,
         )
 
@@ -2617,6 +2839,8 @@ def fit_genes_parallel(
     backend: str = "loky",
     verbose: bool = True,
     ddf: Literal["Satterthwaite", "Kenward-Roger", "adaptive"] | None = "adaptive",
+    restart: bool = True,
+    boundary_check: str = "step",
     **kwargs,
 ) -> list[dict]:
     """
@@ -2655,6 +2879,14 @@ def fit_genes_parallel(
         - "Kenward-Roger": Use Kenward-Roger small-sample correction
         - "adaptive": Use KR if n < 20, else Satterthwaite (matches dreamlet)
         - None: No df adjustment
+    restart : bool
+        Run a fit once more after an unclean optimizer exit. Default True.
+        RE path only; see fit_lmm.
+    boundary_check : str
+        What is done with a fit that ends with a theta at zero: "step"
+        (default), "two_start" or "none". RE path only; see fit_lmm. An
+        unknown value raises ValueError, also for a formula with no random
+        effect.
     **kwargs
         Passed to fit_gene → fit_lmm
 
@@ -2663,6 +2895,9 @@ def fit_genes_parallel(
     List[Dict]
         List of fitted model results, one per gene (order preserved)
     """
+    # Checked here, once, because fit_gene would otherwise raise in every worker.
+    _validate_boundary_check(boundary_check)
+
     if not JOBLIB_AVAILABLE:
         raise ImportError(
             "joblib is required for parallel fitting. Install with: pip install joblib"
@@ -2688,6 +2923,8 @@ def fit_genes_parallel(
             re_names=re_names,
             reml=reml,
             ddf=ddf,
+            restart=restart,
+            boundary_check=boundary_check,
             **kwargs,
         )
         return i, result
@@ -2743,6 +2980,8 @@ def fit_models(
     n_jobs: int = 1,
     backend: str = "loky",
     show_progress: bool = True,
+    restart: bool = True,
+    boundary_check: str = "step",
 ) -> DEFit:
     """
     Fit gene-wise linear (mixed) models.
@@ -2785,6 +3024,27 @@ def fit_models(
         Joblib backend. Default: 'loky'
     show_progress : bool
         Show progress bar. Default: True
+    restart : bool
+        If True (default), a gene whose optimizer run exits uncleanly is run
+        once more from the point at which it stopped, and counts as converged
+        if the second run exits cleanly or reaches the same criterion. If
+        False, convergence is judged as in 0.1.2. Mixed models only.
+    boundary_check : str
+        What is done with a converged fit that has a variance parameter at
+        exactly zero. Mixed models only.
+        - "step" (default): a small step off zero is tried for each such
+          parameter, and the gene is fitted once more only if that lowers the
+          criterion.
+        - "two_start": every such gene is fitted once more from a second
+          starting point, and the better of the two fits is kept. On the
+          Wells 2025 and Perez 2022 validation data this took 20 to 45% more
+          function evaluations in the fitting step and changed about one fit
+          in ten thousand.
+        - "none": nothing.
+        restart=False with boundary_check="none" gives the fitting of 0.1.2.
+        Under any setting a few fits in ten thousand can stop at a local
+        optimum, as they can in lme4, and a fit can differ slightly between
+        one process and parallel workers.
 
     Returns
     -------
@@ -2821,6 +3081,8 @@ def fit_models(
     >>> pb = estimate_weights(pb, "~ condition + (1|donor)")
     >>> fit = fit_models(pb, "~ condition + (1|donor)", assay_name="CD4_T")
     """
+
+    _validate_boundary_check(boundary_check)
 
     # Import types module (avoid circular import)
     try:
@@ -2920,6 +3182,8 @@ def fit_models(
         backend=backend,
         verbose=show_progress,
         ddf=ddf,
+        restart=restart,
+        boundary_check=boundary_check,
     )
 
     # Convert to DEFit if available
