@@ -1,0 +1,12 @@
+name: dreampy-r-2_0_0
+channels:
+  - conda-forge
+  - bioconda
+  - nodefaults
+
+dependencies:
+  - r-base=4.5.2
+  - bioconductor-limma=3.66.0
+  - bioconductor-variancepartition=1.40.2
+  - r-lme4=2.0_6
+  - bioconductor-edger=4.8.2
