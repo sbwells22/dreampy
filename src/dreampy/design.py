@@ -540,6 +540,91 @@ def build_model_matrices(
     )
 
 
+def _design_for_call(
+    formula,
+    metadata,
+    on_redundant: str,
+    n_samples: int,
+    function: str,
+    sample_names=None,
+    stacklevel: int = 3,
+) -> Design:
+    """
+    The design for one call of fit_models() or estimate_weights().
+
+    A Design is used as it is, after a check that it fits the data. A formula
+    is built into one, and each of its messages is issued once as a
+    DesignWarning.
+
+    Parameters
+    ----------
+    formula : str, Formula or Design
+        What the caller was given in the formula position.
+    metadata : pd.DataFrame or None
+        The metadata to build from. Must be None with a Design.
+    on_redundant : str
+        See build_design(). Not used with a Design, which keeps the setting
+        it was built with.
+    n_samples : int
+        The number of samples in the data.
+    function : str
+        The name of the calling function, for messages.
+    sample_names : sequence, optional
+        The sample names of the data, when the data carry them (AnnData).
+        With a Design they are compared with the names the design was built
+        from. With array input there is nothing to compare, and only the
+        number of samples is checked.
+    stacklevel : int
+        Where the warnings point: 3 is the caller of the function that
+        called this one.
+
+    Raises
+    ------
+    ValueError
+        If metadata is passed with a Design; if the Design was built for
+        another number of samples; if the sample names of the data are not
+        those of the Design, or are in another order. Whatever build_design()
+        raises for a formula.
+    """
+    if not isinstance(formula, Design):
+        design = _build(formula, metadata, on_redundant)
+        for message in design.messages:
+            warnings.warn(message, DesignWarning, stacklevel=stacklevel)
+        return design
+
+    design = formula
+    if metadata is not None:
+        raise ValueError(
+            f"{function}: metadata was passed together with a design. A design already holds "
+            "what it needs from the metadata it was built with, so metadata here would be "
+            "ignored. Pass a formula with metadata, or a design alone."
+        )
+    if design.n_samples != n_samples:
+        raise ValueError(
+            f"{function}: the data have {_count(n_samples, 'sample')} but the design was built "
+            f"for {design.n_samples}. Build the design from the metadata of these samples."
+        )
+    if sample_names is not None:
+        names_data = list(sample_names)
+        names_design = list(design.sample_names)
+        if names_data != names_design:
+            if len(set(names_data)) == len(names_data) and set(names_data) == set(names_design):
+                raise ValueError(
+                    f"{function}: the sample names of the data and of the design are the same "
+                    "names in another order. The rows of the design follow the metadata it was "
+                    "built from; build the design from the metadata of the data, in its order."
+                )
+            differing = [
+                f"'{a}' against '{b}'" for a, b in zip(names_data, names_design) if a != b
+            ][:3]
+            raise ValueError(
+                f"{function}: the sample names of the data are not those the design was built "
+                f"from (the data against the design: {', '.join(differing)}). Build the design "
+                "from the metadata of these samples."
+            )
+    return design
+
+
 # =============================================================================
 # Building a design
 # =============================================================================

@@ -2982,6 +2982,7 @@ def fit_models(
     show_progress: bool = True,
     restart: bool = True,
     boundary_check: str = "step",
+    on_redundant: str = "drop",
 ) -> DEFit:
     """
     Fit gene-wise linear (mixed) models.
@@ -2994,11 +2995,17 @@ def fit_models(
     Y : np.ndarray or AnnData
         Expression matrix. If ndarray: (genes × samples), typically log2 CPM.
         If AnnData: expects (samples × genes) in .X, will transpose internally.
-    formula : str
-        Model formula, e.g., "~ condition + age + (1|donor)"
+    formula : str, Formula or Design
+        Model formula, e.g., "~ condition + age + (1|donor)", or a design
+        built from one by build_design(). A design is used as it is: nothing
+        is checked or cleaned again and no warning about it is issued. Use
+        one to fit the same model more than once, or to share it with
+        estimate_weights().
     metadata : pd.DataFrame, optional
-        Sample metadata with formula variables as columns.
+        Sample metadata with formula variables as columns, one row per
+        sample, in the order of the samples of Y.
         If Y is AnnData and metadata is None, reads from Y.obs.
+        Must not be given with a design.
     weights : np.ndarray, optional
         Precision weights matrix (genes × samples). If None, uses unweighted fit.
         If Y is AnnData and weights is None, reads from Y.layers['weights'] if present.
@@ -3045,6 +3052,13 @@ def fit_models(
         Under any setting a few fits in ten thousand can stop at a local
         optimum, as they can in lme4, and a fit can differ slightly between
         one process and parallel workers.
+    on_redundant : {"drop", "raise"}
+        What to do when a term or a column of the formula adds nothing to the
+        model. "drop" (default) removes it and issues a DesignWarning; the
+        smaller model is the same model for everything reported. "raise"
+        makes every such removal an error, before anything is fitted. See
+        build_design(). No effect with a design, which keeps the setting it
+        was built with.
 
     Returns
     -------
@@ -3095,11 +3109,13 @@ def fit_models(
             DEFit = None
             create_de_fit_from_results = None
 
-    # Import design matrix builder
+    # Import the design builder
     try:
-        from .design import build_model_matrices
+        from .design import Design, _design_for_call
     except ImportError:
-        from design import build_model_matrices
+        from design import Design, _design_for_call
+
+    has_design = isinstance(formula, Design)
 
     # =================================================================
     # Handle AnnData input
@@ -3115,8 +3131,8 @@ def fit_models(
         else:
             Y = np.asarray(adata.X).T
 
-        # Extract metadata from .obs if not provided
-        if metadata is None:
+        # Extract metadata from .obs if not provided. A design needs none.
+        if metadata is None and not has_design:
             metadata = adata.obs
 
         # Extract gene_names from .var_names if not provided
@@ -3133,15 +3149,16 @@ def fit_models(
 
     n_genes, n_samples = Y.shape
 
-    # Validate metadata is provided (required for both modes)
-    if metadata is None:
-        raise ValueError(
-            "metadata is required. For array input, pass metadata explicitly. "
-            "For AnnData input, metadata is read from adata.obs."
-        )
+    # Validate metadata is provided (required for both modes, unless a design is given)
+    if not has_design:
+        if metadata is None:
+            raise ValueError(
+                "metadata is required. For array input, pass metadata explicitly. "
+                "For AnnData input, metadata is read from adata.obs."
+            )
 
-    if n_samples != len(metadata):
-        raise ValueError(f"Y has {n_samples} samples but metadata has {len(metadata)} rows")
+        if n_samples != len(metadata):
+            raise ValueError(f"Y has {n_samples} samples but metadata has {len(metadata)} rows")
 
     # Validate gene_names if provided
     if gene_names is not None:
@@ -3152,16 +3169,24 @@ def fit_models(
                 f"number of genes in Y ({n_genes})"
             )
 
-    # Build all model matrices once for this assay
-    formula_str = formula if isinstance(formula, str) else formula.original
-    X, coef_names, Z, block_sizes, re_names, formula_clean, cleaning_warnings = (
-        build_model_matrices(formula_str, metadata, verbose=show_progress)
+    # The design: built once for this assay from the formula, or used as given.
+    # Each message about a formula is issued here, once, as a DesignWarning
+    # that points at the caller.
+    design = _design_for_call(
+        formula,
+        metadata,
+        on_redundant,
+        n_samples,
+        function="fit_models",
+        sample_names=adata.obs.index if is_anndata else None,
     )
-
-    # Emit cleaning warnings if any
-    for w in cleaning_warnings:
-        if "dropped" in w.lower() or "collinear" in w.lower():
-            warnings.warn(w, stacklevel=2)
+    # Copies, so that nothing in the fitting code can write to the design.
+    X = np.array(design.X)
+    coef_names = list(design.coef_names)
+    Z = np.array(design.Z) if design.is_mixed else None
+    block_sizes = list(design.block_sizes) if design.is_mixed else None
+    re_names = list(design.grouping_names) if design.is_mixed else None
+    formula_clean = design.formula.to_string()
 
     # Default weights
     if weights is None:
@@ -3193,7 +3218,7 @@ def fit_models(
             gene_names_final = np.arange(n_genes)
         else:
             gene_names_final = gene_names
-        sample_names = metadata.index.values if hasattr(metadata, "index") else np.arange(n_samples)
+        sample_names = np.array(design.sample_names)
 
         return create_de_fit_from_results(
             gene_results=results,

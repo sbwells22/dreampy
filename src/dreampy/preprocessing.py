@@ -1519,6 +1519,7 @@ def estimate_weights(
     quiet: bool = False,
     restart: bool = True,
     boundary_check: str = "step",
+    on_redundant: str = "drop",
 ) -> tuple[np.ndarray, dict] | AnnData:
     """
     Estimate voom precision weights from mean-variance trend.
@@ -1548,11 +1549,16 @@ def estimate_weights(
     data : AnnData or np.ndarray
         If AnnData: Pseudobulk with log2 CPM in .X (samples × genes)
         If ndarray: log2 CPM matrix (genes × samples)
-    formula : str or Formula
-        Model formula, e.g. "~ disease + (1|donor) + (1|batch)"
+    formula : str, Formula or Design
+        Model formula, e.g. "~ disease + (1|donor) + (1|batch)", or a design
+        built from one by build_design(). A design is used as it is: nothing
+        is checked or cleaned again and no warning about it is issued. The
+        same design can then be passed to fit_models().
     metadata : pd.DataFrame, optional
-        Array mode only: Sample metadata with formula variables.
+        Array mode only: Sample metadata with formula variables, one row per
+        sample, in the order of the samples of the data.
         AnnData mode: reads from pb.obs
+        Must not be given with a design.
     lib_size : np.ndarray, optional
         Library sizes (samples,).
         AnnData mode: reads from pb.obs['lib_size'] if not provided
@@ -1596,6 +1602,12 @@ def estimate_weights(
         Under any setting a few fits in ten thousand can stop at a local
         optimum, as they can in lme4, and a fit can differ slightly between
         one process and parallel workers.
+    on_redundant : {"drop", "raise"}
+        What to do when a term or a column of the formula adds nothing to the
+        model. "drop" (default) removes it and issues a DesignWarning.
+        "raise" makes every such removal an error, before anything is fitted.
+        See build_design(). No effect with a design, which keeps the setting
+        it was built with.
 
     Returns
     -------
@@ -1619,6 +1631,7 @@ def estimate_weights(
     >>> # Weights now in pb.layers['weights']
     """
     # Late import to avoid circular dependency
+    from .design import Design
     from .fitting import _validate_boundary_check
 
     _validate_boundary_check(boundary_check)
@@ -1640,10 +1653,12 @@ def estimate_weights(
             quiet=quiet,
             restart=restart,
             boundary_check=boundary_check,
+            on_redundant=on_redundant,
+            metadata_given=metadata,
         )
     else:
         # Array mode
-        if metadata is None:
+        if metadata is None and not isinstance(formula, Design):
             raise ValueError(
                 "metadata is required for array mode. "
                 "For AnnData input, metadata is read from pb.obs automatically."
@@ -1663,13 +1678,14 @@ def estimate_weights(
             quiet=quiet,
             restart=restart,
             boundary_check=boundary_check,
+            on_redundant=on_redundant,
         )
 
 
 def _estimate_weights_array(
     Y: np.ndarray,
     formula: str | Formula,
-    metadata: pd.DataFrame,
+    metadata: pd.DataFrame | None,
     lib_size: np.ndarray,
     *,
     norm_factors: np.ndarray | None = None,
@@ -1682,6 +1698,9 @@ def _estimate_weights_array(
     quiet: bool = False,
     restart: bool = True,
     boundary_check: str = "step",
+    on_redundant: str = "drop",
+    sample_names=None,
+    stacklevel: int = 4,
 ) -> tuple[np.ndarray, dict]:
     """
     Array-mode implementation of estimate_weights.
@@ -1690,10 +1709,10 @@ def _estimate_weights_array(
     ----------
     Y : np.ndarray (genes × samples)
         Log2 CPM expression matrix
-    formula : str or Formula
-        Model formula
-    metadata : pd.DataFrame
-        Sample metadata (rows = samples)
+    formula : str, Formula or Design
+        Model formula, or a design
+    metadata : pd.DataFrame or None
+        Sample metadata (rows = samples). None with a design.
     lib_size : np.ndarray (samples,)
         Library sizes
     norm_factors : np.ndarray (samples,), optional
@@ -1712,6 +1731,14 @@ def _estimate_weights_array(
         Suppress messages
     restart, boundary_check
         Passed to the fitter; see estimate_weights
+    on_redundant : str
+        See estimate_weights
+    sample_names : sequence, optional
+        The sample names of the data, if the data carry them. Compared with
+        those of a design.
+    stacklevel : int
+        Where a DesignWarning points; 4 is the caller of estimate_weights
+        when this function is called from it directly.
 
     Returns
     -------
@@ -1722,8 +1749,7 @@ def _estimate_weights_array(
     """
 
     # Late import to avoid circular dependency
-    # Import design matrix builder
-    from .design import build_model_matrices
+    from .design import Design, _design_for_call
     from .fitting import fit_genes_parallel
 
     # Validate inputs
@@ -1736,7 +1762,7 @@ def _estimate_weights_array(
     if len(lib_size) != n_samples:
         raise ValueError(f"lib_size length ({len(lib_size)}) must match n_samples ({n_samples})")
 
-    if len(metadata) != n_samples:
+    if not isinstance(formula, Design) and len(metadata) != n_samples:
         raise ValueError(f"metadata has {len(metadata)} rows but Y has {n_samples} samples")
 
     # Default norm_factors
@@ -1747,16 +1773,25 @@ def _estimate_weights_array(
 
     effective_lib_size = lib_size * norm_factors
 
-    # Build all model matrices once for this assay
-    formula_str = formula if isinstance(formula, str) else formula.original
-    X, _coef_names, Z, block_sizes, re_names, formula_clean, cleaning_warnings = (
-        build_model_matrices(formula_str, metadata, verbose=not quiet)
+    # The design: built once for this assay from the formula, or used as given.
+    # Each message about a formula is issued here, once, as a DesignWarning
+    # that points at the caller of estimate_weights.
+    design = _design_for_call(
+        formula,
+        metadata,
+        on_redundant,
+        n_samples,
+        function="estimate_weights",
+        sample_names=sample_names,
+        stacklevel=stacklevel,
     )
-
-    # Emit cleaning warnings if any
-    for w in cleaning_warnings:
-        if "dropped" in w.lower() or "collinear" in w.lower():
-            warnings.warn(w, stacklevel=2)
+    # Copies, so that nothing in the fitting code can write to the design.
+    X = np.array(design.X)
+    Z = np.array(design.Z) if design.is_mixed else None
+    block_sizes = list(design.block_sizes) if design.is_mixed else None
+    re_names = list(design.grouping_names) if design.is_mixed else None
+    formula_str = design.formula_given.original
+    formula_clean = design.formula.to_string()
 
     # Fit models to get sigma, Amean, fitted_values
     if not quiet:
@@ -1916,6 +1951,8 @@ def _estimate_weights_anndata(
     quiet: bool = False,
     restart: bool = True,
     boundary_check: str = "step",
+    on_redundant: str = "drop",
+    metadata_given=None,
 ) -> AnnData:
     """
     AnnData-mode implementation of estimate_weights.
@@ -1944,12 +1981,20 @@ def _estimate_weights_anndata(
         Suppress messages
     restart, boundary_check
         Passed to the fitter; see estimate_weights
+    on_redundant : str
+        See estimate_weights
+    metadata_given : pd.DataFrame, optional
+        The metadata argument of estimate_weights. Not used with a formula,
+        for which the metadata is pb.obs; an error with a design.
 
     Returns
     -------
     AnnData
         Modified pb with .layers['weights'] and .uns['voom_info']
     """
+    from .design import Design
+
+    has_design = isinstance(formula, Design)
 
     # Validate AnnData has required data
     if pb.X is None:
@@ -1963,8 +2008,9 @@ def _estimate_weights_anndata(
     else:
         Y = pb.X.T  # (genes × samples)
 
-    # Get metadata from pb.obs
-    metadata = pb.obs
+    # Get metadata from pb.obs. A design needs none; metadata passed beside
+    # one is handed on so that the error for it is raised.
+    metadata = metadata_given if has_design else pb.obs
 
     # Get lib_size
     if lib_size is None:
@@ -2021,6 +2067,9 @@ def _estimate_weights_anndata(
         quiet=quiet,
         restart=restart,
         boundary_check=boundary_check,
+        on_redundant=on_redundant,
+        sample_names=pb.obs.index,
+        stacklevel=5,
     )
 
     # Store results in AnnData
