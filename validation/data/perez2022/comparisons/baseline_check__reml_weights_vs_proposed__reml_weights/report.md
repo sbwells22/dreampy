@@ -2,9 +2,9 @@
 
 Written by `validation/python/compare_runs.py`. A is the first run, B the second.
 
-- **A:** `/Users/sw2233/code/single-cell/projects/dreampy/validation/data/perez2022/baseline_check/reml_weights`. 10 assays. configuration `baseline` (restart=False, boundary_check=none), weights by REML, dreampy 0.1.2, run 2026-12-04T19:22:04.
+- **A:** `/Users/sw2233/code/single-cell/projects/dreampy/validation/data/perez2022/baseline_check/reml_weights`. 10 assays. configuration `baseline` (restart=False, boundary_check=none), weights by REML, dreampy 0.1.2, run 2026-12-05T11:22:03.
 
-- **B:** `/Users/sw2233/code/single-cell/projects/dreampy/validation/data/perez2022/proposed/reml_weights`. 10 assays. configuration `proposed` (restart=True, boundary_check=step), weights by REML, dreampy 0.1.2, run 2026-12-04T19:29:57.
+- **B:** `/Users/sw2233/code/single-cell/projects/dreampy/validation/data/perez2022/proposed/reml_weights`. 10 assays. configuration `proposed` (restart=True, boundary_check=step), weights by REML, dreampy 0.1.2, run 2026-12-05T11:29:59.
 
 
 ## Summary
@@ -125,13 +125,11 @@ The intercept is in `significance_changes.csv` but not in this table.
 
 | run | label | runs recorded | fastest (sec) | slowest (sec) |
 |---|---|---|---|---|
-| A | baseline_reml_weights | 1 | 427.2 | 427.2 |
-| B | proposed_reml_weights | 1 | 427.3 | 427.3 |
+| A | baseline_reml_weights | 2 | 426.7 | 427.2 |
+| B | proposed_reml_weights | 2 | 427.3 | 430.8 |
 
 
-Fastest B over fastest A: 1.000 (+0.0%).
-
-One run on a side gives no measure of run-to-run variation.
+Fastest B over fastest A: 1.001 (+0.1%).
 
 
 Times come from `timing/py_<dataset>_timing_<label>_<time>.txt`. Runs are comparable only on the same machine with the same number of jobs.

@@ -2,9 +2,9 @@
 
 Written by `validation/python/compare_runs.py`. A is the first run, B the second.
 
-- **A:** `/Users/sw2233/code/single-cell/projects/dreampy/validation/data/perez2022/proposed`. 10 assays. configuration `proposed` (restart=True, boundary_check=step), weights by ML, dreampy 0.1.2, run 2026-12-04T18:59:06.
+- **A:** `/Users/sw2233/code/single-cell/projects/dreampy/validation/data/perez2022/proposed`. 10 assays. configuration `proposed` (restart=True, boundary_check=step), weights by ML, dreampy 0.1.2, run 2026-12-05T10:58:28.
 
-- **B:** `/Users/sw2233/code/single-cell/projects/dreampy/validation/data/perez2022/two_start`. 10 assays. configuration `two_start` (restart=True, boundary_check=two_start), weights by ML, dreampy 0.1.2, run 2026-12-04T19:10:49.
+- **B:** `/Users/sw2233/code/single-cell/projects/dreampy/validation/data/perez2022/two_start`. 10 assays. configuration `two_start` (restart=True, boundary_check=two_start), weights by ML, dreampy 0.1.2, run 2026-12-05T11:11:48.
 
 
 ## Summary
@@ -16,7 +16,7 @@ Written by `validation/python/compare_runs.py`. A is the first run, B the second
 | Values that differ by more than 1e-09 of their size, or are finite in one run only | 0 |
 | Genes whose status changes | 0 |
 | Gene and coefficient pairs that cross the threshold | 0 |
-| Gates in both runs | 169 |
+| Gates in both runs | 189 |
 | Gates that pass in A and fail in B | 0 |
 | Gates that fail in A and pass in B | 0 |
 
@@ -25,8 +25,8 @@ Written by `validation/python/compare_runs.py`. A is the first run, B the second
 
 | run | gates | passed | failed |
 |---|---|---|---|
-| A | 169 | 151 | 18 |
-| B | 169 | 151 | 18 |
+| A | 189 | 171 | 18 |
+| B | 189 | 171 | 18 |
 
 
 Gates whose result changes:
@@ -135,13 +135,11 @@ The intercept is in `significance_changes.csv` but not in this table.
 
 | run | label | runs recorded | fastest (sec) | slowest (sec) |
 |---|---|---|---|---|
-| A | proposed | 2 | 426.1 | 426.4 |
-| B | two_start | 1 | 523.9 | 523.9 |
+| A | proposed | 4 | 423.7 | 426.4 |
+| B | two_start | 2 | 523.8 | 523.9 |
 
 
-Fastest B over fastest A: 1.230 (+23.0%).
-
-One run on a side gives no measure of run-to-run variation.
+Fastest B over fastest A: 1.236 (+23.6%).
 
 
 Times come from `timing/py_<dataset>_timing_<label>_<time>.txt`. Runs are comparable only on the same machine with the same number of jobs.

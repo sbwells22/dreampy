@@ -4,7 +4,7 @@ Written by `validation/python/compare_runs.py`. A is the first run, B the second
 
 - **A:** `/Users/sw2233/code/single-cell/projects/dreampy/validation/data/perez2022/v0_1_2`. 10 assays. no run_info.json: settings and time not recorded.
 
-- **B:** `/Users/sw2233/code/single-cell/projects/dreampy/validation/data/perez2022/baseline_check`. 10 assays. configuration `baseline` (restart=False, boundary_check=none), weights by ML, dreampy 0.1.2, run 2026-12-04T18:40:18.
+- **B:** `/Users/sw2233/code/single-cell/projects/dreampy/validation/data/perez2022/baseline_check`. 10 assays. configuration `baseline` (restart=False, boundary_check=none), weights by ML, dreampy 0.1.2, run 2026-12-05T10:39:08.
 
 
 ## Summary
@@ -16,7 +16,7 @@ Written by `validation/python/compare_runs.py`. A is the first run, B the second
 | Values that differ by more than 1e-09 of their size, or are finite in one run only | 0 |
 | Genes whose status changes | 0 |
 | Gene and coefficient pairs that cross the threshold | 0 |
-| Gates in both runs | 169 |
+| Gates in both runs | 189 |
 | Gates that pass in A and fail in B | 0 |
 | Gates that fail in A and pass in B | 0 |
 
@@ -26,15 +26,12 @@ Written by `validation/python/compare_runs.py`. A is the first run, B the second
 | run | gates | passed | failed |
 |---|---|---|---|
 | A | 189 | 171 | 18 |
-| B | 169 | 151 | 18 |
+| B | 189 | 171 | 18 |
 
 
 Gates whose result changes:
 
 _None._
-
-
-Gates in one run only: 20. `gates.csv` lists them.
 
 
 ## 2. Differences between the runs
@@ -139,7 +136,7 @@ The intercept is in `significance_changes.csv` but not in this table.
 | run | label | runs recorded | fastest (sec) | slowest (sec) |
 |---|---|---|---|---|
 | A | not recorded | 0 |  |  |
-| B | baseline | 2 | 420.3 | 423.3 |
+| B | baseline | 4 | 415.7 | 423.3 |
 
 
 No ratio: a side has no recorded run under its label.
