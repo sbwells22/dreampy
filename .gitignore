@@ -216,6 +216,7 @@ validation/data/perez2022/v0_1_2/*
 validation/data/**/proposed/
 validation/data/**/two_start/
 validation/data/**/baseline_check/
+validation/data/**/design_core/
 
 validation/data/wells2025/r_ref/cd8_*.csv
 validation/data/wells2025/r_ref/cd3_*.csv

@@ -1,0 +1,23 @@
+preprocessing: 210.8 sec
+model_fitting: 228.2 sec
+total: 439.0 sec
+n_assays: 10
+config: proposed
+restart: True
+boundary_check: step
+weights_estimator: ML
+dreampy: 0.1.2
+
+per_assay_fitting:
+  B: 6781 genes, 27.0 sec
+  NK: 5437 genes, 22.1 sec
+  PB: 1025 genes, 2.4 sec
+  Prolif: 3302 genes, 6.2 sec
+  T4: 8632 genes, 38.6 sec
+  T8: 8013 genes, 35.6 sec
+  cDC: 4253 genes, 14.6 sec
+  cM: 8728 genes, 38.8 sec
+  ncM: 5353 genes, 23.5 sec
+  pDC: 2102 genes, 3.6 sec
+
+timestamp: 2026-12-05T20:08:46.713875
