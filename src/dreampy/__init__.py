@@ -52,9 +52,13 @@ Results:
     get_results              Results table for one fit
     get_results_multi_assay  Combined results across assays, study-wide adjustment
 
-Formula:
-    Formula                  Formula parser
-    validate_formula         Check formula syntax and metadata compatibility
+Formula and design:
+    Formula                  A parsed formula
+    Term                     One term of a formula
+    validate_formula         Check a formula against metadata, as fitting would
+    build_design             Build the design of a model from a formula and metadata
+    Design                   The design: matrices, column names, grouping members
+    DesignWarning            Warning category for a rewritten or weak design
 
 Types:
     DEFit                    Fitted model container
@@ -65,9 +69,10 @@ Types:
 __version__ = "0.1.2"
 
 from .de_types import DEControl, DEFit, FitStatus
+from .design import Design, DesignWarning, build_design
 from .ebayes import ebayes
 from .fitting import fit_genes_parallel, fit_models
-from .formula import Formula, validate_formula
+from .formula import Formula, Term, validate_formula
 from .preprocessing import (
     compute_tmm_factors,
     estimate_weights,
@@ -81,10 +86,14 @@ from .results import get_results, get_results_multi_assay
 __all__ = [
     "DEControl",
     "DEFit",
+    "Design",
+    "DesignWarning",
     "FitStatus",
     "Formula",
+    "Term",
     "__version__",
     "aggregate_pseudobulk",
+    "build_design",
     "compute_tmm_factors",
     "ebayes",
     "estimate_weights",
