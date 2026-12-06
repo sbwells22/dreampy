@@ -1,5 +1,5 @@
 """
-A mixed-model fit with fewer than one residual degree of freedom is a failed feature.
+A mixed-model fit with fewer than one residual degree of freedom is not reported.
 
 When the random effects of a model can reproduce a feature's values exactly,
 the fit can collapse: the residual variance goes towards nothing, the variance
@@ -12,22 +12,29 @@ variance near zero. In the Perez 2022 plasmablast assay, 11 samples with two
 random effects, about a fifth of the fits collapse this way.
 
 dreamlet keeps only the genes with rdf >= 1, after the fit and before
-empirical Bayes. dreampy keeps every feature's row, so it marks the fit as
-failed.
+empirical Bayes. dreampy keeps every feature's row, so it marks the fit, with
+a status of its own, LOW_DF. The fit ran and nothing went wrong in it; the
+model has no residual degrees of freedom for that feature. FAILED stays for a
+fit that could not be made. In an assay like that one a fifth of the
+features are LOW_DF, and counting them as failures would hide a real one.
 
 The rules tested here:
 
     1. A mixed-model fit whose residual degrees of freedom are below 1 by more
-       than 1e-6 is a failed feature in fit_models, with a message that says
-       so. Every fitted statistic is NaN, as for any failed feature. The
-       tolerance is there because a fit that sits exactly at 1 is computed as
-       1.00000007 or so, and could as easily come out a little under.
-    2. The other features are fitted as if it were not there, and it takes no
+       than 1e-6 has the status LOW_DF in fit_models, with a message that
+       says why. The tolerance is there because a fit that sits exactly at 1
+       is computed as 1.00000007 or so, and could as easily come out a little
+       under.
+    2. A LOW_DF feature is treated as a failed one everywhere but in its
+       status: every fitted statistic is NaN, failed_genes() lists it, the
+       other features are fitted as if it were not there, and it takes no
        part in empirical Bayes.
-    3. estimate_weights is not changed by this rule: a first fit that
+    3. A feature that could not be fitted keeps the status FAILED, in the same
+       fit. The printed summary of the fit gives the two counts apart.
+    4. estimate_weights is not changed by this rule: a first fit that
        collapses stays in the mean-variance trend and the feature gets its
        weights, as in variancePartition.
-    4. A fixed-effects fit is never failed by this rule. It has n - p residual
+    5. A fixed-effects fit never gets this status. It has n - p residual
        degrees of freedom, and a design with none is refused before fitting.
 
 Most tests replace the residual degrees of freedom of a real fit by a chosen
@@ -148,8 +155,17 @@ def _quietly(function, *args, **kwargs):
         return function(*args, **kwargs)
 
 
-def _is_failed(fit, gene):
-    return np.asarray(fit.fit_status)[gene] == FitStatus.FAILED
+def _status(fit, gene):
+    return FitStatus(int(np.asarray(fit.fit_status)[gene]))
+
+
+def _is_low_df(fit, gene):
+    return _status(fit, gene) == FitStatus.LOW_DF
+
+
+def _is_reported(fit, gene):
+    """The fit has a result: a success, or a fit with a variance component at zero."""
+    return _status(fit, gene) in (FitStatus.SUCCESS, FitStatus.BOUNDARY)
 
 
 # =============================================================================
@@ -174,7 +190,7 @@ AT_LEAST_ONE = [
 
 @pytest.mark.parametrize("fit_models", FITS)
 @pytest.mark.parametrize("value", BELOW_ONE)
-def test_a_fit_below_one_residual_degree_of_freedom_is_a_failed_feature(
+def test_a_fit_below_one_residual_degree_of_freedom_has_the_status_low_df(
     monkeypatch, fit_models, value
 ):
     """0.1.2 reported it as a success."""
@@ -183,9 +199,9 @@ def test_a_fit_below_one_residual_degree_of_freedom_is_a_failed_feature(
 
     fit = _quietly(fit_models, Y)
 
-    assert _is_failed(fit, COLLAPSED)
+    assert _status(fit, COLLAPSED) == FitStatus.LOW_DF
     assert MESSAGE in fit.fit_messages[_names()[COLLAPSED]]
-    assert [gene for gene in range(N_GENES) if _is_failed(fit, gene)] == [COLLAPSED]
+    assert [gene for gene in range(N_GENES) if not _is_reported(fit, gene)] == [COLLAPSED]
 
 
 @pytest.mark.parametrize("fit_models", FITS)
@@ -196,12 +212,12 @@ def test_a_fit_with_one_residual_degree_of_freedom_or_more_is_kept(monkeypatch, 
 
     fit = _quietly(fit_models, Y)
 
-    assert not _is_failed(fit, COLLAPSED)
+    assert _is_reported(fit, COLLAPSED)
     assert np.all(np.isfinite(np.asarray(fit.coefficients)[COLLAPSED]))
     assert np.asarray(fit.df_resid_eb)[COLLAPSED] == pytest.approx(value, rel=1e-12)
 
 
-def test_every_fitted_statistic_of_such_a_feature_is_nan(monkeypatch):
+def test_every_fitted_statistic_of_a_low_df_feature_is_nan_and_it_is_listed_as_failed(monkeypatch):
     Y = _expression()
     _set_residual_df(monkeypatch, Y, COLLAPSED, 0.2)
 
@@ -253,7 +269,87 @@ def test_such_a_feature_takes_no_part_in_empirical_bayes(monkeypatch):
 
 
 # =============================================================================
-# 3. estimate_weights is not changed by the rule
+# 3. LOW_DF beside FAILED
+# =============================================================================
+
+NO_WEIGHTS = 6
+
+
+def _fit_with_one_of_each(monkeypatch):
+    """Gene 3 collapses; gene 6 has no weights and cannot be fitted at all."""
+    Y = _expression()
+    weights = np.ones((N_GENES, N_SAMPLES))
+    weights[NO_WEIGHTS, :] = np.nan
+    _set_residual_df(monkeypatch, Y, COLLAPSED, 0.2)
+    return _quietly(
+        dp.fit_models,
+        Y,
+        MIXED,
+        _metadata(),
+        weights=weights,
+        gene_names=_names(),
+        ddf=None,
+        n_jobs=1,
+        show_progress=False,
+    )
+
+
+def test_a_feature_that_could_not_be_fitted_keeps_the_status_failed(monkeypatch):
+    fit = _fit_with_one_of_each(monkeypatch)
+
+    assert _status(fit, COLLAPSED) == FitStatus.LOW_DF
+    assert _status(fit, NO_WEIGHTS) == FitStatus.FAILED
+    assert MESSAGE not in fit.fit_messages[_names()[NO_WEIGHTS]]
+
+
+def test_failed_genes_lists_both_and_successful_genes_neither(monkeypatch):
+    fit = _fit_with_one_of_each(monkeypatch)
+    both = {_names()[COLLAPSED], _names()[NO_WEIGHTS]}
+
+    assert set(fit.failed_genes()) == both
+    assert both.isdisjoint(set(fit.successful_genes()))
+    assert len(fit.failed_genes()) + len(fit.successful_genes()) == N_GENES
+
+
+def test_the_summary_of_the_fit_gives_the_two_counts_apart(monkeypatch):
+    summary = _fit_with_one_of_each(monkeypatch).summary()
+
+    assert "1 failed" in summary
+    assert "1 low df" in summary
+
+
+def test_the_summary_does_not_mention_low_df_when_there_is_none():
+    """Anchor: the line reads as it did."""
+    summary = _quietly(_fit_array, _expression()).summary()
+
+    assert "low df" not in summary
+    assert "0 failed" in summary
+
+
+def test_a_feature_without_weights_that_would_also_collapse_is_failed(monkeypatch):
+    """It is never fitted, so there is no fit to call LOW_DF."""
+    Y = _expression()
+    weights = np.ones((N_GENES, N_SAMPLES))
+    weights[COLLAPSED, :] = np.nan
+    _set_residual_df(monkeypatch, Y, COLLAPSED, 0.2)
+
+    fit = _quietly(
+        dp.fit_models,
+        Y,
+        MIXED,
+        _metadata(),
+        weights=weights,
+        gene_names=_names(),
+        ddf=None,
+        n_jobs=1,
+        show_progress=False,
+    )
+
+    assert _status(fit, COLLAPSED) == FitStatus.FAILED
+
+
+# =============================================================================
+# 4. estimate_weights is not changed by the rule
 # =============================================================================
 
 
@@ -277,7 +373,7 @@ def test_a_first_fit_that_collapses_keeps_its_weights(monkeypatch):
 
 
 # =============================================================================
-# 4. A fixed-effects fit
+# 5. A fixed-effects fit
 # =============================================================================
 
 
@@ -289,12 +385,12 @@ def test_a_fixed_effects_fit_with_exactly_one_residual_degree_of_freedom_is_kept
 
     fit = _quietly(dp.fit_models, Y, "~ dose", metadata, n_jobs=1, show_progress=False)
 
-    assert not any(_is_failed(fit, gene) for gene in range(4))
+    assert all(_is_reported(fit, gene) for gene in range(4))
     np.testing.assert_allclose(np.asarray(fit.df_resid_eb), 1.0)
 
 
 # =============================================================================
-# 5. A design in which the random effects can reproduce any response
+# 6. A design in which the random effects can reproduce any response
 # =============================================================================
 
 REPRODUCING = "~ (1|donor) + (1|batch)"
@@ -336,21 +432,21 @@ def _fit_six_samples(**settings):
     )
 
 
-def test_a_fit_that_collapses_on_real_matrices_is_a_failed_feature():
+def test_a_fit_that_collapses_on_real_matrices_has_the_status_low_df():
     """
     No stand-in. 0.1.2 reports a success, with a residual standard deviation
     a hundredth of the size of the effects.
     """
     fit = _quietly(_fit_six_samples)
 
-    assert _is_failed(fit, 0)
+    assert _is_low_df(fit, 0)
     assert MESSAGE in fit.fit_messages["g0"]
     assert np.all(np.isnan(np.asarray(fit.coefficients)[0]))
 
 
-def test_it_is_a_failed_feature_with_an_upper_bound_on_theta_as_well():
+def test_it_has_that_status_with_an_upper_bound_on_theta_as_well():
     """The bound of 0.1.2 stops the variance parameters; the fit has collapsed all the same."""
     fit = _quietly(_fit_six_samples, theta_upper=100.0)
 
-    assert _is_failed(fit, 0)
+    assert _is_low_df(fit, 0)
     assert MESSAGE in fit.fit_messages["g0"]

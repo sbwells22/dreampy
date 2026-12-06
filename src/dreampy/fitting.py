@@ -3391,19 +3391,27 @@ def fit_models(
     4. Fits gene-wise LMMs (if random effects) or LMs (if fixed only)
     5. Returns results in a DEFit container
 
-    Some genes are reported as failed without being fitted, or after it.
-    Each keeps its row, has NaN for every fitted statistic, takes no part in
-    ebayes(), and has its reason in fit_messages:
+    Some genes are not reported, without being fitted or after it. Each
+    keeps its row, has NaN for every fitted statistic, takes no part in
+    ebayes(), is listed by failed_genes(), and has its reason in fit_messages.
+
+    With the status FitStatus.FAILED, as for a fit that raised an error or did
+    not converge:
 
     - the response has a variance below 1e-5 across the samples, the
       threshold variancePartition uses;
     - the fixed-effect columns reproduce the response to rounding, so there
       is no residual variance to estimate;
-    - the gene has no weights (every weight NaN);
+    - the gene has no weights (every weight NaN).
+
+    With the status FitStatus.LOW_DF:
+
     - for a mixed model, the fit has fewer than one residual degree of
-      freedom: the random effects reproduce the data. dreamlet drops such a
-      gene before empirical Bayes. This can happen for many genes when the
-      grouping variables between them have nearly a level per sample.
+      freedom: the random effects reproduce the data. Nothing went wrong in
+      the fit; the model has no residual degrees of freedom for that gene.
+      dreamlet drops such a gene before empirical Bayes. This can happen for
+      many genes when the grouping variables between them have nearly a
+      level per sample.
 
     For more control, use fit_genes_parallel() directly. It checks nothing.
 
@@ -3561,10 +3569,11 @@ def fit_models(
     else:
         fitted = []
 
-    # A mixed-model fit with fewer than one residual degree of freedom is a
-    # failed gene: the random effects reproduce the data, and the fit has no
+    # A mixed-model fit with fewer than one residual degree of freedom is not
+    # reported: the random effects reproduce the data, and the fit has no
     # usable test. dreamlet keeps only genes with rdf >= 1 at this point. The
-    # record of the optimizer's run is kept; the statistics are not.
+    # gene gets the status LOW_DF, not FAILED: the fit ran. The record of the
+    # optimizer's run is kept; the statistics are not.
     if Z is not None:
         for j, result in enumerate(fitted):
             if _has_no_residual_df(result):
@@ -3572,6 +3581,7 @@ def fit_models(
                     n_samples, X.shape[1], Y[to_fit[j]], re_names, error=_NO_RESIDUAL_DF_MESSAGE
                 )
                 failed["diagnostics"] = result.get("diagnostics")
+                failed["low_df"] = True
                 fitted[j] = failed
 
     # One result per gene, in the order of Y.

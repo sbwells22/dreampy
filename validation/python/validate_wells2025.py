@@ -113,6 +113,10 @@ AGREE_LODS = dict(corr_min=0.999, atol=0.5, frac_max=0.02)
 
 # --- Scalars: simple relative tolerance ---
 TOL_S2_PRIOR = dict(rtol=0.005)
+
+# Of the genes dreampy gives the status LOW_DF (fewer than one residual degree
+# of freedom), the share that must be genes R's fit-level reference lacks.
+LOW_DF_DROPPED_BY_R_MIN = 0.9
 TOL_DF_PRIOR = dict(rtol=0.005)
 
 # =============================================================================
@@ -507,15 +511,18 @@ def _save_fit_status(assay_name, fit, fit_eb, ref_dir):
 
     Writes {assay}_py_fit_status.csv with one row per gene:
       gene                 gene name
-      status               success, boundary or failed (the FitStatus name)
+      status               success, boundary, failed or low_df (the FitStatus name)
       boundary_components  random effects whose theta is at the boundary,
                            separated by ";" (empty if none)
       sigma                residual standard deviation as stored on the fit
       t_finite             whether every moderated t-statistic is finite
-      message              the stored fit message (empty unless the fit failed)
+      message              the stored fit message (empty unless the fit failed
+                           or is low_df)
 
-    The three status counts are exclusive and sum to n_genes. They count the
-    status codes as stored, so "success" here does not include boundary fits.
+    The status counts are exclusive and sum to n_genes. They count the status
+    codes as stored, so "success" here does not include boundary fits, and
+    "failed" does not include low_df: a fit that ran, with fewer than one
+    residual degree of freedom.
 
     Returns a dict for STATUS_LOG. Never raises: a problem is printed and the
     returned row carries what could be counted.
@@ -570,8 +577,13 @@ def _save_fit_status(assay_name, fit, fit_eb, ref_dir):
         row["n_status_success"] = int(np.sum(names == "success"))
         row["n_status_boundary"] = int(np.sum(names == "boundary"))
         row["n_status_failed"] = int(np.sum(names == "failed"))
+        row["n_status_low_df"] = int(np.sum(names == "low_df"))
         row["n_status_other"] = int(
-            n_genes - row["n_status_success"] - row["n_status_boundary"] - row["n_status_failed"]
+            n_genes
+            - row["n_status_success"]
+            - row["n_status_boundary"]
+            - row["n_status_failed"]
+            - row["n_status_low_df"]
         )
         row["n_t_not_finite"] = int(np.sum(~t_finite))
         sigma = np.asarray(fit.sigma, dtype=float)
@@ -1125,12 +1137,20 @@ class TestWellsTcells:
 
     @pytest.mark.parametrize("assay", ASSAYS)
     def test_voom_weights_positive(self, pipeline, assay):
-        """All voom weights must be strictly positive."""
+        """
+        All voom weights must be strictly positive and finite. The exception
+        is a gene with no weights: NaN in every sample, which is how
+        estimate_weights marks a gene whose first fit did not succeed.
+        """
         if assay not in pipeline:
             pytest.skip(f"Assay {assay} not in pipeline results")
-        w = pipeline[assay]["weights"]
-        assert (w > 0).all(), (
-            f"{assay}: found {(w <= 0).sum()} non-positive voom weights"
+        w = np.asarray(pipeline[assay]["weights"], dtype=float)  # samples x genes
+        no_weights = np.all(np.isnan(w), axis=0)
+        rest = w[:, ~no_weights]
+        usable = np.isfinite(rest) & (rest > 0)
+        assert usable.all(), (
+            f"{assay}: found {(~usable).sum()} voom weights that are not positive and finite, "
+            f"outside the {int(no_weights.sum())} genes with no weights"
         )
 
     @pytest.mark.parametrize("assay", ASSAYS)
@@ -1166,7 +1186,9 @@ class TestWellsTcells:
         """LMM df_resid_eb should vary across genes (unlike fixed-effects)."""
         if assay not in pipeline:
             pytest.skip(f"Assay {assay} not in pipeline results")
-        rdf = pipeline[assay]["fit"].df_resid_eb
+        rdf = np.asarray(pipeline[assay]["fit"].df_resid_eb, dtype=float)
+        rdf = rdf[np.isfinite(rdf)]  # a gene with no usable fit has NaN
+        assert rdf.size > 0, f"{assay}: no gene has a residual df"
         assert rdf.min() < rdf.max(), (
             f"{assay}: df_resid_eb is constant ({rdf[0]}) -- expected variation"
         )
@@ -1176,7 +1198,11 @@ class TestWellsTcells:
         """
         Allow boundary convergence, flag only hard failures.
         For real data, some genes may hit boundaries -- that's expected.
-        Fail if > 5% of genes truly failed (not boundary).
+        Fail if > 5% of genes have the status FAILED: a fit that could not be
+        made. A fit with fewer than one residual degree of freedom (LOW_DF)
+        ran, and is not counted here; in an assay with few samples and two
+        random effects there can be many. test_low_df_genes_are_genes_r_drops
+        checks those against R.
         """
         if assay not in pipeline:
             pytest.skip(f"Assay {assay} not in pipeline results")
@@ -1186,9 +1212,7 @@ class TestWellsTcells:
         fit = pipeline[assay]["fit"]
         n_genes = len(pipeline[assay]["gene_names"])
 
-        failed = fit.fit_status != FitStatus.SUCCESS
-        boundary = fit.fit_status == FitStatus.BOUNDARY
-        truly_failed = failed & ~boundary
+        truly_failed = np.asarray(fit.fit_status) == FitStatus.FAILED
         n_failed = truly_failed.sum()
 
         threshold = max(1, int(0.05 * n_genes))
@@ -1198,6 +1222,45 @@ class TestWellsTcells:
                 f"{assay}: {n_failed}/{n_genes} genes failed (>{threshold} threshold). "
                 f"First 10: {list(failed_genes[:10])}"
             )
+
+    @pytest.mark.parametrize("assay", ASSAYS)
+    def test_low_df_genes_are_genes_r_drops(self, pipeline, assay):
+        """
+        A fit with fewer than one residual degree of freedom has the status
+        LOW_DF in dreampy. dreamlet drops such a gene after the fit (rdf >= 1
+        is kept), so it is absent from R's fit-level reference. Most of
+        dreampy's LOW_DF genes should therefore be genes R's reference lacks.
+
+        The two will not agree gene for gene: where two random effects explain
+        nearly the same variation the criterion has more than one optimum, and
+        R and dreampy do not always stop at the same one.
+        """
+        if assay not in pipeline:
+            pytest.skip(f"Assay {assay} not in pipeline results")
+
+        from dreampy import FitStatus
+
+        fit = pipeline[assay]["fit"]
+        genes = np.asarray([str(g) for g in pipeline[assay]["gene_names"]])
+        low_df = np.asarray(fit.fit_status) == FitStatus.LOW_DF
+        n_low_df = int(low_df.sum())
+        if n_low_df == 0:
+            return  # nothing to compare
+
+        ref = load_ref(assay, "lmer", index_col=None)
+        in_r = np.isin(genes, np.asarray([str(g) for g in ref["gene"]]))
+        n_also_dropped = int((low_df & ~in_r).sum())
+        n_dropped_by_r = int((~in_r).sum())
+        fraction = n_also_dropped / n_low_df
+        print(
+            f"\n{assay}: {n_low_df} LOW_DF genes, {n_also_dropped} of them absent from R's "
+            f"reference ({fraction:.1%}); R's reference lacks {n_dropped_by_r} of "
+            f"{len(genes)} genes."
+        )
+        assert fraction >= LOW_DF_DROPPED_BY_R_MIN, (
+            f"{assay}: only {n_also_dropped} of {n_low_df} LOW_DF genes ({fraction:.1%}) are "
+            f"genes R's reference lacks; expected at least {LOW_DF_DROPPED_BY_R_MIN:.0%}"
+        )
 
     # =================================================================
     # TMM normalization (Tier 1 -- exact match)

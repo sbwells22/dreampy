@@ -35,9 +35,12 @@ class FitStatus(IntEnum):
     SUCCESS = 0  # Converged, every variance component above zero
     FAILED = 1  # Raised an error, did not converge, or residual variance zero or not finite
     BOUNDARY = 2  # Converged with a variance component at zero (theta ≈ 0). A valid fit
-    SINGULAR = 3  # Design matrix singular after QR
-    LOW_DF = 4  # Residual df < 1, unreliable inference
-    NO_VARIANCE = 5  # Gene has zero variance
+    SINGULAR = 3  # Not assigned by anything
+    # A mixed-model fit that ran, with fewer than one residual degree of freedom:
+    # the random effects reproduce the data. Not reported: every statistic is NaN
+    # and the gene takes no part in empirical Bayes, as for FAILED
+    LOW_DF = 4
+    NO_VARIANCE = 5  # Not assigned by anything
 
     @classmethod
     def from_lmm_result(cls, converged: bool, hit_boundary: bool = False) -> "FitStatus":
@@ -451,11 +454,14 @@ class DEFit:
 
     def failed_genes(self) -> np.ndarray:
         """
-        Return the names of genes whose fit failed.
+        Return the names of genes with no usable fit.
 
         A fit fails when it raises an error, does not converge, or has a
-        residual variance that is zero or not finite. The reason for each gene
-        is in ``fit_messages``. Every fitted statistic of a failed gene is NaN.
+        residual variance that is zero or not finite; such a gene has the
+        status FAILED. A mixed-model fit with fewer than one residual degree
+        of freedom is listed here too; it has the status LOW_DF. The reason
+        for each gene is in ``fit_messages``. Every fitted statistic of a
+        gene listed here is NaN.
 
         Boundary fits are not failures and are not listed here; see
         ``successful_genes``.
@@ -479,6 +485,14 @@ class DEFit:
         n_success = np.sum(self.fit_status == FitStatus.SUCCESS)
         n_failed = np.sum(self.fit_status == FitStatus.FAILED)
         n_boundary = np.sum(self.fit_status == FitStatus.BOUNDARY)
+        n_low_df = np.sum(self.fit_status == FitStatus.LOW_DF)
+
+        # Named only when there are any, so the line reads as before otherwise.
+        fit_status_line = (
+            f"  Fit status: {n_success} success, {n_failed} failed, {n_boundary} boundary"
+        )
+        if n_low_df > 0:
+            fit_status_line += f", {n_low_df} low df"
 
         lines = [
             f"DEFit: {self.n_genes} genes × {self.n_samples} samples",
@@ -486,7 +500,7 @@ class DEFit:
             f"  Method: {self.method} ({'REML' if self.reml else 'ML'})",
             f"  Coefficients: {self.coef_names}",
             f"  Test space: {self.test_space}",
-            f"  Fit status: {n_success} success, {n_failed} failed, {n_boundary} boundary",
+            fit_status_line,
             f"  eBayes applied: {self.eb_applied}",
         ]
 
@@ -579,9 +593,12 @@ class DEResult:
             eb_applied, n_boundary.
 
             n_success counts genes with a usable fit, boundary fits included.
-            n_failed counts failed fits only, so n_success + n_failed equals
-            n_genes. n_boundary says how many of the successes have a variance
-            component estimated at zero.
+            n_failed counts genes with no usable fit, so n_success + n_failed
+            equals n_genes. It includes mixed-model fits with fewer than one
+            residual degree of freedom (status LOW_DF), which DEFit.summary()
+            and fit_status tell apart from fits that failed. n_boundary says
+            how many of the successes have a variance component estimated at
+            zero.
         """
         rows = []
         for assay in self.assay_order:
@@ -746,7 +763,12 @@ def create_de_fit_from_results(
         converged = result.get("converged", False)
         hit_boundary = result.get("hit_lower_bound", False)
 
-        if not converged or not np.isfinite(sigma[i]) or sigma[i] <= 0:
+        if result.get("low_df", False):
+            # The fit ran, and fit_models() set it aside: fewer than one
+            # residual degree of freedom. Masked below like a failed fit.
+            fit_status[i] = FitStatus.LOW_DF
+            fit_messages[gene] = _failure_message(result, converged, sigma[i])
+        elif not converged or not np.isfinite(sigma[i]) or sigma[i] <= 0:
             fit_status[i] = FitStatus.FAILED
             fit_messages[gene] = _failure_message(result, converged, sigma[i])
         elif hit_boundary:
