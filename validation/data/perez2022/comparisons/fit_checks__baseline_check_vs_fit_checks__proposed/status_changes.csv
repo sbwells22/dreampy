@@ -1,0 +1,7 @@
+assay,gene,status_a,status_b,boundary_components_a,boundary_components_b,message_a,message_b
+NK,METAP2,failed,boundary,,donor_id,no weights: the first fit in estimate_weights did not succeed,
+PB,LAMTOR2,boundary,success,donor_id,,,
+PB,ARL5A,failed,boundary,,donor_id,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated",
+PB,ARL1,boundary,failed,Processing_Cohort,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,CARHSP1,boundary,failed,Processing_Cohort,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,APOBEC3G,boundary,success,donor_id,,,

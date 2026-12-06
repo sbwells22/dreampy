@@ -36,6 +36,7 @@ References
 
 from __future__ import annotations
 
+import numbers
 import time
 import warnings
 from dataclasses import dataclass, field
@@ -1788,6 +1789,230 @@ def _validate_boundary_check(boundary_check) -> None:
         )
 
 
+# =============================================================================
+# Checks on a setting and on the data, shared by fit_models and estimate_weights
+# =============================================================================
+
+# What the optimizer is given as the upper bound on theta when there is none.
+# Py-BOBYQA uses this value itself for a parameter without a bound, and has no
+# handling of infinity.
+_NO_UPPER_BOUND = 1e20
+
+# A feature whose response has a variance below this is not fitted. The value
+# is the one variancePartition uses.
+_RESPONSE_VARIANCE_MIN = 1e-5
+
+# A response counts as reproduced by the fixed-effect columns when the root
+# mean square of its least-squares residual is at most this many times machine
+# precision times its largest absolute value.
+_ZERO_RESIDUAL_FACTOR = 1e3
+
+# A mixed-model fit is kept when its residual degrees of freedom are at least
+# 1, less this. A fit that sits exactly at 1 is computed as 1.00000007 or so.
+_RESIDUAL_DF_TOLERANCE = 1e-6
+
+_LOW_VARIANCE_MESSAGE = "Response variance is below the threshold"
+_ZERO_RESIDUAL_MESSAGE = "Residual variance is zero"
+_NO_WEIGHTS_MESSAGE = "no weights: the first fit in estimate_weights did not succeed"
+_NO_RESIDUAL_DF_MESSAGE = (
+    "fewer than one residual degree of freedom: the random effects reproduce the data, "
+    "so no residual variance can be estimated"
+)
+
+
+def _validate_theta_upper(theta_upper) -> None:
+    """Raise ValueError unless theta_upper is a positive number. Infinity is one."""
+    is_number = isinstance(theta_upper, numbers.Real) and not isinstance(
+        theta_upper, (bool, np.bool_)
+    )
+    if not is_number or np.isnan(theta_upper) or theta_upper <= 0:
+        raise ValueError(
+            "theta_upper must be a positive number, or infinity for no upper bound; "
+            f"got {theta_upper!r}"
+        )
+
+
+def _count(number: int, noun: str) -> str:
+    return f"{number} {noun}" if number == 1 else f"{number} {noun}s"
+
+
+def _numeric_array(values, what: str, function: str) -> np.ndarray:
+    """The values as a numeric array. Raises ValueError if they are not numbers."""
+    if hasattr(values, "toarray"):
+        values = values.toarray()
+    array = np.asarray(values)
+    if not (np.issubdtype(array.dtype, np.number) or array.dtype == bool):
+        try:
+            array = array.astype(np.float64)
+        except (TypeError, ValueError):
+            raise ValueError(
+                f"{function}: {what} must be numeric, but its values have type {array.dtype}"
+            ) from None
+    return array
+
+
+def _check_response(Y, function: str) -> np.ndarray:
+    """
+    The response as a two-dimensional array with every value finite.
+
+    Raises
+    ------
+    ValueError
+        If the response is not two-dimensional, is not numeric, or has a
+        value that is NaN or infinite. Nothing has been fitted when it is
+        raised.
+    """
+    Y = _numeric_array(Y, "the response", function)
+    if Y.ndim != 2:
+        raise ValueError(
+            f"{function}: the response must be two-dimensional, features by samples, "
+            f"but its shape is {Y.shape}"
+        )
+    not_finite = ~np.isfinite(Y)
+    if not_finite.any():
+        n_values = int(not_finite.sum())
+        n_features = int(not_finite.any(axis=1).sum())
+        raise ValueError(
+            f"{function}: the response has {_count(n_values, 'value')} that "
+            f"{'is' if n_values == 1 else 'are'} not finite (NaN or infinite), in "
+            f"{_count(n_features, 'feature')}. Remove those features or samples, or replace "
+            "the values, before fitting."
+        )
+    return Y
+
+
+def _check_weights(weights, shape: tuple, function: str) -> tuple[np.ndarray, np.ndarray]:
+    """
+    The weights as an array of the shape of the response, and which features have none.
+
+    A feature has no weights when every one of its weights is NaN. That is
+    how estimate_weights marks a feature whose first fit did not succeed. It
+    is not an error: the feature is reported as a failed feature. Any other
+    weight that is not positive and finite is an error.
+
+    Returns
+    -------
+    weights : np.ndarray
+    no_weights : np.ndarray of bool, one per feature
+
+    Raises
+    ------
+    ValueError
+        If the weights are not numeric, do not have the shape of the
+        response, or hold a negative, zero, infinite or stray NaN value.
+        Nothing has been fitted when it is raised.
+    """
+    weights = _numeric_array(weights, "the weights", function)
+    if weights.shape != tuple(shape):
+        raise ValueError(
+            f"{function}: the weights have shape {weights.shape} but the response has shape "
+            f"{tuple(shape)}. The weights must have one value for each feature and sample."
+        )
+    no_weights = np.all(np.isnan(weights), axis=1)
+    with np.errstate(invalid="ignore"):
+        unusable = ~(np.isfinite(weights) & (weights > 0))
+    unusable[no_weights, :] = False
+    if unusable.any():
+        n_values = int(unusable.sum())
+        n_features = int(unusable.any(axis=1).sum())
+        raise ValueError(
+            f"{function}: {_count(n_values, 'weight')} in {_count(n_features, 'feature')} "
+            f"{'is' if n_values == 1 else 'are'} not positive and finite. Every weight must "
+            "be a positive, finite number; a sample cannot be left out of one feature by "
+            "giving it a weight of zero. The only exception is a feature whose weights are "
+            "all NaN, which has no weights and is reported as a failed feature."
+        )
+    return weights, no_weights
+
+
+def _compare_sample_names(data_names, metadata_index, function: str) -> None:
+    """
+    Stop if metadata passed beside an AnnData is for other samples, or in another order.
+
+    Metadata with an integer index names nothing, so there is nothing to
+    compare; its rows are taken to be in the order of the data.
+    """
+    if np.issubdtype(np.asarray(metadata_index).dtype, np.integer):
+        return
+    names_data = [str(name) for name in data_names]
+    names_metadata = [str(name) for name in metadata_index]
+    if names_data == names_metadata:
+        return
+    if len(set(names_data)) == len(names_data) and set(names_data) == set(names_metadata):
+        raise ValueError(
+            f"{function}: the sample names of the metadata are those of the data in another "
+            "order. Each sample would be given another sample's covariates. Put the metadata "
+            "in the order of the data, for example metadata.loc[adata.obs_names]."
+        )
+    differing = [f"'{a}' against '{b}'" for a, b in zip(names_data, names_metadata) if a != b][:3]
+    raise ValueError(
+        f"{function}: the sample names of the metadata are not the sample names of the data "
+        f"(the data against the metadata: {', '.join(differing)}). Pass the metadata of "
+        "these samples, in the order of the data."
+    )
+
+
+def _features_not_to_fit(Y: np.ndarray, X: np.ndarray) -> dict[int, str]:
+    """
+    The features that cannot be fitted whatever the model, each with its reason.
+
+    Two kinds, both decided from the response and the fixed-effect columns
+    alone, so the answer is the same with and without random effects and does
+    not depend on the optimizer:
+
+    - the response has next to no variance (below 1e-5, the threshold of
+      variancePartition). The variance is the unweighted sample variance;
+    - the fixed-effect columns reproduce the response to rounding. Any model
+      that contains those columns then has no residual variance. An ordinary
+      fit reports a residual standard deviation near 1e-15 for such a
+      feature, which is rounding and not an estimate.
+
+    Parameters
+    ----------
+    Y : np.ndarray (n_features, n_samples)
+        The response, checked by _check_response.
+    X : np.ndarray (n_samples, p)
+        The fixed-effect columns of the design.
+
+    Returns
+    -------
+    dict
+        Row index to message, for the features not to fit. Empty if every
+        feature can be fitted.
+    """
+    n_features, n_samples = Y.shape
+    reasons: dict[int, str] = {}
+    if n_features == 0:
+        return reasons
+
+    values = Y.astype(np.float64)
+
+    if n_samples > 1:
+        variance = np.var(values, axis=1, ddof=1)
+    else:
+        variance = np.zeros(n_features)
+    for i in np.flatnonzero(variance < _RESPONSE_VARIANCE_MIN):
+        reasons[int(i)] = _LOW_VARIANCE_MESSAGE
+
+    coefficients = lstsq(X, values.T, rcond=None)[0]
+    residual = values - (X @ coefficients).T
+    root_mean_square = np.sqrt(np.mean(residual**2, axis=1))
+    rounding = _ZERO_RESIDUAL_FACTOR * np.finfo(np.float64).eps * np.max(np.abs(values), axis=1)
+    for i in np.flatnonzero(root_mean_square <= rounding):
+        reasons.setdefault(int(i), _ZERO_RESIDUAL_MESSAGE)
+
+    return reasons
+
+
+def _has_no_residual_df(result: dict) -> bool:
+    """Whether a mixed-model fit that succeeded has fewer than one residual degree of freedom."""
+    sigma = result.get("sigma", np.nan)
+    if not result.get("converged", False) or not np.isfinite(sigma) or sigma <= 0:
+        return False  # failed already, for another reason
+    df_resid = result.get("df_resid", np.nan)
+    return bool(np.isfinite(df_resid) and df_resid < 1.0 - _RESIDUAL_DF_TOLERANCE)
+
+
 def fit_lmm(
     y: np.ndarray,
     X: np.ndarray,
@@ -1797,7 +2022,7 @@ def fit_lmm(
     re_names: list[str] | None = None,
     reml: bool = False,
     theta_init: np.ndarray | None = None,
-    theta_bounds: tuple[float, float] = (0.0, 100.0),
+    theta_bounds: tuple[float, float] = (0.0, np.inf),
     maxiter: int = 100,
     tol: float = 1e-8,
     restart_edge: bool = True,
@@ -1814,6 +2039,7 @@ def fit_lmm(
     satterthwaite_eps: float = 1e-4,
     restart: bool = True,
     boundary_check: str = "step",
+    theta_upper: float = np.inf,
 ) -> LMMResult:
     """
     Fit a weighted linear mixed model with k>=1 random intercept terms.
@@ -1846,7 +2072,9 @@ def fit_lmm(
     theta_init : np.ndarray (k,), optional
         Initial values for theta. If None, computed from data.
     theta_bounds : tuple
-        Bounds for each theta. Default (0.0, 100.0).
+        Lower and upper bound for each theta. Default (0.0, infinity). The
+        upper bound used is the smaller of this one and theta_upper, so
+        either argument can set it.
     maxiter : int
         Maximum iterations for optimizer. Default 100.
     tol : float
@@ -1902,7 +2130,18 @@ def fit_lmm(
         "none": nothing.
         A run made by the boundary check never changes whether the fit is
         converged. restart=False with boundary_check="none" gives the fitting
-        of 0.1.2.
+        of 0.1.2, together with theta_upper=100.
+    theta_upper : float
+        Upper bound on every theta. Default infinity: no bound, as in lme4.
+        dreampy 0.1.2 stopped at 100. A value that is not a positive number
+        raises ValueError. With no bound Py-BOBYQA is given 1e20, its own
+        value for a parameter without one.
+
+    Notes
+    -----
+    The matrices are taken as given. X is not checked for rank, and nothing
+    checks that y, X, Z and the weights hold finite numbers. fit_models()
+    and build_design() are the checked route.
 
     Returns
     -------
@@ -1931,6 +2170,12 @@ def fit_lmm(
         raise ValueError(f"Z shape {Z.shape} inconsistent with n={n}, sum(block_sizes)={q_total}")
 
     _validate_boundary_check(boundary_check)
+    _validate_theta_upper(theta_upper)
+
+    # The bounds on theta. Either argument can set the upper one; the smaller
+    # applies. It is infinite when there is none.
+    theta_lower = float(theta_bounds[0])
+    theta_cap = min(float(theta_bounds[1]), float(theta_upper))
 
     # Default RE names
     if re_names is None:
@@ -2040,8 +2285,17 @@ def fit_lmm(
         nonlocal total_nfeval
 
         init_theta = np.maximum(init_theta, _THETA_SNAP_ZERO)
-        bounds_lower = np.full(k, theta_bounds[0])
-        bounds_upper = np.full(k, theta_bounds[1])
+        bounds_lower = np.full(k, theta_lower)
+        if np.isfinite(theta_cap):
+            # A start above the bound is moved onto it, and the first radius
+            # is kept to half the gap between the bounds, which is the widest
+            # Py-BOBYQA accepts. Neither can apply with a bound of 100: the
+            # start is at most 10 and the radius at most 5.
+            init_theta = np.minimum(init_theta, theta_cap)
+            current_rhobeg = min(current_rhobeg, 0.5 * (theta_cap - theta_lower))
+            bounds_upper = np.full(k, theta_cap)
+        else:
+            bounds_upper = np.full(k, _NO_UPPER_BOUND)
 
         if use_bobyqa:
             try:
@@ -2078,7 +2332,7 @@ def fit_lmm(
             objective,
             x0=init_theta,
             method="L-BFGS-B",
-            bounds=[(theta_bounds[0], theta_bounds[1])] * k,
+            bounds=[(theta_lower, theta_cap if np.isfinite(theta_cap) else None)] * k,
             options={"maxiter": maxiter, "ftol": tol, "gtol": tol},
         )
 
@@ -2210,7 +2464,7 @@ def fit_lmm(
                 if step_test_drop > _STEP_TEST_THRESHOLD:
                     extra_start = theta_opt
             else:  # "two_start"
-                extra_start = np.clip(np.ones(k), theta_bounds[0], theta_bounds[1])
+                extra_start = np.clip(np.ones(k), theta_lower, theta_cap)
                 margin = _TWO_START_MARGIN
 
             if extra_start is not None:
@@ -2538,6 +2792,7 @@ def fit_gene(
     ddf: Literal["Satterthwaite", "Kenward-Roger", "adaptive"] | None = "adaptive",
     restart: bool = True,
     boundary_check: str = "step",
+    theta_upper: float = np.inf,
     **kwargs,
 ) -> dict:
     """
@@ -2593,8 +2848,19 @@ def fit_gene(
         (default), "two_start" or "none". RE path only; see fit_lmm. An
         unknown value raises ValueError, also for a formula with no random
         effect.
+    theta_upper : float
+        Upper bound on every theta. Default infinity: no bound. RE path
+        only; see fit_lmm. A value that is not a positive number raises
+        ValueError, also for a formula with no random effect.
     **kwargs
         Passed to fit_lmm (RE path only)
+
+    Notes
+    -----
+    The matrices are taken as given: no check of the rank of X or of the
+    values of y, X, Z and the weights. fit_models() and build_design() are
+    the checked route. A fit with fewer than one residual degree of freedom
+    is returned as it is; fit_models() is where it becomes a failed feature.
 
     Returns
     -------
@@ -2605,6 +2871,7 @@ def fit_gene(
     # Checked before anything is fitted: an error raised inside the fit below
     # is turned into a failed gene, and a mistyped setting is not a failed fit.
     _validate_boundary_check(boundary_check)
+    _validate_theta_upper(theta_upper)
 
     n = len(y)
     p = X.shape[1]
@@ -2683,6 +2950,7 @@ def fit_gene(
             compute_satterthwaite=compute_satt,
             restart=restart,
             boundary_check=boundary_check,
+            theta_upper=theta_upper,
             **kwargs,
         )
 
@@ -2841,6 +3109,7 @@ def fit_genes_parallel(
     ddf: Literal["Satterthwaite", "Kenward-Roger", "adaptive"] | None = "adaptive",
     restart: bool = True,
     boundary_check: str = "step",
+    theta_upper: float = np.inf,
     **kwargs,
 ) -> list[dict]:
     """
@@ -2887,8 +3156,18 @@ def fit_genes_parallel(
         (default), "two_start" or "none". RE path only; see fit_lmm. An
         unknown value raises ValueError, also for a formula with no random
         effect.
+    theta_upper : float
+        Upper bound on every theta. Default infinity: no bound. RE path
+        only; see fit_lmm. A value that is not a positive number raises
+        ValueError, also for a formula with no random effect.
     **kwargs
         Passed to fit_gene → fit_lmm
+
+    Notes
+    -----
+    The matrices are taken as given: no check of the rank of X, of the
+    shapes of Y and the weights, or of their values. fit_models() and
+    build_design() are the checked route.
 
     Returns
     -------
@@ -2897,6 +3176,7 @@ def fit_genes_parallel(
     """
     # Checked here, once, because fit_gene would otherwise raise in every worker.
     _validate_boundary_check(boundary_check)
+    _validate_theta_upper(theta_upper)
 
     if not JOBLIB_AVAILABLE:
         raise ImportError(
@@ -2925,6 +3205,7 @@ def fit_genes_parallel(
             ddf=ddf,
             restart=restart,
             boundary_check=boundary_check,
+            theta_upper=theta_upper,
             **kwargs,
         )
         return i, result
@@ -2983,6 +3264,7 @@ def fit_models(
     restart: bool = True,
     boundary_check: str = "step",
     on_redundant: str = "drop",
+    theta_upper: float = np.inf,
 ) -> DEFit:
     """
     Fit gene-wise linear (mixed) models.
@@ -2995,6 +3277,7 @@ def fit_models(
     Y : np.ndarray or AnnData
         Expression matrix. If ndarray: (genes × samples), typically log2 CPM.
         If AnnData: expects (samples × genes) in .X, will transpose internally.
+        Every value must be finite.
     formula : str, Formula or Design
         Model formula, e.g., "~ condition + age + (1|donor)", or a design
         built from one by build_design(). A design is used as it is: nothing
@@ -3005,10 +3288,20 @@ def fit_models(
         Sample metadata with formula variables as columns, one row per
         sample, in the order of the samples of Y.
         If Y is AnnData and metadata is None, reads from Y.obs.
+        If Y is AnnData and metadata is given, the metadata is used and its
+        sample names are compared with those of Y: other names, or the same
+        names in another order, raise. Metadata with an integer index has no
+        names to compare and is taken to be in the order of Y. With array
+        input nothing can be compared: the rows must be in the order of the
+        samples of Y.
         Must not be given with a design.
     weights : np.ndarray, optional
         Precision weights matrix (genes × samples). If None, uses unweighted fit.
         If Y is AnnData and weights is None, reads from Y.layers['weights'] if present.
+        Every weight must be positive and finite; a weight of zero is not a
+        way to leave a sample out. The one exception is a gene whose weights
+        are all NaN, which is how estimate_weights() marks a gene whose first
+        fit did not succeed: it is reported as a failed gene.
     gene_names : np.ndarray, optional
         Gene identifiers (length must match Y.shape[0] for array, Y.shape[1] for AnnData).
         If None and Y is AnnData, reads from Y.var_names.
@@ -3059,6 +3352,23 @@ def fit_models(
         makes every such removal an error, before anything is fitted. See
         build_design(). No effect with a design, which keeps the setting it
         was built with.
+    theta_upper : float
+        Upper bound on the variance parameters the optimizer searches over
+        (theta, the ratio of a random effect's standard deviation to the
+        residual standard deviation). Default infinity: no bound, as in
+        lme4. dreampy 0.1.2 stopped at 100; theta_upper=100 with
+        restart=False and boundary_check="none" gives its fitting. A value
+        that is not a positive number raises ValueError. Mixed models only.
+
+    Raises
+    ------
+    ValueError
+        Before any gene is fitted, and the same for a formula with and
+        without a random effect: if Y is not two-dimensional or has a value
+        that is NaN or infinite; if the weights do not have the shape of Y,
+        or hold a value that is not positive and finite; if the metadata
+        does not match the samples; and whatever build_design() raises for
+        the formula.
 
     Returns
     -------
@@ -3081,7 +3391,21 @@ def fit_models(
     4. Fits gene-wise LMMs (if random effects) or LMs (if fixed only)
     5. Returns results in a DEFit container
 
-    For more control, use fit_genes_parallel() directly.
+    Some genes are reported as failed without being fitted, or after it.
+    Each keeps its row, has NaN for every fitted statistic, takes no part in
+    ebayes(), and has its reason in fit_messages:
+
+    - the response has a variance below 1e-5 across the samples, the
+      threshold variancePartition uses;
+    - the fixed-effect columns reproduce the response to rounding, so there
+      is no residual variance to estimate;
+    - the gene has no weights (every weight NaN);
+    - for a mixed model, the fit has fewer than one residual degree of
+      freedom: the random effects reproduce the data. dreamlet drops such a
+      gene before empirical Bayes. This can happen for many genes when the
+      grouping variables between them have nearly a level per sample.
+
+    For more control, use fit_genes_parallel() directly. It checks nothing.
 
     Example
     -------
@@ -3097,6 +3421,7 @@ def fit_models(
     """
 
     _validate_boundary_check(boundary_check)
+    _validate_theta_upper(theta_upper)
 
     # Import types module (avoid circular import)
     try:
@@ -3121,6 +3446,7 @@ def fit_models(
     # Handle AnnData input
     # =================================================================
     is_anndata = hasattr(Y, "X") and hasattr(Y, "obs")
+    metadata_passed = metadata is not None
 
     if is_anndata:
         adata = Y
@@ -3147,6 +3473,8 @@ def fit_models(
             else:
                 weights = np.asarray(adata.layers["weights"]).T
 
+    # The response: two-dimensional and finite, or nothing is fitted.
+    Y = _check_response(Y, "fit_models")
     n_genes, n_samples = Y.shape
 
     # Validate metadata is provided (required for both modes, unless a design is given)
@@ -3160,6 +3488,10 @@ def fit_models(
         if n_samples != len(metadata):
             raise ValueError(f"Y has {n_samples} samples but metadata has {len(metadata)} rows")
 
+        # Metadata passed beside an AnnData: is it for these samples, in this order?
+        if is_anndata and metadata_passed:
+            _compare_sample_names(adata.obs.index, metadata.index, "fit_models")
+
     # Validate gene_names if provided
     if gene_names is not None:
         gene_names = np.asarray(gene_names)
@@ -3168,6 +3500,12 @@ def fit_models(
                 f"gene_names length ({len(gene_names)}) does not match "
                 f"number of genes in Y ({n_genes})"
             )
+
+    # The weights: of the shape of the response, and positive and finite. A
+    # gene whose weights are all NaN has none, and is not fitted.
+    no_weights = np.zeros(n_genes, dtype=bool)
+    if weights is not None:
+        weights, no_weights = _check_weights(weights, Y.shape, "fit_models")
 
     # The design: built once for this assay from the formula, or used as given.
     # Each message about a formula is issued here, once, as a DesignWarning
@@ -3194,22 +3532,54 @@ def fit_models(
     else:
         weights_matrix = weights
 
-    # Fit all genes
-    results = fit_genes_parallel(
-        Y=Y,
-        X=X,
-        Z=Z,
-        block_sizes=block_sizes,
-        weights_matrix=weights_matrix,
-        re_names=re_names,
-        reml=reml,
-        n_jobs=n_jobs,
-        backend=backend,
-        verbose=show_progress,
-        ddf=ddf,
-        restart=restart,
-        boundary_check=boundary_check,
-    )
+    # Genes that are not fitted, each with its reason. The first reason that
+    # applies is the one reported.
+    not_fitted = _features_not_to_fit(Y, X)
+    for i in np.flatnonzero(no_weights):
+        not_fitted.setdefault(int(i), _NO_WEIGHTS_MESSAGE)
+    to_fit = [i for i in range(n_genes) if i not in not_fitted]
+
+    # Fit the others. They are fitted as if the genes set aside were not there.
+    if to_fit:
+        every_gene = len(to_fit) == n_genes
+        fitted = fit_genes_parallel(
+            Y=Y if every_gene else Y[to_fit],
+            X=X,
+            Z=Z,
+            block_sizes=block_sizes,
+            weights_matrix=weights_matrix if every_gene else weights_matrix[to_fit],
+            re_names=re_names,
+            reml=reml,
+            n_jobs=n_jobs,
+            backend=backend,
+            verbose=show_progress,
+            ddf=ddf,
+            restart=restart,
+            boundary_check=boundary_check,
+            theta_upper=theta_upper,
+        )
+    else:
+        fitted = []
+
+    # A mixed-model fit with fewer than one residual degree of freedom is a
+    # failed gene: the random effects reproduce the data, and the fit has no
+    # usable test. dreamlet keeps only genes with rdf >= 1 at this point. The
+    # record of the optimizer's run is kept; the statistics are not.
+    if Z is not None:
+        for j, result in enumerate(fitted):
+            if _has_no_residual_df(result):
+                failed = _make_failed_gene_dict(
+                    n_samples, X.shape[1], Y[to_fit[j]], re_names, error=_NO_RESIDUAL_DF_MESSAGE
+                )
+                failed["diagnostics"] = result.get("diagnostics")
+                fitted[j] = failed
+
+    # One result per gene, in the order of Y.
+    results = [None] * n_genes
+    for j, i in enumerate(to_fit):
+        results[i] = fitted[j]
+    for i, reason in not_fitted.items():
+        results[i] = _make_failed_gene_dict(n_samples, X.shape[1], Y[i], re_names, error=reason)
 
     # Convert to DEFit if available
     if DEFit is not None:

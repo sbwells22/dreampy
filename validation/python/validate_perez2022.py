@@ -21,8 +21,8 @@ Validation strategy:
 
 Settings, read from the environment:
   DREAMPY_FIT_CONFIG         which fit settings to run. Default: proposed.
-                               baseline   restart=False, boundary_check="none"
-                                          (the fitting of 0.1.2)
+                               baseline   restart=False, boundary_check="none",
+                                          theta_upper=100 (the fitting of 0.1.2)
                                proposed   restart=True, boundary_check="step"
                                two_start  restart=True, boundary_check="two_start"
   DREAMPY_WEIGHTS_ESTIMATOR  ML or REML, for the weights step. Default: ML,
@@ -135,7 +135,9 @@ INPUT_H5AD = str(DATA_DIR / f"{DATASET}_filtered.h5ad")
 
 # The fit settings a run can use, and the folder each writes to.
 FIT_CONFIGS = {
-    "baseline": dict(restart=False, boundary_check="none"),   # the fitting of 0.1.2
+    # The fitting of 0.1.2, which also stopped theta at 100. The other two
+    # leave theta_upper at its default: no bound.
+    "baseline": dict(restart=False, boundary_check="none", theta_upper=100.0),
     "proposed": dict(restart=True, boundary_check="step"),
     "two_start": dict(restart=True, boundary_check="two_start"),
 }
@@ -1005,6 +1007,7 @@ def pipeline():
             f"config: {FIT_CONFIG}",
             f"restart: {FIT_SETTINGS['restart']}",
             f"boundary_check: {FIT_SETTINGS['boundary_check']}",
+            f"theta_upper: {FIT_SETTINGS.get('theta_upper', 'none')}",
             f"weights_estimator: {WEIGHTS_ESTIMATOR}",
             f"dreampy: {getattr(dp, '__version__', 'unknown')}",
             "",
@@ -1027,6 +1030,8 @@ def pipeline():
         "label": RUN_LABEL,
         "restart": FIT_SETTINGS["restart"],
         "boundary_check": FIT_SETTINGS["boundary_check"],
+        # None: no upper bound on theta.
+        "theta_upper": FIT_SETTINGS.get("theta_upper"),
         "weights_estimator": WEIGHTS_ESTIMATOR,
         "fit_estimator": "REML",
         "compared_with_r": COMPARE_WITH_R,

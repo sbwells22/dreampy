@@ -1520,6 +1520,7 @@ def estimate_weights(
     restart: bool = True,
     boundary_check: str = "step",
     on_redundant: str = "drop",
+    theta_upper: float = np.inf,
 ) -> tuple[np.ndarray, dict] | AnnData:
     """
     Estimate voom precision weights from mean-variance trend.
@@ -1549,6 +1550,7 @@ def estimate_weights(
     data : AnnData or np.ndarray
         If AnnData: Pseudobulk with log2 CPM in .X (samples × genes)
         If ndarray: log2 CPM matrix (genes × samples)
+        Every value must be finite.
     formula : str, Formula or Design
         Model formula, e.g. "~ disease + (1|donor) + (1|batch)", or a design
         built from one by build_design(). A design is used as it is: nothing
@@ -1557,7 +1559,8 @@ def estimate_weights(
     metadata : pd.DataFrame, optional
         Array mode only: Sample metadata with formula variables, one row per
         sample, in the order of the samples of the data.
-        AnnData mode: reads from pb.obs
+        AnnData mode: reads from pb.obs. Passing metadata with an AnnData
+        raises: it would not be read.
         Must not be given with a design.
     lib_size : np.ndarray, optional
         Library sizes (samples,).
@@ -1608,17 +1611,49 @@ def estimate_weights(
         "raise" makes every such removal an error, before anything is fitted.
         See build_design(). No effect with a design, which keeps the setting
         it was built with.
+    theta_upper : float
+        Upper bound on the variance parameters the optimizer searches over.
+        Default infinity: no bound, as in lme4. dreampy 0.1.2 stopped at
+        100. A value that is not a positive number raises ValueError. Mixed
+        models only. See fit_models().
+
+    Raises
+    ------
+    ValueError
+        Before any gene is fitted: if the data are not two-dimensional or
+        have a value that is NaN or infinite; if metadata is passed with an
+        AnnData or with a design; if the metadata or the library sizes do
+        not match the samples; whatever build_design() raises for the
+        formula. After the trend is fitted: if a weight computed from it is
+        not positive and finite.
 
     Returns
     -------
     If array mode: Tuple[np.ndarray, Dict]
         - weights: Precision weights (genes × samples)
-        - trend_info: Dict with 'xy' and 'line' coordinates
+        - trend_info: Dict with 'xy' and 'line' coordinates, the per-gene
+          results of the first fit, and 'no_weights'
     If AnnData mode: AnnData
         Input pb with added:
         - .layers['weights']: Precision weights (samples × genes)
         - .uns['voom_info']: Dict with Amean, sigma, fitted_vals, trend_xy,
-          trend_line, span, converged, gene_diagnostics (if enabled)
+          trend_line, span, converged, no_weights, gene_diagnostics (if enabled)
+
+    Notes
+    -----
+    A gene whose first fit gives no usable residual variance takes no part
+    in the trend and gets no weights: its weights are NaN in every sample,
+    it is True in 'no_weights', and one warning gives the number of such
+    genes. fit_models() reports a gene without weights as a failed gene.
+    dreampy 0.1.2 gave such a gene a weight of 1 in every sample;
+    variancePartition removes it from the data. The first fit is unusable
+    when it raises an error, does not converge, or has a residual variance
+    that is zero or not finite; when the gene's values have a variance below
+    1e-5; and when the fixed-effect columns reproduce them to rounding.
+
+    With fewer than three usable first fits there is no trend to fit. Every
+    weight is then 1, with a warning; array mode returns an empty dict, and
+    AnnData mode stores the weights and removes .uns['voom_info'].
 
     Examples
     --------
@@ -1632,14 +1667,25 @@ def estimate_weights(
     """
     # Late import to avoid circular dependency
     from .design import Design
-    from .fitting import _validate_boundary_check
+    from .fitting import _validate_boundary_check, _validate_theta_upper
 
     _validate_boundary_check(boundary_check)
+    _validate_theta_upper(theta_upper)
 
     # Check if input is AnnData
     is_anndata = hasattr(data, "X") and hasattr(data, "obs")
 
     if is_anndata:
+        # The metadata of an AnnData is its .obs. Metadata passed beside it
+        # would not be read, so the weights could come from one table and the
+        # model fit from another. With a design the error is raised further on.
+        if metadata is not None and not isinstance(formula, Design):
+            raise ValueError(
+                "estimate_weights: metadata was passed together with an AnnData. The "
+                "metadata of an AnnData is read from its .obs, so metadata passed beside "
+                "it would be ignored. Put the columns in .obs, or pass arrays with "
+                "metadata."
+            )
         return _estimate_weights_anndata(
             data,
             formula=formula,
@@ -1655,6 +1701,7 @@ def estimate_weights(
             boundary_check=boundary_check,
             on_redundant=on_redundant,
             metadata_given=metadata,
+            theta_upper=theta_upper,
         )
     else:
         # Array mode
@@ -1679,6 +1726,7 @@ def estimate_weights(
             restart=restart,
             boundary_check=boundary_check,
             on_redundant=on_redundant,
+            theta_upper=theta_upper,
         )
 
 
@@ -1701,6 +1749,7 @@ def _estimate_weights_array(
     on_redundant: str = "drop",
     sample_names=None,
     stacklevel: int = 4,
+    theta_upper: float = np.inf,
 ) -> tuple[np.ndarray, dict]:
     """
     Array-mode implementation of estimate_weights.
@@ -1729,7 +1778,7 @@ def _estimate_weights_array(
         Diagnostic options
     quiet : bool
         Suppress messages
-    restart, boundary_check
+    restart, boundary_check, theta_upper
         Passed to the fitter; see estimate_weights
     on_redundant : str
         See estimate_weights
@@ -1743,16 +1792,24 @@ def _estimate_weights_array(
     Returns
     -------
     weights : np.ndarray (genes × samples)
-        Precision weights
+        Precision weights. NaN in every sample for a gene without weights.
     trend_info : Dict
-        Trend fitting information
+        Trend fitting information, with 'no_weights', a boolean per gene.
+        Empty when there were too few usable fits for a trend.
     """
 
     # Late import to avoid circular dependency
     from .design import Design, _design_for_call
-    from .fitting import fit_genes_parallel
+    from .fitting import (
+        _check_response,
+        _count,
+        _features_not_to_fit,
+        _make_failed_gene_dict,
+        fit_genes_parallel,
+    )
 
-    # Validate inputs
+    # Validate inputs. The data: two-dimensional and finite, or nothing is fitted.
+    Y = _check_response(Y, "estimate_weights")
     n_genes, n_samples = Y.shape
 
     if lib_size is None:
@@ -1797,22 +1854,39 @@ def _estimate_weights_array(
     if not quiet:
         print(f"estimate_weights: Fitting {n_genes} genes with formula '{formula_clean}'...")
 
-    results = fit_genes_parallel(
-        Y=Y,
-        X=X,
-        Z=Z,
-        block_sizes=block_sizes,
-        weights_matrix=None,  # No weights on first pass
-        re_names=re_names,
-        reml=reml,
-        n_jobs=n_jobs,
-        backend="loky",
-        verbose=not quiet,
-        diagnostics_surface=diagnostics_surface,
-        diagnostics_path=diagnostics_path,
-        restart=restart,
-        boundary_check=boundary_check,
-    )
+    # Genes that cannot be fitted whatever the model: next to no variance, or
+    # reproduced by the fixed-effect columns. They are not fitted, take no part
+    # in the trend and get no weights.
+    not_fitted = _features_not_to_fit(Y, X)
+    to_fit = [i for i in range(n_genes) if i not in not_fitted]
+
+    if to_fit:
+        fitted = fit_genes_parallel(
+            Y=Y if len(to_fit) == n_genes else Y[to_fit],
+            X=X,
+            Z=Z,
+            block_sizes=block_sizes,
+            weights_matrix=None,  # No weights on first pass
+            re_names=re_names,
+            reml=reml,
+            n_jobs=n_jobs,
+            backend="loky",
+            verbose=not quiet,
+            diagnostics_surface=diagnostics_surface,
+            diagnostics_path=diagnostics_path,
+            restart=restart,
+            boundary_check=boundary_check,
+            theta_upper=theta_upper,
+        )
+    else:
+        fitted = []
+
+    # One result per gene, in the order of Y.
+    results = [None] * n_genes
+    for j, i in enumerate(to_fit):
+        results[i] = fitted[j]
+    for i, reason in not_fitted.items():
+        results[i] = _make_failed_gene_dict(n_samples, X.shape[1], Y[i], re_names, error=reason)
 
     # Extract results
     sigma = np.zeros(n_genes)
@@ -1904,14 +1978,37 @@ def _estimate_weights_array(
     fitted_logcount = np.log2(fitted_count)
 
     # w = 1 / f(fitted_logcount)^4
-    weights_kept = 1.0 / (f_interp(fitted_logcount) ** 4)
+    with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+        weights_kept = 1.0 / (f_interp(fitted_logcount) ** 4)
 
-    # Expand weights to all genes (non-converged get weight=1.0)
-    weights = np.ones((n_genes, n_samples))
+    # A weight this function computes has to be usable by the fit that follows.
+    unusable = ~(np.isfinite(weights_kept) & (weights_kept > 0))
+    if unusable.any():
+        raise ValueError(
+            f"estimate_weights: {_count(int(unusable.sum()), 'weight')} computed from the "
+            f"mean-variance trend, in {_count(int(unusable.any(axis=1).sum()), 'feature')}, "
+            f"{'is' if unusable.sum() == 1 else 'are'} not positive and finite. The fitted "
+            "trend is zero or not finite at those fitted values. Try another span."
+        )
+
+    # Expand weights to all genes. A gene whose first fit was not usable has no
+    # weights: NaN in every sample, which fit_models() reports as a failed gene.
+    weights = np.full((n_genes, n_samples), np.nan)
     weights[keep_genes, :] = weights_kept
 
+    n_without = int(n_genes - n_kept)
+    if n_without > 0:
+        warnings.warn(
+            f"estimate_weights: {n_without} of {_count(n_genes, 'feature')} "
+            f"{'has' if n_without == 1 else 'have'} no weights, because the first fit did not "
+            "give a usable residual variance. Such a feature has NaN for every weight and is "
+            "True in 'no_weights'; fit_models() reports it as a failed feature.",
+            UserWarning,
+            stacklevel=stacklevel - 1,
+        )
+
     # Check for extreme weights
-    max_weight = np.max(weights)
+    max_weight = np.max(weights_kept)
     if max_weight > 1e8:
         warnings.warn(
             f"Maximum precision weight is {max_weight:.2e}, suggesting poor smoothing. "
@@ -1932,6 +2029,7 @@ def _estimate_weights_array(
         "theta": theta_dict if theta_dict else None,
         "sigma_u": sigma_u_dict if sigma_u_dict else None,
         "gene_diagnostics": gene_diagnostics,
+        "no_weights": ~keep_genes,
     }
 
     return weights, trend_info
@@ -1953,6 +2051,7 @@ def _estimate_weights_anndata(
     boundary_check: str = "step",
     on_redundant: str = "drop",
     metadata_given=None,
+    theta_upper: float = np.inf,
 ) -> AnnData:
     """
     AnnData-mode implementation of estimate_weights.
@@ -1979,7 +2078,7 @@ def _estimate_weights_anndata(
         Diagnostic options
     quiet : bool
         Suppress messages
-    restart, boundary_check
+    restart, boundary_check, theta_upper
         Passed to the fitter; see estimate_weights
     on_redundant : str
         See estimate_weights
@@ -2070,11 +2169,21 @@ def _estimate_weights_anndata(
         on_redundant=on_redundant,
         sample_names=pb.obs.index,
         stacklevel=5,
+        theta_upper=theta_upper,
     )
 
     # Store results in AnnData
     # Weights: transpose back to (samples × genes)
     pb.layers["weights"] = weights.T
+
+    # Too few usable fits for a trend: the weights are uniform and there is no
+    # trend to describe. A description left by an earlier call would be of
+    # other weights, so it is removed.
+    if not trend_info:
+        pb.uns.pop("voom_info", None)
+        if not quiet:
+            print("estimate_weights: Uniform weights stored in .layers['weights']")
+        return pb
 
     # Store voom info
     pb.uns["voom_info"] = {
@@ -2091,6 +2200,7 @@ def _estimate_weights_anndata(
         "theta": trend_info["theta"],
         "sigma_u": trend_info["sigma_u"],
         "gene_diagnostics": trend_info["gene_diagnostics"],
+        "no_weights": trend_info["no_weights"],
     }
 
     if not quiet:
