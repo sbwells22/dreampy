@@ -1,0 +1,586 @@
+assay,gene,status_a,status_b,boundary_components_a,boundary_components_b,message_a,message_b
+PB,ISG15,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,SDF4,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,CAMTA1,success,boundary,,Processing_Cohort,,
+PB,PARK7,success,boundary,,Processing_Cohort,,
+PB,SDHB,success,boundary,,Processing_Cohort,,
+PB,MICOS10,success,boundary,,Processing_Cohort,,
+PB,DDOST,success,boundary,,Processing_Cohort,,
+PB,USP48,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,SRRM1,success,boundary,,Processing_Cohort,,
+PB,RSRP1,success,boundary,,Processing_Cohort,,
+PB,TMEM50A,success,boundary,,Processing_Cohort,,
+PB,ZNF593,success,boundary,,Processing_Cohort,,
+PB,SH3BGRL3,success,boundary,,donor_id,,
+PB,CD52,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,IFI6,success,boundary,,Processing_Cohort,,
+PB,ATP5IF1,success,boundary,,Processing_Cohort,,
+PB,LAPTM5,success,boundary,,Processing_Cohort,,
+PB,PTP4A2,success,boundary,,Processing_Cohort,,
+PB,ZBTB8OS,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,RBBP4,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,SFPQ,success,boundary,,Processing_Cohort,,
+PB,LSM10,success,boundary,,Processing_Cohort,,
+PB,PABPC4,boundary,low_df,donor_id,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,CAP1,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,ATP6V0B,success,boundary,,Processing_Cohort,,
+PB,AKR1A1,success,boundary,,Processing_Cohort,,
+PB,JUN,success,boundary,,Processing_Cohort,,
+PB,SERBP1,boundary,low_df,donor_id,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,SRSF11,success,boundary,,Processing_Cohort,,
+PB,ZRANB2,success,boundary,,Processing_Cohort,,
+PB,GNG5,boundary,low_df,donor_id,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,SH3GLB1,success,boundary,,Processing_Cohort,,
+PB,SELENOF,boundary,low_df,donor_id,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,LMO4,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,TMED5,success,boundary,,Processing_Cohort,,
+PB,SARS1,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,PSMA5,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,LAMTOR5,success,boundary,,Processing_Cohort,,
+PB,CD53,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,RAP1A,success,boundary,,Processing_Cohort,,
+PB,ENSA,success,boundary,,Processing_Cohort,,
+PB,PSMD4,success,boundary,,Processing_Cohort,,
+PB,PSMB4,success,boundary,,Processing_Cohort,,
+PB,S100A11,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,S100A9,success,boundary,,Processing_Cohort,,
+PB,S100A8,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,S100A6,success,boundary,,Processing_Cohort,,
+PB,S100A4,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,C1ORF43,success,boundary,,Processing_Cohort,,
+PB,HAX1,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,DPM3,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,KRTCAP2,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,LAMTOR2,boundary,success,donor_id,,,
+PB,SEMA4A,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,IFI16,success,boundary,,Processing_Cohort,,
+PB,CD48,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,SLAMF7,success,boundary,,Processing_Cohort,,
+PB,PFDN2,success,boundary,,Processing_Cohort,,
+PB,NDUFS2,boundary,low_df,donor_id,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,FCER1G,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,PRRC2C,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,TPR,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,PTPRC,success,boundary,,Processing_Cohort,,
+PB,TIMM17A,success,boundary,,Processing_Cohort,,
+PB,NUCKS1,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,TRAF3IP3,success,boundary,,Processing_Cohort,,
+PB,NENF,success,boundary,,Processing_Cohort,,
+PB,LBR,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,SRP9,success,boundary,,Processing_Cohort,,
+PB,PARP1,boundary,low_df,donor_id,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,ARF1,success,boundary,,Processing_Cohort,,
+PB,IAH1,success,boundary,,Processing_Cohort,,
+PB,YWHAQ,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,SF3B6,success,boundary,,Processing_Cohort,,
+PB,OST4,success,boundary,,donor_id,,
+PB,ATRAID,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,PPP1CB,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,DPY30,boundary,low_df,donor_id,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,RASGRP3,success,boundary,,Processing_Cohort,,
+PB,CRIPT,success,boundary,,Processing_Cohort,,
+PB,CALM2,success,boundary,,Processing_Cohort,,
+PB,ERLEC1,boundary,success,donor_id,,,
+PB,CCT4,success,boundary,,Processing_Cohort,,
+PB,ACTR2,success,boundary,,Processing_Cohort,,
+PB,C1D,success,boundary,,Processing_Cohort,,
+PB,PCBP1,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,CCT7,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,VAMP8,success,boundary,,Processing_Cohort,,
+PB,VAMP5,success,boundary,,Processing_Cohort,,
+PB,GNLY,boundary,low_df,donor_id,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,COX5B,success,boundary,,Processing_Cohort,,
+PB,CHCHD5,success,boundary,,Processing_Cohort,,
+PB,DDX18,success,boundary,,Processing_Cohort,,
+PB,DBI,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,CXCR4,success,boundary,,Processing_Cohort,,
+PB,CYTIP,success,boundary,,Processing_Cohort,,
+PB,PSMD14,success,boundary,,Processing_Cohort,,
+PB,SSB,success,boundary,,Processing_Cohort,,
+PB,METTL5,success,boundary,,Processing_Cohort,,
+PB,ITGA4,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,ORMDL1,success,boundary,,Processing_Cohort,,
+PB,HIBCH,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,SF3B1,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,BZW1,success,boundary,,Processing_Cohort,,
+PB,NDUFB3,success,boundary,,Processing_Cohort,,
+PB,CFLAR,boundary,low_df,donor_id,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,SUMO1,boundary,success,donor_id,,,
+PB,NOP58,success,boundary,,Processing_Cohort,,
+PB,ARPC2,boundary,low_df,donor_id,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,ITM2C,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,NCL,success,boundary,,Processing_Cohort,,
+PB,COPS8,success,boundary,,Processing_Cohort,,
+PB,NDUFA10,success,boundary,,Processing_Cohort,,
+PB,COPS9,success,boundary,,Processing_Cohort,,
+PB,EMC3,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,NGLY1,success,boundary,,Processing_Cohort,,
+PB,STT3B,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,CCDC12,success,boundary,,Processing_Cohort,,
+PB,TMA7,success,boundary,,donor_id,,
+PB,NDUFAF3,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,GPX1,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,RHOA,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,SPCS1,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,TKT,boundary,success,donor_id,,,
+PB,SELENOK,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,ARL6IP5,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,CLDND1,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,PCNP,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,GOLGB1,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,EAF2,success,boundary,,Processing_Cohort,,
+PB,SEC61A1,boundary,success,donor_id,,,
+PB,RPN1,success,boundary,,Processing_Cohort,,
+PB,ATP1B3,success,boundary,,Processing_Cohort,,
+PB,U2SURP,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,EIF2A,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,SEC62,boundary,low_df,donor_id,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,FNDC3B,success,boundary,,Processing_Cohort,,
+PB,NDUFB5,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,AP2M1,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,EIF4A2,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,LRPAP1,success,boundary,,Processing_Cohort,,
+PB,TMEM165,success,boundary,,Processing_Cohort,,
+PB,JCHAIN,boundary,low_df,donor_id,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,PLAC8,success,boundary,,Processing_Cohort,,
+PB,EIF4E,success,boundary,,Processing_Cohort,,
+PB,UBE2D3,success,boundary,,Processing_Cohort,,
+PB,CISD2,success,boundary,,Processing_Cohort,,
+PB,AIMP1,success,boundary,,Processing_Cohort,,
+PB,OSTC,success,boundary,,donor_id,,
+PB,MCUB,success,boundary,,Processing_Cohort,,
+PB,C4ORF3,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,LSM6,success,boundary,,donor_id,,
+PB,IRF2,success,boundary,,Processing_Cohort,,
+PB,MED10,success,boundary,,Processing_Cohort,,
+PB,NDUFS4,success,boundary,,Processing_Cohort,,
+PB,GPBP1,success,boundary,,Processing_Cohort,,
+PB,AK6,success,boundary,,Processing_Cohort,,
+PB,BTF3,success,boundary,,Processing_Cohort,,
+PB,MEF2C,boundary,low_df,donor_id,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,GLRX,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,SRP19,success,boundary,,Processing_Cohort,,
+PB,AP3S1,success,boundary,,Processing_Cohort,,
+PB,UQCRQ,success,boundary,,Processing_Cohort,,
+PB,PPP2CA,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,SAR1B,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,TXNDC15,success,boundary,,Processing_Cohort,,
+PB,MACROH2A1,success,boundary,,Processing_Cohort,,
+PB,SIL1,success,boundary,,Processing_Cohort,,
+PB,MZB1,success,boundary,,Processing_Cohort,,
+PB,CXXC5,success,boundary,,Processing_Cohort,,
+PB,SRA1,success,boundary,,Processing_Cohort,,
+PB,NDUFA2,boundary,success,donor_id,,,
+PB,TAF7,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,NDFIP1,success,boundary,,donor_id;Processing_Cohort,,
+PB,CD74,success,boundary,,Processing_Cohort,,
+PB,ATOX1,success,boundary,,Processing_Cohort,,
+PB,CLINT1,success,boundary,,Processing_Cohort,,
+PB,NUDCD2,boundary,low_df,donor_id,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,DUSP1,success,boundary,,Processing_Cohort,,
+PB,ATP6V0E1,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,LMAN2,success,boundary,,Processing_Cohort,,
+PB,GRK6,success,boundary,,Processing_Cohort,,
+PB,NHP2,success,boundary,,Processing_Cohort,,
+PB,SSR1,success,boundary,,Processing_Cohort,,
+PB,RIPOR2,success,boundary,,Processing_Cohort,,
+PB,HLA-A,success,boundary,,donor_id,,
+PB,HLA-E,success,boundary,,Processing_Cohort,,
+PB,HLA-B,success,boundary,,donor_id,,
+PB,LTB,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,LST1,boundary,low_df,donor_id,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,CLIC1,success,boundary,,Processing_Cohort,,
+PB,LSM2,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,GPSM3,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,HLA-DRB1,boundary,low_df,donor_id,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,HLA-DQA1,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,HLA-DQB1,success,boundary,,Processing_Cohort,,
+PB,PSMB9,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,HLA-DPB1,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,TAPBP,success,boundary,,Processing_Cohort,,
+PB,SNRPC,success,boundary,,Processing_Cohort,,
+PB,EEF1A1,boundary,success,donor_id,,,
+PB,COX7A2,success,boundary,,Processing_Cohort,,
+PB,PNISR,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,SEC63,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,CD164,success,boundary,,Processing_Cohort,,
+PB,RWDD1,success,boundary,,Processing_Cohort,,
+PB,MAN1A1,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,BCLAF1,success,boundary,,Processing_Cohort,,
+PB,ABRACL,success,boundary,,Processing_Cohort,,
+PB,CITED2,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,PCMT1,success,boundary,,Processing_Cohort,,
+PB,EZR,success,boundary,,Processing_Cohort,,
+PB,WTAP,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,SFT2D1,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,TOMM7,success,boundary,,Processing_Cohort,,
+PB,TRA2A,success,boundary,,Processing_Cohort,,
+PB,TAX1BP1,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,PSMA2,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,TMED4,boundary,low_df,donor_id,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,CCT6A,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,SRI,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,AKAP9,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,SAMD9L,success,boundary,,Processing_Cohort,,
+PB,SEM1,success,boundary,,Processing_Cohort,,
+PB,ATP5MF,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,POP7,success,boundary,,Processing_Cohort,,
+PB,ZNHIT1,success,boundary,,Processing_Cohort,,
+PB,POLR2J,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,KMT2E,success,boundary,,Processing_Cohort,,
+PB,CAV1,success,boundary,,Processing_Cohort,,
+PB,CAPZA2,success,boundary,,Processing_Cohort,,
+PB,NDUFA5,success,boundary,,Processing_Cohort,,
+PB,AKR1B1,boundary,success,donor_id,,,
+PB,GSTK1,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,PDIA4,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,SLC25A6,success,boundary,,Processing_Cohort,,
+PB,CD99,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,TMSB4X,success,boundary,,donor_id,,
+PB,RBBP7,success,boundary,,Processing_Cohort,,
+PB,PRDX4,success,boundary,,Processing_Cohort,,
+PB,EIF2S3,success,boundary,,Processing_Cohort,,
+PB,ATP6AP2,success,boundary,,Processing_Cohort,,
+PB,RBM3,boundary,low_df,donor_id,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,PIM2,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,MORF4L2,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,TSC22D3,success,boundary,,Processing_Cohort,,
+PB,UBE2A,success,boundary,,Processing_Cohort,,
+PB,SEPTIN6,success,boundary,,Processing_Cohort,,
+PB,NDUFA1,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,BCAP31,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,SSR4,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,ASAH1,boundary,low_df,donor_id,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,LEPROTL1,success,boundary,,Processing_Cohort,,
+PB,LYPLA1,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,CHCHD7,success,boundary,,Processing_Cohort,,
+PB,TPD52,success,boundary,,donor_id,,
+PB,UQCRB,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,MTDH,boundary,success,donor_id,,,
+PB,COX6C,success,boundary,,Processing_Cohort,,
+PB,POLR2K,success,boundary,,Processing_Cohort,,
+PB,ZNF706,success,boundary,,Processing_Cohort,,
+PB,EIF3E,boundary,low_df,donor_id,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,ENY2,success,boundary,,Processing_Cohort,,
+PB,DERL1,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,NDUFB9,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,MAF1,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,VPS28,success,boundary,,Processing_Cohort,,
+PB,NDUFB6,success,boundary,,Processing_Cohort,,
+PB,CHMP5,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,AQP3,boundary,success,donor_id,,,
+PB,DCTN3,success,boundary,,Processing_Cohort,,
+PB,VCP,boundary,success,donor_id,,,
+PB,NANS,success,boundary,,Processing_Cohort,,
+PB,ERP44,boundary,success,donor_id,,,
+PB,SLC44A1,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,ATP6V1G1,success,boundary,,donor_id,,
+PB,NDUFA8,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,PSMB7,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,ARPC5L,success,boundary,,Processing_Cohort,,
+PB,SET,success,boundary,,Processing_Cohort,,
+PB,ZDHHC12,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,C9ORF78,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,EDF1,boundary,low_df,donor_id,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,DPP7,success,boundary,,Processing_Cohort,,
+PB,KLF6,success,boundary,,Processing_Cohort,,
+PB,GDI2,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,RBM17,success,boundary,,Processing_Cohort,,
+PB,ATP5F1C,success,boundary,,Processing_Cohort,,
+PB,UPF2,success,boundary,,Processing_Cohort,,
+PB,NUDT5,success,boundary,,Processing_Cohort,,
+PB,COMMD3,success,boundary,,Processing_Cohort,,
+PB,EPC1,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,ITGB1,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,HNRNPF,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,ARID5B,success,boundary,,Processing_Cohort,,
+PB,SRGN,success,boundary,,Processing_Cohort,,
+PB,SAR1A,success,boundary,,Processing_Cohort,,
+PB,ANAPC16,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,ANXA7,success,boundary,,Processing_Cohort,,
+PB,CHCHD1,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,VDAC2,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,EXOSC1,success,boundary,,Processing_Cohort,,
+PB,ATP5MK,success,boundary,,Processing_Cohort,,
+PB,ADD3,success,boundary,,Processing_Cohort,,
+PB,PDCD4,success,boundary,,Processing_Cohort,,
+PB,PRDX3,success,boundary,,Processing_Cohort,,
+PB,ECHS1,success,boundary,,Processing_Cohort,,
+PB,IFITM2,success,boundary,,Processing_Cohort,,
+PB,RNH1,success,boundary,,Processing_Cohort,,
+PB,POLR2L,success,boundary,,Processing_Cohort,,
+PB,CTSD,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,TMEM9B,success,boundary,,Processing_Cohort,,
+PB,EIF4G2,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,COPB1,success,boundary,,donor_id,,
+PB,C11ORF58,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,EIF3M,success,boundary,,Processing_Cohort,,
+PB,CD59,success,boundary,,Processing_Cohort,,
+PB,PSMC3,success,boundary,,Processing_Cohort,,
+PB,TIMM10,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,SELENOH,success,boundary,,Processing_Cohort,,
+PB,TMEM258,success,boundary,,donor_id,,
+PB,FTH1,success,boundary,,Processing_Cohort,,
+PB,AHNAK,boundary,low_df,donor_id,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,LBHD1,success,boundary,,Processing_Cohort,,
+PB,UBXN1,success,boundary,,Processing_Cohort,,
+PB,TMEM179B,success,boundary,,Processing_Cohort,,
+PB,SLC3A2,boundary,success,donor_id,,,
+PB,PLAAT4,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,PLAAT2,success,boundary,,Processing_Cohort,,
+PB,NUDT22,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,TRMT112,success,boundary,,Processing_Cohort,,
+PB,ZNRD2,success,boundary,,Processing_Cohort,,
+PB,RNASEH2C,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,DRAP1,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,BANF1,success,boundary,,Processing_Cohort,,
+PB,YIF1A,success,boundary,,Processing_Cohort,,
+PB,PTPRCAP,success,boundary,,Processing_Cohort,,
+PB,TMEM134,success,boundary,,Processing_Cohort,,
+PB,NDUFS8,success,boundary,,Processing_Cohort,,
+PB,LAMTOR1,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,SPCS2,success,boundary,,donor_id,,
+PB,NDUFC2,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,TMEM126B,success,boundary,,Processing_Cohort,,
+PB,HIKESHI,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,TMEM123,success,boundary,,Processing_Cohort,,
+PB,CASP4,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,ACAT1,success,boundary,,Processing_Cohort,,
+PB,POU2AF1,boundary,success,donor_id,,,
+PB,TIMM8B,boundary,success,donor_id,,,
+PB,ATP5MG,success,boundary,,Processing_Cohort,,
+PB,SRPRA,success,boundary,,Processing_Cohort,,
+PB,NDUFA9,success,boundary,,Processing_Cohort,,
+PB,CD27,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,C12ORF57,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,CLEC2D,success,boundary,,Processing_Cohort,,
+PB,STRAP,success,boundary,,Processing_Cohort,,
+PB,LDHB,success,boundary,,Processing_Cohort,,
+PB,ERGIC2,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,SCAF11,success,boundary,,Processing_Cohort,,
+PB,SPATS2,success,boundary,,Processing_Cohort,,
+PB,TMBIM6,success,boundary,,Processing_Cohort,,
+PB,COX14,success,boundary,,Processing_Cohort,,
+PB,DAZAP2,success,boundary,,Processing_Cohort,,
+PB,ITGB7,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,PCBP2,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,ATP5MC2,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,CD63,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,ORMDL2,success,boundary,,Processing_Cohort,,
+PB,PA2G4,boundary,success,donor_id,,,
+PB,MYL6,success,boundary,,donor_id,,
+PB,OS9,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,TMBIM4,success,boundary,,Processing_Cohort,,
+PB,LYZ,success,boundary,,Processing_Cohort,,
+PB,CCDC59,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,BTG1,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,UBE2N,success,boundary,,Processing_Cohort,,
+PB,ARL1,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,WASHC3,success,boundary,,Processing_Cohort,,
+PB,ISCU,boundary,success,donor_id,,,
+PB,PPP1CC,success,boundary,,Processing_Cohort,,
+PB,OAS1,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,COX6A1,success,boundary,,donor_id,,
+PB,SRSF9,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,SAP18,success,boundary,,Processing_Cohort,,
+PB,GTF3A,success,boundary,,Processing_Cohort,,
+PB,MTIF3,success,boundary,,Processing_Cohort,,
+PB,POMP,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,N4BP2L2,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,ALG5,success,boundary,,Processing_Cohort,,
+PB,UFM1,success,boundary,,Processing_Cohort,,
+PB,ELF1,success,boundary,,Processing_Cohort,,
+PB,MED4,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,COMMD6,success,boundary,,Processing_Cohort,,
+PB,MYCBP2,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,HNRNPC,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,DAD1,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,OXA1L,boundary,success,donor_id,,,
+PB,PSME2,success,boundary,,Processing_Cohort,,
+PB,CHMP4A,success,boundary,,Processing_Cohort,,
+PB,NEDD8,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,EAPP,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,SRP54,success,boundary,,Processing_Cohort,,
+PB,FAM177A1,success,boundary,,Processing_Cohort,,
+PB,NFKBIA,success,boundary,,Processing_Cohort,,
+PB,ARF6,success,boundary,,Processing_Cohort,,
+PB,PSMC6,boundary,success,donor_id,,,
+PB,KTN1,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,COX16,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,RBM25,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,NPC2,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,SLIRP,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,NDUFB1,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,DDX24,success,boundary,,Processing_Cohort,,
+PB,IFI27L2,success,boundary,,Processing_Cohort,,
+PB,WARS1,success,boundary,,Processing_Cohort,,
+PB,PPP2R5C,success,boundary,,Processing_Cohort,,
+PB,ATP5MJ,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,CRIP1,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,KLF13,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,EMC4,success,boundary,,Processing_Cohort,,
+PB,NOP10,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,SRP14,success,boundary,,Processing_Cohort,,
+PB,CCDC32,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,CCNDBP1,success,boundary,,Processing_Cohort,,
+PB,SERF2,success,boundary,,Processing_Cohort,,
+PB,EIF3J,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,B2M,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,EID1,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,SLTM,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,GTF2A2,success,boundary,,Processing_Cohort,,
+PB,CIAO2A,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,PPIB,boundary,success,donor_id,,,
+PB,ANP32A,success,boundary,,Processing_Cohort,,
+PB,SCAMP2,success,boundary,,Processing_Cohort,,
+PB,PSMA4,success,boundary,,donor_id,,
+PB,MORF4L1,success,boundary,,Processing_Cohort,,
+PB,ZFAND6,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,MESD,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,ISG20,success,boundary,,Processing_Cohort,,
+PB,SELENOS,success,boundary,,donor_id,,
+PB,MPG,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,RNPS1,success,boundary,,Processing_Cohort,,
+PB,SRRM2,boundary,low_df,donor_id,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,CARHSP1,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,LITAF,success,boundary,,Processing_Cohort,,
+PB,TXNDC11,success,boundary,,Processing_Cohort,,
+PB,RSL1D1,success,boundary,,Processing_Cohort,,
+PB,TNFRSF17,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,ARL6IP1,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,RBBP6,success,boundary,,Processing_Cohort,,
+PB,BOLA2-SMG1P6,boundary,success,donor_id,,,
+PB,SPN,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,SEPTIN1,success,boundary,,Processing_Cohort,,
+PB,FUS,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,PYCARD,boundary,low_df,donor_id,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,CKLF,success,boundary,,Processing_Cohort,,
+PB,GABARAPL2,success,boundary,,Processing_Cohort,,
+PB,COTL1,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,MAP1LC3B,success,boundary,,Processing_Cohort,,
+PB,CYBA,success,boundary,,Processing_Cohort,,
+PB,APRT,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,TCF25,success,boundary,,Processing_Cohort,,
+PB,YWHAE,success,boundary,,Processing_Cohort,,
+PB,EMC6,success,boundary,,Processing_Cohort,,
+PB,ITGAE,success,boundary,,Processing_Cohort,,
+PB,PSMB6,success,boundary,,Processing_Cohort,,
+PB,PFN1,success,boundary,,Processing_Cohort,,
+PB,SPAG7,success,boundary,,Processing_Cohort,,
+PB,DERL2,success,boundary,,donor_id,,
+PB,TXNDC17,success,boundary,,Processing_Cohort,,
+PB,EIF5A,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,TMEM256,success,boundary,,Processing_Cohort,,
+PB,EIF4A1,success,boundary,,Processing_Cohort,,
+PB,VAMP2,boundary,low_df,donor_id,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,TNFRSF13B,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,EVI2B,success,boundary,,Processing_Cohort,,
+PB,KRT10,success,boundary,,Processing_Cohort,,
+PB,EIF1,success,boundary,,Processing_Cohort,,
+PB,GRN,success,boundary,,Processing_Cohort,,
+PB,SUPT4H1,success,boundary,,Processing_Cohort,,
+PB,LIMD2,success,boundary,,Processing_Cohort,,
+PB,PSMC5,boundary,success,donor_id,,,
+PB,CD79B,boundary,low_df,donor_id,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,ICAM2,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,DDX5,success,boundary,,Processing_Cohort,,
+PB,SUMO2,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,GRB2,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,H3-3B,success,boundary,,Processing_Cohort,,
+PB,SYNGR2,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,NDUFAF8,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,P4HB,boundary,low_df,donor_id,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,DCXR,success,boundary,,Processing_Cohort,,
+PB,SMCHD1,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,MYL12A,success,boundary,,Processing_Cohort,,
+PB,MYL12B,success,boundary,,Processing_Cohort,,
+PB,NDUFV2,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,ANKRD12,success,boundary,,Processing_Cohort,,
+PB,VAPA,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,SNRPD1,boundary,success,donor_id,,,
+PB,IER3IP1,success,boundary,,donor_id,,
+PB,TXNL4A,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,FKBP1A,success,boundary,,donor_id,,
+PB,DSTN,success,boundary,,Processing_Cohort,,
+PB,RRBP1,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,XRN2,success,boundary,,Processing_Cohort,,
+PB,CST3,success,boundary,,Processing_Cohort,,
+PB,CHMP4B,boundary,success,donor_id,,,
+PB,EIF2S2,success,boundary,,Processing_Cohort,,
+PB,DYNLRB1,boundary,low_df,donor_id,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,EDEM2,success,boundary,,Processing_Cohort,,
+PB,EIF6,success,boundary,,Processing_Cohort,,
+PB,ROMO1,success,boundary,,donor_id,,
+PB,RBM39,success,boundary,,Processing_Cohort,,
+PB,RAB5IF,success,boundary,,Processing_Cohort,,
+PB,PFDN4,boundary,low_df,donor_id,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,GNAS,boundary,success,donor_id,,,
+PB,ATP5F1E,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,ADRM1,success,boundary,,Processing_Cohort,,
+PB,PPDPF,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,BSG,success,boundary,,Processing_Cohort,,
+PB,ATP5F1D,boundary,low_df,donor_id,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,CIRBP,success,boundary,,Processing_Cohort,,
+PB,NDUFS7,success,boundary,,Processing_Cohort,,
+PB,UQCR11,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,PLEKHJ1,success,boundary,,Processing_Cohort,,
+PB,TIMM13,success,boundary,,Processing_Cohort,,
+PB,TLE5,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,MYDGF,success,boundary,,Processing_Cohort,,
+PB,MICOS13,success,boundary,,Processing_Cohort,,
+PB,ALKBH7,success,boundary,,Processing_Cohort,,
+PB,HNRNPM,success,boundary,,Processing_Cohort,,
+PB,UBL5,success,boundary,,donor_id,,
+PB,EIF3G,boundary,low_df,donor_id,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,ICAM3,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,PRKCSH,success,boundary,,Processing_Cohort,,
+PB,WDR83OS,success,boundary,,Processing_Cohort,,
+PB,GET3,success,boundary,,Processing_Cohort,,
+PB,JUNB,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,PRDX2,success,boundary,,Processing_Cohort,,
+PB,IER2,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,C19ORF53,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,KLF2,success,boundary,,donor_id;Processing_Cohort,,
+PB,SMIM7,success,boundary,,Processing_Cohort,,
+PB,LSM4,success,boundary,,Processing_Cohort,,
+PB,REX1BD,success,boundary,,Processing_Cohort,,
+PB,NDUFA13,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,PDCD5,success,boundary,,Processing_Cohort,,
+PB,FXYD5,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,COX6B1,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,TYROBP,boundary,low_df,donor_id,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,TBCB,success,boundary,,Processing_Cohort,,
+PB,ZFP36,success,boundary,,Processing_Cohort,,
+PB,GEMIN7,success,boundary,,Processing_Cohort,,
+PB,SNRPD2,success,boundary,,Processing_Cohort,,
+PB,CALM3,boundary,success,donor_id,,,
+PB,TMEM160,success,boundary,,Processing_Cohort,,
+PB,NOP53,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,EMP3,success,boundary,,Processing_Cohort,,
+PB,BAX,success,boundary,,Processing_Cohort,,
+PB,FTL,success,boundary,,Processing_Cohort,,
+PB,CD37,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,NOSIP,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,NKG7,success,boundary,,Processing_Cohort,,
+PB,NDUFA3,boundary,success,donor_id,,,
+PB,CHMP2A,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,CHCHD10,boundary,low_df,donor_id,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,SMARCB1,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,DERL3,success,boundary,,Processing_Cohort,,
+PB,MIF,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,XBP1,success,boundary,,Processing_Cohort,,
+PB,UQCR10,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,EIF3D,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,DDX17,success,boundary,,donor_id;Processing_Cohort,,
+PB,APOBEC3C,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,APOBEC3G,boundary,success,donor_id,,,
+PB,ATF4,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,SMDT1,success,boundary,,Processing_Cohort,,
+PB,NDUFA6,success,boundary,,Processing_Cohort,,
+PB,TSPO,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,TYMP,success,boundary,,Processing_Cohort,,
+PB,ATP5PF,success,boundary,,Processing_Cohort,,
+PB,SOD1,success,boundary,,Processing_Cohort,,
+PB,IFNAR1,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
+PB,U2AF1,success,boundary,,Processing_Cohort,,
+PB,PDXK,success,low_df,,,,"fewer than one residual degree of freedom: the random effects reproduce the data, so no residual variance can be estimated"
