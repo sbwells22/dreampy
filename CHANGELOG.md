@@ -129,6 +129,19 @@ Mixed-model fits:
 - **A fit that ends with a theta at zero is checked:** each zero theta is
   moved a small step inside, and the fit is restarted if the criterion
   improves. A few fits in a hundred thousand leave the boundary.
+- **Satterthwaite degrees of freedom are no longer too low when a variance
+  parameter is at zero.** They are computed from finite differences, which
+  need a point a step below each parameter. Below a theta of zero 0.1.2 used
+  zero itself; the point is now evaluated at its mirror point, which has the
+  same value because the criterion depends on theta through its square. A
+  random effect whose theta is zero then has no part in the degrees of
+  freedom, and a fit with every theta at zero has n - p. The change is
+  small for most features and largest where the criterion is nearly flat in
+  the theta at zero: up to 5% for single features of the Perez 2022
+  validation data, measured with `validation/python/satterthwaite_sensitivity.py`
+  before the change was built. Features with no theta within 1e-4 of zero
+  are unchanged. The p-values of a mixed model change with the degrees of
+  freedom; the moderated t-statistics do not.
 
 ### Fixed
 

@@ -1521,6 +1521,31 @@ def _compute_var_beta_at_varpar(
     return sigma_sq * var_unscaled
 
 
+def _reflect_theta(varpar: np.ndarray) -> np.ndarray:
+    """
+    Return a copy of varpar = (theta, sigma) with each theta at its absolute value.
+
+    The finite differences of the Satterthwaite calculation need the deviance
+    and the coefficient variances one step below each parameter. For a theta
+    within a step of zero that point is below zero. The value there is known:
+    with one theta per random effect, as here, both quantities depend on each
+    theta only through its square, so the value at -t is the value at t. The
+    point is therefore evaluated at its mirror point. dreampy 0.1.2 moved it
+    to the floor instead, which made the difference one-sided and the degrees
+    of freedom too low where the deviance is nearly flat in that theta.
+
+    Sigma, the last entry, is left as it is. A theta that is not below zero
+    is returned unchanged, so a point with no theta below zero is evaluated
+    exactly as before.
+
+    This holds for random intercepts. The off-diagonal parameters of a random
+    slope are not even in this sense and would need their own treatment.
+    """
+    reflected = np.array(varpar, dtype=np.float64, copy=True)
+    reflected[:-1] = np.abs(reflected[:-1])
+    return reflected
+
+
 def _compute_varpar_vcov(
     varpar: np.ndarray,
     y: np.ndarray,
@@ -1536,9 +1561,15 @@ def _compute_varpar_vcov(
     """
     Compute variance-covariance matrix of varpar via finite-difference Hessian.
 
-    Matches lmerTest's approach:
+    Follows lmerTest's approach:
         h <- numDeriv::hessian(func=devfun_vp, x=varpar_opt, ...)
         vcov_varpar <- 2 * h_inv
+
+    The Hessian is taken by central differences with one step per parameter,
+    eps times the larger of the parameter and 1. A perturbed point with a
+    theta below zero is evaluated at its mirror point (_reflect_theta), which
+    is also what numDeriv's differences amount to, since lme4's deviance is
+    even in theta. A sigma below the floor is moved to the floor.
 
     Parameters
     ----------
@@ -1550,7 +1581,9 @@ def _compute_varpar_vcov(
     m = len(varpar)  # k+1
 
     def deviance(vp, cholesky_tuple=None):
-        vp = np.maximum(vp, _PARAM_FLOOR)
+        # Mirror a theta below zero; then the floor, which only a sigma
+        # below it or a theta of exactly zero can still meet.
+        vp = np.maximum(_reflect_theta(vp), _PARAM_FLOOR)
         return _deviance_at_varpar(
             vp, y, X, Z, weights, block_sizes, reml, precomputed, cholesky_tuple=cholesky_tuple
         )
@@ -1574,20 +1607,17 @@ def _compute_varpar_vcov(
 
             if i == j:
                 # Diagonal: second derivative
-                vp_plus = varpar + ei
-                vp_minus = varpar - ei
-                # Ensure positive
-                vp_minus = np.maximum(vp_minus, _PARAM_FLOOR)
-
-                f_plus = deviance(vp_plus)
-                f_minus = deviance(vp_minus)
+                # The point below is mirrored inside deviance() if its
+                # theta is below zero.
+                f_plus = deviance(varpar + ei)
+                f_minus = deviance(varpar - ei)
                 hessian[i, i] = (f_plus - 2 * f0 + f_minus) / (hi * hi)
             else:
                 # Off-diagonal: mixed partial
-                f_pp = deviance(np.maximum(varpar + ei + ej, _PARAM_FLOOR))
-                f_pm = deviance(np.maximum(varpar + ei - ej, _PARAM_FLOOR))
-                f_mp = deviance(np.maximum(varpar - ei + ej, _PARAM_FLOOR))
-                f_mm = deviance(np.maximum(varpar - ei - ej, _PARAM_FLOOR))
+                f_pp = deviance(varpar + ei + ej)
+                f_pm = deviance(varpar + ei - ej)
+                f_mp = deviance(varpar - ei + ej)
+                f_mm = deviance(varpar - ei - ej)
                 hessian[i, j] = (f_pp - f_pm - f_mp + f_mm) / (4 * hi * hj)
                 hessian[j, i] = hessian[i, j]
 
@@ -1614,9 +1644,18 @@ def _compute_gradient_var_beta(
 ) -> np.ndarray:
     """
     Compute gradient of Var(β̂_j) with respect to varpar.
+
+    Central differences with one step per parameter, eps times the larger of
+    the parameter and 1. For a theta within a step of zero the point below is
+    evaluated at its mirror point (_reflect_theta) and the difference is
+    divided by the whole distance between the two points as written, 2h. The
+    entry of a theta of exactly zero is then exactly zero, as it is for a
+    function that is even in that theta. A sigma within a step of the floor
+    is moved to the floor, and the difference divided by the distance left.
     """
     m = len(varpar)
     gradient = np.zeros(m)
+    sigma_index = m - 1
 
     for i in range(m):
         # Adaptive step size
@@ -1626,13 +1665,15 @@ def _compute_gradient_var_beta(
         varpar_minus = varpar.copy()
 
         varpar_plus[i] += h
-        varpar_minus[i] = max(varpar_minus[i] - h, _PARAM_FLOOR)
+        varpar_minus[i] -= h
+        if i == sigma_index:
+            varpar_minus[i] = max(varpar_minus[i], _PARAM_FLOOR)
 
         var_plus = _compute_var_beta_at_varpar(
             varpar_plus, coef_idx, X, Z, weights, block_sizes, precomputed
         )
         var_minus = _compute_var_beta_at_varpar(
-            varpar_minus, coef_idx, X, Z, weights, block_sizes, precomputed
+            _reflect_theta(varpar_minus), coef_idx, X, Z, weights, block_sizes, precomputed
         )
 
         gradient[i] = (var_plus - var_minus) / (varpar_plus[i] - varpar_minus[i])
@@ -1656,6 +1697,18 @@ def compute_satterthwaite_df_from_matrices(
     """
     Compute Satterthwaite df from pre-built matrices.
 
+    For each coefficient, df = 2 V^2 / (g' A g): V is the variance of the
+    coefficient, g its gradient in the variance parameters (each theta, then
+    sigma), and A twice the inverse of the Hessian of the deviance in those
+    parameters. Both are taken by central differences. Where a theta is
+    within a step of zero the point below it is evaluated at its mirror
+    point, so a random effect whose theta is zero has no part in the result,
+    and a fit with every theta at zero and sigma at its residual value has
+    n - p degrees of freedom under REML. dreampy 0.1.2 was low in such fits,
+    most where the deviance is nearly flat in the theta at zero.
+
+    The result is limited to between 1 and n - p.
+
     Parameters
     ----------
     y : np.ndarray (n,)
@@ -1669,7 +1722,8 @@ def compute_satterthwaite_df_from_matrices(
     block_sizes : List[int]
         Number of levels per RE term
     theta : np.ndarray (k,)
-        Optimal theta values (sigma_u / sigma_e for each RE term)
+        Optimal theta values (sigma_u / sigma_e for each RE term). A value
+        below 1e-10, a negative one included, is treated as zero.
     sigma : float
         Optimal residual standard deviation (sigma_e)
     reml : bool
@@ -1700,6 +1754,13 @@ def compute_satterthwaite_df_from_matrices(
     theta = np.atleast_1d(theta).astype(np.float64)
     if len(theta) != k:
         raise ValueError(f"theta has {len(theta)} elements but block_sizes has {k} elements")
+
+    # A fit never returns a theta below zero. One given here is taken as zero.
+    # Without this the centre point, which is floored, and the perturbed
+    # points, which are mirrored, would not belong together. dreampy 0.1.2
+    # floored every point, which left the Hessian singular in that theta.
+    # NaN stays NaN.
+    theta = np.maximum(theta, 0.0)
 
     # Ensure weights are positive
     weights = np.maximum(weights, _WEIGHT_FLOOR)
@@ -3284,6 +3345,11 @@ def fit_models(
         is checked or cleaned again and no warning about it is issued. Use
         one to fit the same model more than once, or to share it with
         estimate_weights().
+        A left-hand side in a formula is ignored. A numeric or boolean
+        column is fitted as one slope: an integer-coded category must be
+        made categorical or text to be fitted as a factor. A variance
+        component estimated from very few levels of a grouping variable is
+        weak; dreampy fits it and does not warn.
     metadata : pd.DataFrame, optional
         Sample metadata with formula variables as columns, one row per
         sample, in the order of the samples of Y.
