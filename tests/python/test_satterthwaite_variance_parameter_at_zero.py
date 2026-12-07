@@ -68,6 +68,7 @@ import warnings
 
 import numpy as np
 import pytest
+
 from dreampy.fitting import compute_satterthwaite_df_from_matrices
 
 SEED = 11

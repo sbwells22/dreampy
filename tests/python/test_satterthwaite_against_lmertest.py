@@ -52,10 +52,11 @@ tests cover.
 
 from pathlib import Path
 
-import dreampy as dp
 import numpy as np
 import pandas as pd
 import pytest
+
+import dreampy as dp
 from dreampy.fitting import compute_satterthwaite_df_from_matrices
 
 REFERENCE_DIR = Path(__file__).parent.parent / "data" / "dream_reference"

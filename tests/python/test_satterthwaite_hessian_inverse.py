@@ -47,6 +47,7 @@ above.
 
 import numpy as np
 import pytest
+
 from dreampy import fitting
 
 SEED = 11
