@@ -155,6 +155,16 @@ Mixed-model fits:
   `compute_satterthwaite_df_from_matrices`, now set the step of a variance
   parameter at or near zero only, as numDeriv's `eps` does; the default,
   1e-4, is unchanged.
+- **The Hessian in the Satterthwaite degrees of freedom is inverted as
+  lmerTest inverts it,** over the directions whose eigenvalue is above 1e-8.
+  0.1.2 inverted it directly, so that a direction of negative or nearly zero
+  curvature contributed a negative or a very large term and the degrees of
+  freedom of such a feature were arbitrary. A feature whose Hessian is
+  positive definite is unchanged up to rounding. The warning "Hessian is
+  singular, using pseudoinverse" is no longer raised. A Hessian with a value
+  that is not finite now gives missing degrees of freedom and the warning
+  "Failed to compute varpar_vcov"; 0.1.2 returned the residual degrees of
+  freedom for it without a warning.
 
 ### Fixed
 

@@ -111,9 +111,12 @@ _R_SHORT = (
 )
 _FLAT = (
     "the criterion is flat in the cohort variance: R's point is 3e-10 above the optimum and "
-    "dreampy's within 1e-12 of it. The Satterthwaite degrees of freedom of this gene depend on "
-    "where in the flat region the fit stops: they differ from R by up to 1.6% and between the "
-    "two orders of the random effects by up to 1.2%"
+    "dreampy's within 1e-12 of it. dreampy's cohort theta is 0.1201 and R's 0.1196, and the "
+    "Satterthwaite degrees of freedom of this gene depend on where in the flat region the fit "
+    "stops: 0.14% from R for age and 0.045% for the intercept (measured 7 Dec 2026, with the "
+    "degrees of freedom taken by Richardson extrapolation). The intercept is inside the "
+    "tolerance by a factor of two on the machine it was measured on, and is listed because "
+    "another machine may stop elsewhere in the flat region"
 )
 KNOWN_DIFFERENCES = {
     "stdev_unscaled (Intercept)": {
@@ -131,10 +134,12 @@ KNOWN_DIFFERENCES = {
     "df_residual age": {"gene_052": _FLAT},
     "df_total (Intercept)": {"gene_052": _FLAT},
     "df_total age": {"gene_052": _FLAT},
-    "p (Intercept)": {"gene_052": _FLAT + ". The p-value follows the degrees of freedom"},
-    "order: df_residual (Intercept)": {"gene_052": _FLAT},
-    "order: df_residual age": {"gene_052": _FLAT},
 }
+# Until the degrees of freedom were taken by Richardson extrapolation, gene_052
+# was also listed for the p-value of the intercept and for the degrees of
+# freedom between the two orders of the random effects, which differed by up to
+# 1.2%. They now agree to 3e-5 between the orders and the p-value to 5e-5
+# against R, and those comparisons include the gene.
 
 
 # =============================================================================

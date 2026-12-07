@@ -1580,6 +1580,45 @@ def _reflect_theta(varpar: np.ndarray) -> np.ndarray:
     return reflected
 
 
+# lmerTest's limit on an eigenvalue of the Hessian. A direction whose
+# eigenvalue is not above it is left out of the inverse. Absolute, as R's.
+_HESSIAN_EIGENVALUE_LIMIT = 1e-8
+
+
+def _inverse_of_positive_part(hessian: np.ndarray) -> np.ndarray:
+    """
+    Invert a symmetric Hessian over the directions with a positive eigenvalue.
+
+    Follows lmerTest:
+        eig_h <- eigen(h, symmetric=TRUE)
+        pos <- eig_h$values > tol                       # tol = 1e-8
+        h_inv <- with(eig_h, vectors[, pos] %*% diag(1/values[pos]) %*% t(vectors[, pos]))
+
+    A Hessian with every eigenvalue above the limit gets its ordinary inverse,
+    up to rounding. A direction whose eigenvalue is negative, zero or at most
+    the limit contributes nothing; the direct inverse would let it contribute
+    a negative or a very large term. With no eigenvalue above the limit the
+    inverse is zero.
+
+    The lower triangle is read, as R's eigen(symmetric=TRUE) reads it. The
+    input is not changed.
+
+    Raises
+    ------
+    ValueError
+        If the Hessian has a value that is not finite. The decomposition
+        would return missing values for it without raising.
+    """
+    hessian = np.asarray(hessian, dtype=np.float64)
+    if not np.all(np.isfinite(hessian)):
+        raise ValueError("Hessian has a value that is not finite")
+
+    values, vectors = np.linalg.eigh(hessian)
+    keep = values > _HESSIAN_EIGENVALUE_LIMIT
+    kept = vectors[:, keep]
+    return (kept / values[keep]) @ kept.T
+
+
 def _evaluation_point(varpar: np.ndarray) -> np.ndarray:
     """
     The point at which a perturbed varpar is evaluated: a theta below zero at
@@ -1621,6 +1660,10 @@ def _compute_varpar_vcov(
     A perturbed point with a theta below zero is evaluated at its mirror point
     (_evaluation_point). lme4's deviance is even in theta, so that is the
     value numDeriv gets there. 1 + 4 m (m + 1) evaluations for m parameters.
+
+    The Hessian is inverted over its eigenvalues above 1e-8 only
+    (_inverse_of_positive_part), as lmerTest inverts it. A Hessian with a
+    value that is not finite raises ValueError.
 
     Parameters
     ----------
@@ -1682,15 +1725,10 @@ def _compute_varpar_vcov(
             hessian[i, j] = _richardson_extrapolate(estimates)
             hessian[j, i] = hessian[i, j]
 
-    # Invert Hessian to get covariance
-    # vcov = 2 * H⁻¹ (factor of 2 because deviance = -2 * loglik)
-    try:
-        varpar_vcov = 2.0 * np.linalg.inv(hessian)
-    except np.linalg.LinAlgError:
-        warnings.warn("Hessian is singular, using pseudoinverse", stacklevel=2)
-        varpar_vcov = 2.0 * np.linalg.pinv(hessian)
-
-    return varpar_vcov
+    # vcov = 2 * H⁻¹ (factor of 2 because deviance = -2 * loglik), with H⁻¹
+    # taken over the directions of positive curvature, as lmerTest takes it.
+    # Raises ValueError for a Hessian with a value that is not finite.
+    return 2.0 * _inverse_of_positive_part(hessian)
 
 
 def _compute_gradient_var_beta(
