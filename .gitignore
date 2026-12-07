@@ -223,6 +223,7 @@ validation/data/**/fit_checks/
 validation/data/**/satterthwaite_sensitivity
 validation/data/**/reflection/
 validation/data/**/satterthwaite_sensitivity_after/
+validation/data/**/richardson/
 
 validation/data/wells2025/r_ref/cd8_*.csv
 validation/data/wells2025/r_ref/cd3_*.csv

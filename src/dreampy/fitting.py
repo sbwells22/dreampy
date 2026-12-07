@@ -1521,6 +1521,40 @@ def _compute_var_beta_at_varpar(
     return sigma_sq * var_unscaled
 
 
+# Richardson extrapolation, with the settings of numDeriv 2016.8-1.1, which
+# lmerTest uses for the Satterthwaite degrees of freedom. A derivative is taken
+# by central differences at _RICHARDSON_ROUNDS step sizes, each half the last,
+# and the estimates are combined so that their leading error terms cancel.
+_RICHARDSON_ROUNDS = 4
+# First step, as a fraction of the parameter: numDeriv::hessian uses 0.1 and
+# numDeriv::jacobian 1e-4.
+_HESSIAN_STEP_FRACTION = 0.1
+_GRADIENT_STEP_FRACTION = 1e-4
+# A parameter smaller than this has `eps` added to its first step, so that a
+# parameter of zero still gets one. numDeriv's zero.tol, about 1.78e-5.
+_STEP_ZERO_TOL = float(np.sqrt(np.finfo(np.float64).eps / 7e-7))
+
+
+def _richardson_first_steps(varpar: np.ndarray, fraction: float, eps: float) -> np.ndarray:
+    """First step for each parameter: |fraction * x| + eps * (|x| < zero.tol)."""
+    magnitude = np.abs(varpar)
+    return fraction * magnitude + eps * (magnitude < _STEP_ZERO_TOL)
+
+
+def _richardson_extrapolate(estimates: np.ndarray) -> float:
+    """
+    Combine difference estimates taken at steps h, h/2, h/4, ... into one.
+
+    Each pass removes the next even power of h from the error:
+    a[k] <- (4^m a[k+1] - a[k]) / (4^m - 1), for m = 1, 2, ...
+    """
+    a = np.array(estimates, dtype=np.float64, copy=True)
+    for order in range(1, len(a)):
+        factor = 4.0**order
+        a = (factor * a[1:] - a[:-1]) / (factor - 1.0)
+    return float(a[0])
+
+
 def _reflect_theta(varpar: np.ndarray) -> np.ndarray:
     """
     Return a copy of varpar = (theta, sigma) with each theta at its absolute value.
@@ -1546,6 +1580,15 @@ def _reflect_theta(varpar: np.ndarray) -> np.ndarray:
     return reflected
 
 
+def _evaluation_point(varpar: np.ndarray) -> np.ndarray:
+    """
+    The point at which a perturbed varpar is evaluated: a theta below zero at
+    its mirror point (_reflect_theta), and then the floor, which only a sigma
+    below it or a theta of exactly zero can still meet.
+    """
+    return np.maximum(_reflect_theta(varpar), _PARAM_FLOOR)
+
+
 def _compute_varpar_vcov(
     varpar: np.ndarray,
     y: np.ndarray,
@@ -1561,18 +1604,29 @@ def _compute_varpar_vcov(
     """
     Compute variance-covariance matrix of varpar via finite-difference Hessian.
 
-    Follows lmerTest's approach:
+    Follows lmerTest:
         h <- numDeriv::hessian(func=devfun_vp, x=varpar_opt, ...)
         vcov_varpar <- 2 * h_inv
 
-    The Hessian is taken by central differences with one step per parameter,
-    eps times the larger of the parameter and 1. A perturbed point with a
-    theta below zero is evaluated at its mirror point (_reflect_theta), which
-    is also what numDeriv's differences amount to, since lme4's deviance is
-    even in theta. A sigma below the floor is moved to the floor.
+    The Hessian is taken as numDeriv::hessian takes it, by Richardson
+    extrapolation. For each parameter the second difference is formed at four
+    steps, the first 0.1 times the parameter (plus eps for a parameter below
+    about 1.78e-5) and each half the last, and extrapolated. An off-diagonal
+    entry uses two points per step, both parameters moved up and both moved
+    down, and the extrapolated diagonal entries:
+
+        (f(x + h_i + h_j) - 2 f(x) + f(x - h_i - h_j)
+            - H_ii h_i^2 - H_jj h_j^2) / (2 h_i h_j)
+
+    A perturbed point with a theta below zero is evaluated at its mirror point
+    (_evaluation_point). lme4's deviance is even in theta, so that is the
+    value numDeriv gets there. 1 + 4 m (m + 1) evaluations for m parameters.
 
     Parameters
     ----------
+    eps : float
+        numDeriv's eps: the amount added to the first step of a parameter
+        that is at or near zero. Not a relative step.
     cholesky_tuple_opt : optional (L, RZX, RXtRX)
         Pre-computed Cholesky factors at the optimal varpar. Used only for
         the f0 (center point) deviance evaluation. Perturbed-point
@@ -1581,45 +1635,52 @@ def _compute_varpar_vcov(
     m = len(varpar)  # k+1
 
     def deviance(vp, cholesky_tuple=None):
-        # Mirror a theta below zero; then the floor, which only a sigma
-        # below it or a theta of exactly zero can still meet.
-        vp = np.maximum(_reflect_theta(vp), _PARAM_FLOOR)
         return _deviance_at_varpar(
-            vp, y, X, Z, weights, block_sizes, reml, precomputed, cholesky_tuple=cholesky_tuple
+            _evaluation_point(vp),
+            y,
+            X,
+            Z,
+            weights,
+            block_sizes,
+            reml,
+            precomputed,
+            cholesky_tuple=cholesky_tuple,
         )
 
-    # Compute Hessian via central differences
     # f0 at the optimal point reuses pre-computed Cholesky factors
-    hessian = np.zeros((m, m))
     f0 = deviance(varpar, cholesky_tuple=cholesky_tuple_opt)
+    first_steps = _richardson_first_steps(varpar, _HESSIAN_STEP_FRACTION, eps)
+    unit = np.eye(m)
+    hessian = np.zeros((m, m))
 
+    # Diagonal: second differences at halving steps, extrapolated
     for i in range(m):
-        for j in range(i, m):
-            ei = np.zeros(m)
-            ej = np.zeros(m)
+        h = first_steps[i]
+        estimates = np.zeros(_RICHARDSON_ROUNDS)
+        for k in range(_RICHARDSON_ROUNDS):
+            f_plus = deviance(varpar + h * unit[i])
+            f_minus = deviance(varpar - h * unit[i])
+            estimates[k] = (f_plus - 2.0 * f0 + f_minus) / (h * h)
+            h = h / 2.0
+        hessian[i, i] = _richardson_extrapolate(estimates)
 
-            # Adaptive step size
-            hi = eps * max(abs(varpar[i]), 1.0)
-            hj = eps * max(abs(varpar[j]), 1.0)
-
-            ei[i] = hi
-            ej[j] = hj
-
-            if i == j:
-                # Diagonal: second derivative
-                # The point below is mirrored inside deviance() if its
-                # theta is below zero.
-                f_plus = deviance(varpar + ei)
-                f_minus = deviance(varpar - ei)
-                hessian[i, i] = (f_plus - 2 * f0 + f_minus) / (hi * hi)
-            else:
-                # Off-diagonal: mixed partial
-                f_pp = deviance(varpar + ei + ej)
-                f_pm = deviance(varpar + ei - ej)
-                f_mp = deviance(varpar - ei + ej)
-                f_mm = deviance(varpar - ei - ej)
-                hessian[i, j] = (f_pp - f_pm - f_mp + f_mm) / (4 * hi * hj)
-                hessian[j, i] = hessian[i, j]
+    # Off-diagonal: both parameters up, both down, and the diagonal entries
+    for i in range(m):
+        for j in range(i):
+            hi = first_steps[i]
+            hj = first_steps[j]
+            estimates = np.zeros(_RICHARDSON_ROUNDS)
+            for k in range(_RICHARDSON_ROUNDS):
+                step = hi * unit[i] + hj * unit[j]
+                f_plus = deviance(varpar + step)
+                f_minus = deviance(varpar - step)
+                estimates[k] = (
+                    f_plus - 2.0 * f0 + f_minus - hessian[i, i] * hi * hi - hessian[j, j] * hj * hj
+                ) / (2.0 * hi * hj)
+                hi = hi / 2.0
+                hj = hj / 2.0
+            hessian[i, j] = _richardson_extrapolate(estimates)
+            hessian[j, i] = hessian[i, j]
 
     # Invert Hessian to get covariance
     # vcov = 2 * H⁻¹ (factor of 2 because deviance = -2 * loglik)
@@ -1645,38 +1706,39 @@ def _compute_gradient_var_beta(
     """
     Compute gradient of Var(β̂_j) with respect to varpar.
 
-    Central differences with one step per parameter, eps times the larger of
-    the parameter and 1. For a theta within a step of zero the point below is
-    evaluated at its mirror point (_reflect_theta) and the difference is
-    divided by the whole distance between the two points as written, 2h. The
-    entry of a theta of exactly zero is then exactly zero, as it is for a
-    function that is even in that theta. A sigma within a step of the floor
-    is moved to the floor, and the difference divided by the distance left.
+    Taken as numDeriv::jacobian takes it, by Richardson extrapolation: the
+    central difference at four steps, the first 1e-4 times the parameter
+    (plus eps for a parameter below about 1.78e-5) and each half the last,
+    extrapolated. A point with a theta below zero is evaluated at its mirror
+    point (_evaluation_point), so the entry of a theta of exactly zero is
+    exactly zero, as it is for a function that is even in that theta.
+    8 evaluations per parameter.
+
+    Parameters
+    ----------
+    eps : float
+        numDeriv's eps: the amount added to the first step of a parameter
+        that is at or near zero. Not a relative step.
     """
     m = len(varpar)
     gradient = np.zeros(m)
-    sigma_index = m - 1
+    first_steps = _richardson_first_steps(varpar, _GRADIENT_STEP_FRACTION, eps)
+    unit = np.eye(m)
+
+    def variance(vp):
+        return _compute_var_beta_at_varpar(
+            _evaluation_point(vp), coef_idx, X, Z, weights, block_sizes, precomputed
+        )
 
     for i in range(m):
-        # Adaptive step size
-        h = eps * max(abs(varpar[i]), 1.0)
-
-        varpar_plus = varpar.copy()
-        varpar_minus = varpar.copy()
-
-        varpar_plus[i] += h
-        varpar_minus[i] -= h
-        if i == sigma_index:
-            varpar_minus[i] = max(varpar_minus[i], _PARAM_FLOOR)
-
-        var_plus = _compute_var_beta_at_varpar(
-            varpar_plus, coef_idx, X, Z, weights, block_sizes, precomputed
-        )
-        var_minus = _compute_var_beta_at_varpar(
-            _reflect_theta(varpar_minus), coef_idx, X, Z, weights, block_sizes, precomputed
-        )
-
-        gradient[i] = (var_plus - var_minus) / (varpar_plus[i] - varpar_minus[i])
+        h = first_steps[i]
+        estimates = np.zeros(_RICHARDSON_ROUNDS)
+        for k in range(_RICHARDSON_ROUNDS):
+            var_plus = variance(varpar + h * unit[i])
+            var_minus = variance(varpar - h * unit[i])
+            estimates[k] = (var_plus - var_minus) / (2.0 * h)
+            h = h / 2.0
+        gradient[i] = _richardson_extrapolate(estimates)
 
     return gradient
 
@@ -1700,12 +1762,18 @@ def compute_satterthwaite_df_from_matrices(
     For each coefficient, df = 2 V^2 / (g' A g): V is the variance of the
     coefficient, g its gradient in the variance parameters (each theta, then
     sigma), and A twice the inverse of the Hessian of the deviance in those
-    parameters. Both are taken by central differences. Where a theta is
-    within a step of zero the point below it is evaluated at its mirror
-    point, so a random effect whose theta is zero has no part in the result,
-    and a fit with every theta at zero and sigma at its residual value has
-    n - p degrees of freedom under REML. dreampy 0.1.2 was low in such fits,
-    most where the deviance is nearly flat in the theta at zero.
+    parameters. Both are taken numerically, as lmerTest takes them with
+    numDeriv: by Richardson extrapolation of central differences at four
+    step sizes. dreampy 0.1.2 used one central difference with a step of
+    1e-4, which agreed with lmerTest to about 1e-6 for most features and
+    was up to 0.8% away where the deviance is nearly flat.
+
+    Where a theta is within a step of zero the point below it is evaluated
+    at its mirror point, so a random effect whose theta is zero has no part
+    in the result, and a fit with every theta at zero and sigma at its
+    residual value has n - p degrees of freedom under REML. dreampy 0.1.2
+    was low in such fits, most where the deviance is nearly flat in the
+    theta at zero.
 
     The result is limited to between 1 and n - p.
 
@@ -1729,7 +1797,11 @@ def compute_satterthwaite_df_from_matrices(
     reml : bool
         Whether REML was used for fitting
     eps : float
-        Finite difference step size
+        The amount added to the first step of a parameter that is at or
+        near zero (below about 1.78e-5), as numDeriv's eps. The steps of
+        the other parameters are fractions of the parameter and are not
+        set by this. Until 0.1.2 this was the relative step of every
+        parameter.
     precomputed : dict, optional
         Pre-computed weighted products from precompute_weighted_products().
         When provided, skips redundant recomputation. Must contain at
@@ -2165,7 +2237,9 @@ def fit_lmm(
         Compute Satterthwaite degrees of freedom. Default False.
         Adds ~5× overhead per gene but provides accurate df for mixed models.
     satterthwaite_eps : float
-        Finite difference step size for Satterthwaite computation. Default 1e-4.
+        The step used for a variance parameter at or near zero in the
+        Satterthwaite computation; see compute_satterthwaite_df_from_matrices.
+        Default 1e-4.
     restart : bool
         If True (default), a run of the optimizer that exits uncleanly is
         followed by one more run from the point at which it stopped. Unclean

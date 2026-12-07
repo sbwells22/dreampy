@@ -142,6 +142,19 @@ Mixed-model fits:
   before the change was built. Features with no theta within 1e-4 of zero
   are unchanged. The p-values of a mixed model change with the degrees of
   freedom; the moderated t-statistics do not.
+- **Satterthwaite degrees of freedom are computed with Richardson
+  extrapolation,** as lmerTest computes them with numDeriv: each derivative
+  is a central difference at four step sizes, combined so that the leading
+  error terms cancel. 0.1.2 used one central difference with a step of
+  1e-4. At R's own estimates the degrees of freedom now agree with lmerTest
+  to 4e-8 on the reference designs, where they agreed to 2e-6, and a gene
+  whose criterion is nearly flat in a variance parameter is 4e-5 from
+  lmerTest where it was 0.8% away. The result is also about a hundred times
+  less sensitive to rounding. The calculation takes longer: two to three
+  times the time of the degrees-of-freedom step. `satterthwaite_eps`, and `eps` of
+  `compute_satterthwaite_df_from_matrices`, now set the step of a variance
+  parameter at or near zero only, as numDeriv's `eps` does; the default,
+  1e-4, is unchanged.
 
 ### Fixed
 
