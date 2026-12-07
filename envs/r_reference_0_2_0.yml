@@ -1,3 +1,10 @@
+# R environment for generating the reference values of dreampy 0.2.0.
+# It is the environment of 0.1.2 (envs/r_reference_0_1_2.yml) with two lines
+# added: lme4 is named at the version variancePartition resolved there, so
+# that the file fixes it, and edgeR is added. The references made for 0.1.2
+# keep their own environment file.
+# The platform lock is generated from this file. Every package that produces
+# a reference number has the version and build it has in the 0.1.2 lock.
 name: dreampy-r-0_2_0
 channels:
   - conda-forge

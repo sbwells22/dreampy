@@ -269,6 +269,104 @@ Rscript tests/R/generate_d11_refs.R
 git status --short tests/data/dream_reference/     # no output: reproduced exactly
 ```
 
+## dream reference values for two random effects with one coincident level: `generate_d14_refs.R`
+
+This script is separate from scripts 1 to 4 as well. It needs no input files.
+It simulates a small repeated-measures dataset (12 donors with 3 samples each,
+60 genes) in which donors are nested in four cohorts and one cohort holds a
+single donor, fits `~ age + (1 | donor) + (1 | cohort)` to each gene with
+`variancePartition::dream`, and applies `eBayes`. The fit is unweighted, with
+the Satterthwaite method and REML.
+
+It exists because dreampy 0.1.2 removed a whole random effect from exactly
+this kind of design: the indicator column of the single-donor cohort equals
+that of its donor, and 0.1.2 compared such columns one by one. Which random
+effect it removed depended on the order of the terms.
+
+### Environment
+
+The recorded environment for 0.2.0:
+
+```bash
+# from the repository root
+conda env create --file envs/r_reference_0_2_0.yml
+conda activate dreampy-r-0_2_0
+```
+
+On an Apple silicon Mac the exact packages can be rebuilt from the lock:
+
+```bash
+conda create --name dreampy-r-0_2_0 --file envs/r_reference_0_2_0_lock_osx_arm64_explicit.txt
+```
+
+It holds R 4.5.2, limma 3.66.0, variancePartition 1.40.2, lme4 2.0-6 and
+edgeR 4.8.2. It is the 0.1.2 environment with lme4 named explicitly and edgeR
+added; every package that produces a reference number has the version and
+build of the 0.1.2 lock. In the run that produced the committed files,
+`d14_provenance.csv` records lme4 2.0.6, lmerTest 3.2.1, pbkrtest 0.5.5 and
+Matrix 1.7.5. R reported that variancePartition, lme4, Matrix and ggplot2
+were built under R 4.5.3; they load and run under 4.5.2.
+
+### Usage
+
+Run it from the repository root:
+
+```bash
+Rscript tests/R/generate_d14_refs.R
+```
+
+It prints any warning from `dream` or `eBayes`, the number of genes with a
+donor variance, a cohort variance or both of exactly zero, the number with
+fewer than one residual degree of freedom, and the prior, and writes to
+`tests/data/dream_reference/`. A different output folder can be given as the
+first argument.
+
+The script checks its own design before fitting: it stops unless exactly one
+cohort holds a single donor and no other pair of levels coincides.
+
+### What it exports
+
+| File | Contents |
+|------|----------|
+| `d14_expression.csv` | The simulated expression matrix: genes in rows, samples in columns, with 17 significant digits |
+| `d14_metadata.csv` | `sample`, `donor`, `cohort`, `age` |
+| `d14_fit.csv` | One row per gene: `sigma`, `rdf`, `varcomp_donor`, `varcomp_cohort`, `varcomp_resid`, `s2_post`, and for each coefficient `coef_`, `stdev_unscaled_`, `df_residual_`, `df_total_`, `t_`, `p_` and `lods_` |
+| `d14_scalars.csv` | `key`, `value`: `s2_prior`, `df_prior`, and counts: genes, samples, donors, cohorts, genes at each boundary, genes below one residual degree of freedom, values that are not finite |
+| `d14_conditions.csv` | One row per warning or note: `step`, `kind`, `message` |
+| `d14_provenance.csv` | `key`, `value`: package versions, R version, platform, script, environment file, formula, method, seed, and the donor and cohort that coincide |
+| `d14_session_info.txt` | `sessionInfo()`, for people to read |
+
+`tests/python/test_random_effects_one_coincident_level.py` reads the
+expression matrix and the metadata from these files, so R and Python fit the
+same numbers.
+
+### Reading the variance components
+
+R does not always stop at exactly zero. Beside the genes with a variance of
+exactly 0, a few have one that is positive and below 1e-8; as a theta (the
+standard deviation over the residual standard deviation) these reach 3e-5.
+They are the same answer. The test treats a theta below 1e-3 as zero; the
+next smallest theta in the file is 0.06.
+
+### The variancePartition and lme4 versions are enforced
+
+The script stops unless variancePartition is 1.40.2 and lme4 is 2.0-6, and
+the Python tests fail if `d14_provenance.csv` names any other version of
+either. The other package versions are recorded and not enforced. To move to
+a new version, change `expected_vp` or `expected_lme4` in the script and
+`EXPECTED_VARIANCEPARTITION` or `EXPECTED_LME4` in the test file in the same
+commit, and review every value that changes.
+
+### Checking a regeneration
+
+The seed is fixed and no date is written, so a rerun in the same environment
+should leave the files unchanged:
+
+```bash
+Rscript tests/R/generate_d14_refs.R
+git status --short tests/data/dream_reference/     # no output: reproduced exactly
+```
+
 ## Troubleshooting
 
 **"Package X not found"**: Install Bioconductor packages with:

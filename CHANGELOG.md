@@ -7,6 +7,169 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 While the version is below 1.0.0, a minor release (0.x.0) may change behaviour;
 a patch release (0.x.y) contains fixes only.
 
+## [Unreleased]
+
+Work towards 0.2.0, the release in which the public API changes. The entries
+below cover what is built so far on the branch `release/0.2.0`; contrasts, the
+reworked `get_results` and the `verbose` flag are still to come and are not
+listed. Several changes alter results. Read "Breaking changes" and "Behaviour
+changes" before upgrading.
+
+To reproduce the fitting of 0.1.2, pass `restart=False`,
+`boundary_check="none"` and `theta_upper=100` to `estimate_weights` and
+`fit_models`.
+
+### Breaking changes
+
+- **`validate_formula(formula, metadata)` raises where it used to return a
+  report.** It runs the checks that fitting runs and raises what fitting would
+  raise. Metadata is required. On success it returns the parsed `Formula`.
+  `FormulaValidation` is removed.
+- **A `Formula` cannot be changed after it is built.** `Formula.terms` holds
+  term objects, with the intercept control first. `fixed_terms` and
+  `random_terms` are tuples and no longer list `0` or `1`. `remove_term` and
+  `get_terms` are removed. `Formula(formula, columns=...)` checks the
+  variables against the column names.
+- **The cleaning functions of `dreampy.design` are removed:**
+  `remove_constant_terms`, `drop_redundant_terms`,
+  `drop_redundant_columns_qr` and `clean_design_matrix`. Every check is now
+  made by `build_design`. `build_model_matrices` no longer takes
+  `constant_tol`, `corr_tol` or `qr_tol`.
+- **The word `intercept` is no longer a formula keyword.** Only `0`, `1` and
+  `-1` control the intercept. A metadata column called `Intercept` or
+  `intercept` is used as a column; 0.1.2 left it out of the model without a
+  message. An unquoted `0`, `1` or `-1` is always an intercept control, so a
+  column with such a name is written in backticks. Where a formula both asks
+  for the intercept and removes it, removal wins.
+- **An empty formula, or one without a tilde, raises.** 0.1.2 fitted an
+  intercept-only model.
+
+### Behaviour changes
+
+Formula and design:
+
+- **A random effect is no longer dropped because one level of its grouping
+  variable coincides with one level of another grouping variable, or of a
+  fixed factor.** An example is a processing cohort that holds exactly one
+  donor. 0.1.2 removed a whole random effect in that case, and which one
+  depended on the order of the terms in the formula. Both variances can be
+  estimated from the other levels, and lme4 fits the model as written.
+  dreampy now does too, and results change for such designs. The fit of
+  `~ age + (1|donor) + (1|cohort)` on such a design is compared with
+  `variancePartition::dream` in the tests.
+- **A fixed term is no longer dropped whole because one of its columns
+  duplicates a column of another term.** Only the redundant column is
+  removed, the later one in the formula, with a message. 0.1.2 removed the
+  whole later term, so the result depended on the order of the terms.
+- **Two fixed columns that are nearly but not exactly collinear are both
+  kept,** with a warning that names them. 0.1.2 removed the later term.
+- **A covariate that varies by less than 1e-7 of its size is removed as
+  constant,** with a message. An example is a column of values near 1e8 that
+  differ by about 1.
+- **A formula now stops with an error, where 0.1.2 fitted something else,
+  when:** one variable is written both as a fixed term and as a grouping
+  variable; a numeric variable has a value that is not finite; two
+  coefficients would have the same name; a column has values of mixed type or
+  holds dates; the metadata has a duplicated column name or column names that
+  are not text.
+- **A random effect whose groups are unions of the levels of a fixed factor
+  is removed, with a message.** Its indicator columns lie within the space of
+  the fixed-effect columns, so its variance cannot be estimated. 0.1.2
+  removed a random effect only when it matched a fixed term one-to-one.
+- **In a formula without an intercept, a one-level factor written before
+  another factor is kept as a column of ones,** and the other factor is
+  reference coded. 0.1.2 removed the one-level factor and gave the other a
+  column for every level. The model is the same; the coefficients mean
+  different things.
+- **The cleaned formula keeps the terms in the order written,** and no longer
+  shows a `1` that was written beside other terms. The note that all fixed
+  effects were dropped is no longer issued.
+- **Each message about a rewritten or weak design is warned once,** as a
+  `DesignWarning`. 0.1.2 repeated it from `fit_models` and
+  `estimate_weights`.
+
+The data given to a fit:
+
+- **`fit_models` and `estimate_weights` stop on a weight that is not positive
+  and finite, on weights or a response of the wrong shape, and on a response
+  value that is not finite.** The error says how many values in how many
+  features are affected. 0.1.2 raised a weight below 1e-10 to 1e-10 without a
+  message, and one bad value stopped the whole call under a fixed-effects
+  formula but only one gene under a mixed-model formula. A weight of zero is
+  not a way to leave a sample out; remove the sample.
+- **A feature whose response has a variance below 1e-5 is a failed feature,**
+  and so is one that the fixed-effect columns reproduce exactly. 0.1.2
+  reported each as a success with a residual standard deviation near 1e-15.
+  Neither takes part in the mean-variance trend of `estimate_weights`.
+- **A feature whose first fit fails in `estimate_weights` gets no weights:**
+  its row of the weights is NaN, `estimate_weights` warns once with the
+  count, and `fit_models` reports the feature as failed. 0.1.2 gave it a
+  weight of 1 in every sample without a message.
+- **`estimate_weights` given an AnnData and `metadata` raises.** It reads the
+  metadata of an AnnData from `.obs`, and 0.1.2 ignored the argument without
+  a message. `fit_models` given both compares the sample names of the two.
+
+Mixed-model fits:
+
+- **A mixed-model fit with fewer than one residual degree of freedom is not
+  reported.** In such a fit the random effects reproduce the data and no
+  residual variance is left to estimate. The feature has the status
+  `FitStatus.LOW_DF`, NaN for every statistic, and no part in empirical
+  Bayes; `failed_genes()` lists it and the printed summary of the fit counts
+  it. 0.1.2 reported such a fit as a success, with a standard error after
+  empirical Bayes that could be many times too large. dreamlet drops such
+  genes. This matters for small assays with more than one random effect.
+- **Theta has no upper bound by default.** 0.1.2 stopped each theta at 100.
+  `theta_upper` sets a bound.
+- **A fit whose optimiser exits with a warning or error flag is restarted
+  once from where it stopped.** It counts as converged if the restart exits
+  cleanly, or exits at the same value of the criterion. Some genes that 0.1.2
+  reported as failed are now fitted. A fit that stops at its evaluation limit
+  is no longer counted as converged without that restart.
+- **A fit that ends with a theta at zero is checked:** each zero theta is
+  moved a small step inside, and the fit is restarted if the criterion
+  improves. A few fits in a hundred thousand leave the boundary.
+
+### Fixed
+
+- A covariate on a very large scale, about 1e9 or more, no longer causes the
+  intercept or other columns to be dropped as rank deficient. 0.1.2 fitted
+  such a model without its intercept, with only a warning. The rank of the
+  fixed-effect columns is now tested on columns scaled to unit length.
+- `estimate_weights` with AnnData input and fewer than three usable fits
+  returns uniform weights, as array input does. 0.1.2 raised `KeyError`.
+
+### Added
+
+- `build_design(formula, metadata)` builds the design of a model once: the
+  matrices, the coefficient names, the term of each column, and the members
+  of each grouping variable. `fit_models` and `estimate_weights` accept the
+  `Design` in place of a formula and then do not check the formula again.
+  Metadata passed together with a design is an error.
+- `on_redundant`, on `build_design`, `build_model_matrices`,
+  `validate_formula`, `fit_models` and `estimate_weights`. With `"drop"`, the
+  default, a redundant term or column is removed with a message. With
+  `"raise"` every such removal is an error instead, and one error lists them
+  all.
+- Backtick quoting in a formula, for a column whose name holds `+`, `-`,
+  spaces or parentheses. An unquoted term that exactly matches a column name
+  is that column.
+- `restart` and `boundary_check` on `fit_models`, `estimate_weights` and the
+  low-level fitting functions. `boundary_check` is `"step"` (the default),
+  `"two_start"` or `"none"`. `"two_start"` fits each boundary gene a second
+  time from another start and keeps the better point; it cost 15 to 23% more
+  run time on the two validation datasets.
+- `theta_upper`, on the same functions, with a default of no bound.
+- `FitStatus.LOW_DF` is now assigned (see "Behaviour changes").
+- `estimate_weights` returns `no_weights`, a boolean array that marks the
+  features without weights.
+- `envs/r_reference_0_2_0.yml` and its lock, which record the R environment
+  for the reference values of this release: that of 0.1.2 with lme4 named at
+  2.0-6 and edgeR added.
+- Tests that compare a fit with two random effects, one level of which
+  coincides, with `variancePartition::dream` 1.40.2. The reference values are
+  in `tests/data/dream_reference/`.
+
 ## [0.1.2] - 2026-11-30
 
 A release for statistical fidelity. Several fixes change results, and three

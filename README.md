@@ -78,6 +78,38 @@ for name, assay_pb in assays.items():
 See [`notebooks/tutorial.ipynb`](notebooks/tutorial.ipynb) for a complete
 walkthrough with synthetic data included in the repository.
 
+## What to know when fitting
+
+These notes describe the development branch, `release/0.2.0`.
+
+**Formulas**
+
+- A formula is checked once, before anything is fitted. A term or column that
+  is redundant is removed with a message; pass `on_redundant="raise"` to make
+  every such removal an error instead. A formula that cannot be estimated as
+  written stops with an error.
+- An integer-coded category, or a boolean, is fitted as a numeric slope. Make
+  the column categorical if its values are labels.
+- A left-hand side in a formula is ignored.
+- A variance component estimated from very few levels of a grouping variable
+  is weak. dreampy fits it and does not warn.
+
+**Mixed-model fits**
+
+- A few fits in ten thousand can stop at a local optimum under any setting,
+  as they can in lme4. `boundary_check="two_start"` fits each gene that ends
+  with a variance at zero a second time from another start and keeps the
+  better point; it cost 15 to 23% more run time on the validation datasets.
+- A fit can differ slightly between a single process and parallel workers.
+- A gene whose fit leaves fewer than one residual degree of freedom is not
+  reported: it has the status `LOW_DF` and NaN for every statistic.
+
+**Reproducing dreamlet**
+
+- `estimate_weights` and `fit_models` use REML by default. dreamlet fits the
+  weights by maximum likelihood, so pass `reml=False` to `estimate_weights`
+  to reproduce it.
+
 ## Validation
 
 dreampy is validated against R dreamlet v1.8.0 on two published datasets

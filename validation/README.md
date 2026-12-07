@@ -87,11 +87,13 @@ pytest validation/python/validate_perez2022.py -v
 
 Runs the full dreampy pipeline on the same filtered input and compares against the R reference CSVs at every stage. Produces a validation metrics CSV (`{dataset}_validation_metrics.csv`) and a timing file.
 
-Expected results (v0.1):
-- Wells: 332/351 passing (19 failures in small-sample assays — optimizer boundary sensitivity)
-- Perez: 249/270 passing (21 failures — PB collinearity + small-sample assays)
+Results on the branch `release/0.2.0`, runs of 6 Dec 2026:
+- Wells: 345 of 364 tests pass. Of the 253 comparisons with R that have a pass/fail gate, 17 fail, in four assays: cd8_mait (8), cd4_temra (4), cd8_cm (3) and cd8_temra (2).
+- Perez: 260 of 280 tests pass. Of the 190 gated comparisons, 19 fail: 13 in the plasmablast assay (PB), 3 in Prolif and 3 in pDC.
 
-All failures are characterized and documented in the phase 3 plan. No algorithmic errors.
+The test counts include checks that are not comparisons with R. The gated comparisons are the ones to read; each run writes them to its validation metrics CSV.
+
+The counts given here for v0.1 were 332 of 351 for Wells and 249 of 270 for Perez.
 
 ### Step 5 (Perez only): ImmVar sensitivity analysis
 
@@ -114,4 +116,4 @@ The most significant for validation:
 
 1. **filterByExpr floating-point tie-break** — ~1–2 genes per assay at exact CPM boundary. Validation uses shared gene intersection.
 2. **Optimizer divergence** — Cold-start (dreampy) vs warm-start (R dreamlet) on multimodal likelihood surfaces. Both solutions statistically valid.
-3. **Design matrix collinearity** — dreampy drops perfectly collinear RE terms; R keeps them and lets the optimizer handle near-singularity. Observed in Perez PB assay. 100% DE concordance on shared genes despite structural model difference.
+3. **The Perez plasmablast assay (PB)** — 11 samples and two random effects. In this assay one processing cohort holds exactly one donor, so one indicator column of each grouping variable is the same column. The two random effects are not collinear: both variances can be estimated from the other levels, and R fits both. dreampy up to 0.1.2 removed the cohort random effect here; that was a defect and is corrected on `release/0.2.0`, where both are fitted. The assay is now much closer to R and still fails its 13 gates. About a fifth of its genes are fitted with fewer than one residual degree of freedom: the random effects reproduce the data. dreamlet drops those genes, and dreampy gives them the status `LOW_DF` and reports no statistics for them.
