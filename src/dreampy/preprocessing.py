@@ -1526,7 +1526,9 @@ def estimate_weights(
     Estimate voom precision weights from mean-variance trend.
 
     This is the KEY step that makes dreamlet/voom work. It:
-    1. Fits an initial linear mixed model to each gene (no weights)
+    1. Fits an initial linear mixed model to each gene (no weights). No test
+       degrees of freedom are computed for these fits; the weights do not
+       use them.
     2. Extracts residual variance (sigma) and fitted values
     3. Fits a lowess trend to the mean-variance relationship
     4. Computes observation-level precision weights
@@ -1574,8 +1576,9 @@ def estimate_weights(
     span : float or 'auto'
         Lowess smoothing parameter. Default 'auto' uses AICc selection.
     reml : bool
-        Use REML (True) or ML (False) for variance estimation. Default True.
-        Dreamlet's default is False.
+        Fit the first, unweighted models by REML (True) or by maximum
+        likelihood (False). Default True. dreamlet fits this step by
+        maximum likelihood: pass reml=False to reproduce its weights.
     n_jobs : int
         Number of parallel jobs for gene fitting. Default 1.
     diagnostics_surface : bool
@@ -1878,6 +1881,9 @@ def _estimate_weights_array(
             restart=restart,
             boundary_check=boundary_check,
             theta_upper=theta_upper,
+            # The weights use sigma and the fitted values only: no test
+            # degrees of freedom are computed for these fits.
+            ddf=None,
         )
     else:
         fitted = []

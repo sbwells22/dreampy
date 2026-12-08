@@ -3135,7 +3135,10 @@ def fit_gene(
         - "Satterthwaite": Use Satterthwaite approximation
         - "Kenward-Roger": Use Kenward-Roger small-sample correction
         - "adaptive": Use KR if n < 20, else Satterthwaite (matches dreamlet)
-        - None: No df adjustment (classical n - p)
+        - None: Satterthwaite and Kenward-Roger are skipped. The test
+          degrees of freedom are then n - p for a model without a random
+          effect, and the trace-based residual degrees of freedom for a
+          mixed model.
     restart : bool
         Run a fit once more after an unclean optimizer exit. Default True.
         RE path only; see fit_lmm.
@@ -3412,7 +3415,10 @@ def fit_genes_parallel(
         - "Satterthwaite": Use Satterthwaite approximation
         - "Kenward-Roger": Use Kenward-Roger small-sample correction
         - "adaptive": Use KR if n < 20, else Satterthwaite (matches dreamlet)
-        - None: No df adjustment
+        - None: Satterthwaite and Kenward-Roger are skipped. The test
+          degrees of freedom are then n - p for a model without a random
+          effect, and the trace-based residual degrees of freedom for a
+          mixed model.
     restart : bool
         Run a fit once more after an unclean optimizer exit. Default True.
         RE path only; see fit_lmm.
@@ -3582,11 +3588,14 @@ def fit_models(
         Use REML estimation. Default: True
     ddf : str, optional
         Denominator degrees of freedom method:
-        - "Satterthwaite": df adjustment only (default)
+        - "Satterthwaite": df adjustment only
         - "Kenward-Roger": vcov AND df adjustment (small-sample correction)
-        - "adaptive": Kenward-Roger if n_samples < 20, else Satterthwaite
-          (matches dreamlet's ddf='adaptive')
-        - None: No df adjustment, use classical n - p
+        - "adaptive" (default): Kenward-Roger if n_samples < 20, else
+          Satterthwaite (matches dreamlet's ddf='adaptive')
+        - None: Satterthwaite and Kenward-Roger are skipped. The test
+          degrees of freedom are then n - p for a model without a random
+          effect, and the trace-based residual degrees of freedom for a
+          mixed model.
     n_jobs : int
         Number of parallel jobs. Default: 1 (sequential).
         Use -1 for all available cores.

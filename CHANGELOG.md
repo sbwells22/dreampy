@@ -200,6 +200,14 @@ Mixed-model fits:
 - **A `DEFit` whose names do not match its arrays is refused:** `coef_names`
   must have one name per design column, and `test_names` one per column of
   `coefficients`, ending with `coef_names`.
+- **`estimate_weights` computes no test degrees of freedom.** Its first,
+  unweighted fits ran the Satterthwaite calculation for every mixed-model
+  feature, and the Kenward-Roger adjustment below 20 samples, and used
+  neither. They are skipped, which makes `estimate_weights` faster; the
+  weights are unchanged. In `voom_info["gene_diagnostics"]` the counts
+  `hessian_negative` and `hessian_near_zero` are now `None`, and a warning
+  from the degrees-of-freedom calculation is raised once, by `fit_models`,
+  where it was raised by both functions.
 
 ### Fixed
 
