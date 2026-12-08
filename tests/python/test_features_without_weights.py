@@ -37,6 +37,7 @@ for chosen features. It exists in this process only, so fits use one job. Most
 tests use a formula with no random effect, so that no optimiser is run.
 """
 
+import dataclasses
 import warnings
 
 import numpy as np
@@ -130,17 +131,19 @@ def _fail_first_fits(patch, Y, genes, kind=RAISED_ERROR):
         if not any(np.array_equal(y, row) for row in rows):
             return real(*args, **kwargs)
         if kind == RAISED_ERROR:
-            return fitting._make_failed_gene_dict(
-                len(y), kwargs["X"].shape[1], y, kwargs.get("re_names"), error="stand-in failure"
+            return fitting._failed_feature(
+                len(y),
+                kwargs["X"].shape[1],
+                y,
+                error="stand-in failure",
+                mixed=kwargs.get("Z") is not None,
             )
-        result = dict(real(*args, **kwargs))
+        result = real(*args, **kwargs)
         if kind == NOT_CONVERGED:
-            result["converged"] = False
-        elif kind == ZERO_VARIANCE:
-            result["sigma"] = 0.0
-        else:
-            raise ValueError(kind)
-        return result
+            return dataclasses.replace(result, converged=False)
+        if kind == ZERO_VARIANCE:
+            return dataclasses.replace(result, sigma=0.0)
+        raise ValueError(kind)
 
     patch.setattr(fitting, "fit_gene", failing)
 

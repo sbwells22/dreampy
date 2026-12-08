@@ -1799,12 +1799,13 @@ def _estimate_weights_array(
     """
 
     # Late import to avoid circular dependency
+    from .de_types import FeatureFit
     from .design import Design, _design_for_call
     from .fitting import (
         _check_response,
         _count,
+        _failed_feature,
         _features_not_to_fit,
-        _make_failed_gene_dict,
         fit_genes_parallel,
     )
 
@@ -1886,7 +1887,8 @@ def _estimate_weights_array(
     for j, i in enumerate(to_fit):
         results[i] = fitted[j]
     for i, reason in not_fitted.items():
-        results[i] = _make_failed_gene_dict(n_samples, X.shape[1], Y[i], re_names, error=reason)
+        results[i] = _failed_feature(n_samples, X.shape[1], Y[i], error=reason, mixed=Z is not None)
+    results = [FeatureFit.from_dict(result) for result in results]
 
     # Extract results
     sigma = np.zeros(n_genes)
@@ -1908,22 +1910,21 @@ def _estimate_weights_array(
             sigma_u_dict[name] = np.full(n_genes, np.nan)
 
     for i, fit in enumerate(results):
-        sigma[i] = fit["sigma"]
-        Amean[i] = fit["Amean"]
-        fitted_vals[i, :] = fit["fitted_values"]
-        converged[i] = fit.get("converged", True)
-        hit_lower_bound[i] = fit.get("hit_lower_bound", False)
-        gene_diagnostics.append(fit.get("diagnostics", None))
+        sigma[i] = fit.sigma
+        Amean[i] = fit.ave_expr
+        fitted_vals[i, :] = np.nan if fit.fitted_values is None else fit.fitted_values
+        converged[i] = fit.converged
+        hit_lower_bound[i] = fit.at_boundary
+        gene_diagnostics.append(fit.diagnostics)
 
-        # Collect per-RE theta and sigma_u
-        theta_val = fit.get("theta", {})
-        if isinstance(theta_val, dict):
-            for name, val in theta_val.items():
+        # theta and sigma_u per grouping variable. A fit that gives no usable
+        # estimate reports NaN: its numbers are not estimates.
+        usable = fit.converged and np.isfinite(fit.sigma) and fit.sigma > 0
+        if usable:
+            for name, val in (fit.theta or {}).items():
                 if name in theta_dict:
                     theta_dict[name][i] = val
-        sigma_u_val = fit.get("sigma_u", {})
-        if isinstance(sigma_u_val, dict):
-            for name, val in sigma_u_val.items():
+            for name, val in (fit.sigma_u or {}).items():
                 if name in sigma_u_dict:
                     sigma_u_dict[name][i] = val
 

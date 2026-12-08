@@ -349,7 +349,7 @@ def test_the_fits_go_through_under_a_bound(optimiser, entry_point):
     if hasattr(out, "fit_status"):
         assert np.all(np.asarray(out.fit_status) != FitStatus.FAILED)
     elif isinstance(out, list):
-        assert all(result["converged"] for result in out)
+        assert all(result.converged for result in out)
     elif isinstance(out, dict):
         assert out["converged"]
     elif hasattr(out, "converged"):

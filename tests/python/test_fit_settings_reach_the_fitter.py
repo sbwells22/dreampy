@@ -582,16 +582,16 @@ def test_boundary_check_takes_effect_in_worker_processes():
 
     # The premise: the installed optimiser puts every one of these genes at zero.
     for result in unchecked:
-        assert result["converged"]
-        assert result["theta"]["donor"] == 0.0
-        assert result["diagnostics"].n_runs == 1
-        assert result["diagnostics"].step_test_drop is None
+        assert result.converged
+        assert result.theta["donor"] == 0.0
+        assert result.diagnostics.n_runs == 1
+        assert result.diagnostics.step_test_drop is None
 
     for result in _fit_in_workers("two_start"):
-        assert result["converged"]
-        assert result["diagnostics"].n_runs == 2
-        assert result["diagnostics"].boundary_rerun is True
+        assert result.converged
+        assert result.diagnostics.n_runs == 2
+        assert result.diagnostics.boundary_rerun is True
 
     for result in _fit_in_workers("step"):
-        assert result["converged"]
-        assert result["diagnostics"].step_test_drop is not None
+        assert result.converged
+        assert result.diagnostics.step_test_drop is not None

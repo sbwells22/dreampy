@@ -53,6 +53,8 @@ from numpy.linalg import LinAlgError, lstsq
 from scipy.linalg import cho_solve, cholesky, solve_triangular
 from scipy.optimize import minimize
 
+from .de_types import FeatureFit
+
 # Optional dependencies
 try:
     import pybobyqa
@@ -2175,12 +2177,12 @@ def _features_not_to_fit(Y: np.ndarray, X: np.ndarray) -> dict[int, str]:
     return reasons
 
 
-def _has_no_residual_df(result: dict) -> bool:
+def _has_no_residual_df(result: FeatureFit) -> bool:
     """Whether a mixed-model fit that succeeded has fewer than one residual degree of freedom."""
-    sigma = result.get("sigma", np.nan)
-    if not result.get("converged", False) or not np.isfinite(sigma) or sigma <= 0:
+    sigma = result.sigma
+    if not result.converged or not np.isfinite(sigma) or sigma <= 0:
         return False  # failed already, for another reason
-    df_resid = result.get("df_resid", np.nan)
+    df_resid = result.df_resid
     return bool(np.isfinite(df_resid) and df_resid < 1.0 - _RESIDUAL_DF_TOLERANCE)
 
 
@@ -2967,7 +2969,7 @@ def fit_gene(
     boundary_check: str = "step",
     theta_upper: float = np.inf,
     **kwargs,
-) -> dict:
+) -> FeatureFit:
     """
     Fit a single gene, dispatching to LMM or LM based on formula structure.
 
@@ -3037,9 +3039,12 @@ def fit_gene(
 
     Returns
     -------
-    dict with keys: sigma, Amean, fitted_values, converged, sigma_u, theta,
-                   beta, u, hit_lower_bound, restart_edge_triggered, diagnostics,
-                   stdev_unscaled, df_resid, df_satterthwaite, ddf_method
+    FeatureFit
+        What the fitter produced. A fit that did not converge is returned
+        with converged False, its numbers and the record of the optimiser's
+        run; only a fit that raised an error has no numbers, and it carries
+        the error. Whether a fit failed is decided where the fit object is
+        built.
     """
     # Checked before anything is fitted: an error raised inside the fit below
     # is turned into a failed gene, and a mistyped setting is not a failed fit.
@@ -3069,26 +3074,15 @@ def fit_gene(
         result = fit_lm(y=y, X=X, weights=w)
 
         # FE path: classical df, no Satterthwaite/KR
-        return {
-            "sigma": result.sigma_e,
-            "Amean": result.Amean,
-            "fitted_values": result.fitted_values,
-            "converged": result.converged,
-            "sigma_u": {},
-            "theta": {},
-            "beta": result.beta,
-            "u": np.array([]),
-            "hit_lower_bound": False,
-            "hit_lower_bound_per_re": {},
-            "restart_edge_triggered": False,
-            "diagnostics": None,
-            "re_names": [],
-            "n_groups": [],
-            "stdev_unscaled": result.stdev_unscaled,
-            "df_resid": result.df_resid,
-            "df_satterthwaite": None,
-            "ddf_method": None,
-        }
+        return FeatureFit(
+            coefficients=result.beta,
+            stdev_unscaled=result.stdev_unscaled,
+            sigma=result.sigma_e,
+            df_resid=result.df_resid,
+            converged=bool(result.converged),
+            ave_expr=result.Amean,
+            fitted_values=result.fitted_values,
+        )
 
     # =====================================================================
     # RE path: linear mixed model with rescaled weights (matches run_lmm)
@@ -3127,32 +3121,23 @@ def fit_gene(
             **kwargs,
         )
 
-        # Check if converged and sigma is valid
-        if not result.converged or not np.isfinite(result.sigma_e) or result.sigma_e <= 0:
-            return _make_failed_gene_dict(
-                n,
-                p,
-                y,
-                re_names,
-                error="LMM did not converge or produced invalid sigma",
-            )
-
     except Exception as e:
-        return _make_failed_gene_dict(
-            n,
-            p,
-            y,
-            re_names,
-            error=str(e),
-        )
+        return _failed_feature(n, p, y, error=str(e), mixed=True)
+
+    # A fit that did not converge, or has no usable residual variance, is
+    # returned with the numbers the fitter left. It is not adjusted further
+    # and carries no test degrees of freedom: fit_models() takes the method
+    # from the first result that names one, and such a fit is not one to
+    # take it from.
+    usable = bool(result.converged) and np.isfinite(result.sigma_e) and result.sigma_e > 0
 
     # Get base values from fit
     stdev_unscaled = result.stdev_unscaled
-    df_satterthwaite = result.df_satterthwaite
-    ddf_method_used = effective_ddf
+    df_satterthwaite = result.df_satterthwaite if usable else None
+    ddf_method_used = effective_ddf if usable else None
 
     # Apply Kenward-Roger adjustment if requested and available
-    if effective_ddf == "Kenward-Roger" and KENWARD_ROGER_AVAILABLE:
+    if usable and effective_ddf == "Kenward-Roger" and KENWARD_ROGER_AVAILABLE:
         try:
             # Slice Z into per-term blocks
             Z_blocks = []
@@ -3198,74 +3183,50 @@ def fit_gene(
             # KR computation failed, keep Satterthwaite values
             ddf_method_used = f"Satterthwaite (KR error: {str(e)[:50]})"
 
-    elif effective_ddf == "Kenward-Roger" and not KENWARD_ROGER_AVAILABLE:
+    elif usable and effective_ddf == "Kenward-Roger" and not KENWARD_ROGER_AVAILABLE:
         ddf_method_used = "Satterthwaite (KR unavailable)"
 
-    # Convert sigma_u array to dict for types.py compatibility
-    sigma_u_dict = {name: result.sigma_u[i] for i, name in enumerate(result.re_names)}
-
-    # Convert theta array to dict as well
-    theta_dict = {name: result.theta[i] for i, name in enumerate(result.re_names)}
-
-    return {
-        "sigma": result.sigma_e,
-        "Amean": result.Amean,
-        "fitted_values": result.fitted_values,
-        "converged": result.converged,
-        "sigma_u": sigma_u_dict,
-        "theta": theta_dict,
-        "beta": result.beta,
-        "u": result.u,
-        "hit_lower_bound": result.hit_lower_bound_any,
-        "hit_lower_bound_per_re": {
-            name: result.hit_lower_bound[i] for i, name in enumerate(result.re_names)
-        },
-        "restart_edge_triggered": result.restart_edge_triggered,
-        "diagnostics": result.diagnostics,
-        "re_names": result.re_names,
-        "n_groups": result.n_groups,
-        "stdev_unscaled": stdev_unscaled,
-        "df_resid": result.df_resid,
-        "df_satterthwaite": df_satterthwaite,
-        "ddf_method": ddf_method_used,
-    }
+    names = list(result.re_names)
+    return FeatureFit(
+        coefficients=result.beta,
+        stdev_unscaled=stdev_unscaled,
+        sigma=result.sigma_e,
+        df_resid=result.df_resid,
+        converged=bool(result.converged),
+        message=result.message,
+        ave_expr=result.Amean,
+        theta={name: result.theta[i] for i, name in enumerate(names)},
+        sigma_u={name: result.sigma_u[i] for i, name in enumerate(names)},
+        hit_boundary={name: bool(result.hit_lower_bound[i]) for i, name in enumerate(names)},
+        at_boundary=bool(result.hit_lower_bound_any),
+        df_test=df_satterthwaite,
+        ddf_method=ddf_method_used,
+        fitted_values=result.fitted_values,
+        diagnostics=result.diagnostics,
+    )
 
 
-def _make_failed_gene_dict(
-    n: int,
-    p: int,
-    y: np.ndarray,
-    re_names: list[str] | None,
-    error: str,
-) -> dict:
+def _failed_feature(n: int, p: int, y: np.ndarray, error: str, mixed: bool) -> FeatureFit:
     """
-    Construct a failed-gene result dict with NaN values.
+    The result of a feature that has no fit: the fitter raised an error, or
+    fit_models() did not fit the feature or set its fit aside.
 
-    Used when fit_lmm raises an exception or produces invalid results.
-    The dict has the same keys as a successful fit so that
-    create_de_fit_from_results can process it uniformly.
+    Every number is NaN but the mean of the response, which describes the
+    data and not the fit.
     """
-    return {
-        "sigma": np.nan,
-        "Amean": np.mean(y),
-        "fitted_values": np.full(n, np.nan),
-        "converged": False,
-        "sigma_u": {},
-        "theta": {},
-        "beta": np.full(p, np.nan),
-        "u": np.array([]),
-        "error": error,
-        "hit_lower_bound": False,
-        "hit_lower_bound_per_re": {},
-        "restart_edge_triggered": False,
-        "diagnostics": None,
-        "re_names": re_names if re_names else [],
-        "n_groups": [],
-        "stdev_unscaled": np.full(p, np.nan),
-        "df_resid": np.nan,
-        "df_satterthwaite": None,
-        "ddf_method": None,
-    }
+    return FeatureFit(
+        coefficients=np.full(p, np.nan),
+        stdev_unscaled=np.full(p, np.nan),
+        sigma=np.nan,
+        df_resid=np.nan,
+        converged=False,
+        ave_expr=np.mean(y),
+        theta={} if mixed else None,
+        sigma_u={} if mixed else None,
+        hit_boundary={} if mixed else None,
+        fitted_values=np.full(n, np.nan),
+        error=error,
+    )
 
 
 def fit_genes_parallel(
@@ -3284,7 +3245,7 @@ def fit_genes_parallel(
     boundary_check: str = "step",
     theta_upper: float = np.inf,
     **kwargs,
-) -> list[dict]:
+) -> list[FeatureFit]:
     """
     Fit gene models in parallel using joblib.
 
@@ -3755,11 +3716,11 @@ def fit_models(
     if Z is not None:
         for j, result in enumerate(fitted):
             if _has_no_residual_df(result):
-                failed = _make_failed_gene_dict(
-                    n_samples, X.shape[1], Y[to_fit[j]], re_names, error=_NO_RESIDUAL_DF_MESSAGE
+                failed = _failed_feature(
+                    n_samples, X.shape[1], Y[to_fit[j]], error=_NO_RESIDUAL_DF_MESSAGE, mixed=True
                 )
-                failed["diagnostics"] = result.get("diagnostics")
-                failed["low_df"] = True
+                failed.diagnostics = result.diagnostics
+                failed.low_df = True
                 fitted[j] = failed
 
     # One result per gene, in the order of Y.
@@ -3767,7 +3728,7 @@ def fit_models(
     for j, i in enumerate(to_fit):
         results[i] = fitted[j]
     for i, reason in not_fitted.items():
-        results[i] = _make_failed_gene_dict(n_samples, X.shape[1], Y[i], re_names, error=reason)
+        results[i] = _failed_feature(n_samples, X.shape[1], Y[i], error=reason, mixed=Z is not None)
 
     # Convert to DEFit if available
     if DEFit is not None:

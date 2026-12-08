@@ -21,6 +21,16 @@ To reproduce the fitting of 0.1.2, pass `restart=False`,
 
 ### Breaking changes
 
+- **`fit_genes_parallel` and `fit_gene` return a `FeatureFit` for each
+  feature, not a dictionary.** A result is read by attribute, and
+  `result["sigma"]` raises. Renamed on the way: `beta` is `coefficients`,
+  `Amean` is `ave_expr`, `df_satterthwaite` is `df_test`,
+  `hit_lower_bound_per_re` is `hit_boundary` and `hit_lower_bound` is
+  `at_boundary`. The keys `u`, `re_names`, `n_groups` and
+  `restart_edge_triggered` have no field; the last is in `diagnostics`.
+  `FeatureFit.from_dict()` converts a result in the old form, and
+  `create_de_fit_from_results` accepts either. `fit_models` and
+  `estimate_weights` return what they returned before.
 - **`validate_formula(formula, metadata)` raises where it used to return a
   report.** It runs the checks that fitting runs and raises what fitting would
   raise. Metadata is required. On success it returns the parsed `Formula`.
@@ -165,6 +175,15 @@ Mixed-model fits:
   that is not finite now gives missing degrees of freedom and the warning
   "Failed to compute varpar_vcov"; 0.1.2 returned the residual degrees of
   freedom for it without a warning.
+- **A mixed-model fit that did not converge says so.** Its message in
+  `fit_messages` is "Fit did not converge", "Residual variance is not finite"
+  or "Residual variance is zero", as for a fixed-effects fit; 0.1.2 gave
+  "LMM did not converge or produced invalid sigma" for all three. The
+  feature is a failed feature with NaN statistics, as before.
+- **`fit.diagnostics` keeps the record of the optimiser's run for a
+  mixed-model fit that did not converge.** 0.1.2 dropped it, so the exit
+  flag of such a fit could not be read. `voom_info["gene_diagnostics"]` from
+  `estimate_weights` keeps it too.
 
 ### Fixed
 
@@ -177,6 +196,8 @@ Mixed-model fits:
 
 ### Added
 
+- `FeatureFit`, the typed result of fitting one feature, exported from
+  `dreampy`.
 - `build_design(formula, metadata)` builds the design of a model once: the
   matrices, the coefficient names, the term of each column, and the members
   of each grouping variable. `fit_models` and `estimate_weights` accept the

@@ -68,7 +68,7 @@ Types:
 
 __version__ = "0.1.2"
 
-from .de_types import DEControl, DEFit, FitStatus
+from .de_types import DEControl, DEFit, FeatureFit, FitStatus
 from .design import Design, DesignWarning, build_design
 from .ebayes import ebayes
 from .fitting import fit_genes_parallel, fit_models
@@ -88,6 +88,7 @@ __all__ = [
     "DEFit",
     "Design",
     "DesignWarning",
+    "FeatureFit",
     "FitStatus",
     "Formula",
     "Term",

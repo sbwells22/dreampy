@@ -347,7 +347,8 @@ class DEFit:
 
     # === Diagnostics ===
     diagnostics: dict[str, Any] | None = None
-    # gene_name -> OptimizationDiagnostics for LMM genes with successful fits.
+    # gene_name -> OptimizationDiagnostics for mixed-model genes whose fit ran,
+    # a fit that did not converge included; not for a fit that raised an error.
     # None for FE-only models. Minimal fields (theta_init_used, theta_optimal,
     # convergence_reason, n_feval, hit_lower_bound, restart_edge_triggered,
     # time_elapsed) are always populated. Expensive fields (surface, path)
@@ -632,6 +633,127 @@ class DEResult:
 
 
 # =============================================================================
+# The result of fitting one feature
+# =============================================================================
+
+
+@dataclass(eq=False)
+class FeatureFit:
+    """
+    The result of fitting one feature. A feature need not be a gene.
+
+    fit_gene() and fit_genes_parallel() return it. It holds what the fitter
+    produced. Whether the fit counts as failed is decided where the fit object
+    is built, by create_de_fit_from_results(), not here.
+
+    Attributes
+    ----------
+    coefficients : np.ndarray (p,)
+        The fixed-effect coefficients. None only in a result converted from a
+        dictionary that had none.
+    stdev_unscaled : np.ndarray (p,)
+        Their standard errors divided by sigma.
+    sigma : float
+        The residual standard deviation.
+    df_resid : float
+        The residual degrees of freedom.
+    converged : bool
+        Whether the fit converged.
+    message : str or None
+        The optimiser's message. None for a fixed-effects fit.
+    ave_expr : float
+        The mean of the response.
+    theta, sigma_u : dict of str to float, or None
+        Per grouping variable. None for a fixed-effects fit; empty for a
+        mixed-model fit that raised an error.
+    hit_boundary : dict of str to bool, or None
+        Per grouping variable, whether its theta is at zero.
+    at_boundary : bool
+        Whether any theta is at zero.
+    df_test : np.ndarray (p,) or None
+        Degrees of freedom for testing each coefficient. None when none were
+        asked for, for a fixed-effects fit, and for a fit that did not
+        converge or has no usable residual variance.
+    ddf_method : str or None
+        The method asked for, or the one used in its place. None where
+        df_test is None for one of the reasons above.
+    fitted_values : np.ndarray (n,) or None
+        One per sample.
+    diagnostics : OptimizationDiagnostics or None
+        The record of the optimiser's run. None for a fixed-effects fit.
+    error : str or None
+        The text of an error the fitter raised, or the reason fit_models()
+        did not fit or set aside the feature.
+    low_df : bool
+        Set by fit_models() for a fit with fewer than one residual degree of
+        freedom.
+    cov_unscaled, random_effects, residuals, random_effect_variances
+        Reserved. None.
+    """
+
+    coefficients: np.ndarray | None
+    stdev_unscaled: np.ndarray | None
+    sigma: float
+    df_resid: float
+    converged: bool
+    message: str | None = None
+    ave_expr: float = np.nan
+    theta: dict[str, float] | None = None
+    sigma_u: dict[str, float] | None = None
+    hit_boundary: dict[str, bool] | None = None
+    at_boundary: bool = False
+    df_test: np.ndarray | None = None
+    ddf_method: str | None = None
+    fitted_values: np.ndarray | None = None
+    diagnostics: Any = None
+    error: str | None = None
+    low_df: bool = False
+    cov_unscaled: np.ndarray | None = None
+    random_effects: dict[str, np.ndarray] | None = None
+    residuals: np.ndarray | None = None
+    random_effect_variances: dict[str, np.ndarray] | None = None
+
+    @classmethod
+    def from_dict(cls, result: "FeatureFit | dict") -> "FeatureFit":
+        """
+        Convert a per-feature result in the dictionary form of 0.1.2.
+
+        This is the one place that knows the old keys. A FeatureFit is
+        returned as it is. A key that is missing takes the value the fit
+        object used for it in 0.1.2. A variance parameter given as a bare
+        number is held under the name "group".
+        """
+        if isinstance(result, cls):
+            return result
+
+        def named(value):
+            if value is None or isinstance(value, dict):
+                return value
+            return {"group": float(value)}
+
+        error = result.get("error")
+        return cls(
+            coefficients=result.get("beta"),
+            stdev_unscaled=result.get("stdev_unscaled"),
+            sigma=result.get("sigma", np.nan),
+            df_resid=result.get("df_resid", np.nan),
+            converged=bool(result.get("converged", False)),
+            message=result.get("message"),
+            ave_expr=result.get("Amean", np.nan),
+            theta=named(result.get("theta")),
+            sigma_u=named(result.get("sigma_u")),
+            hit_boundary=result.get("hit_lower_bound_per_re"),
+            at_boundary=bool(result.get("hit_lower_bound", False)),
+            df_test=result.get("df_satterthwaite"),
+            ddf_method=result.get("ddf_method"),
+            fitted_values=result.get("fitted_values"),
+            diagnostics=result.get("diagnostics"),
+            error=str(error) if error else None,
+            low_df=bool(result.get("low_df", False)),
+        )
+
+
+# =============================================================================
 # Factory Functions
 # =============================================================================
 
@@ -647,7 +769,7 @@ def _is_failed(fit_status: np.ndarray) -> np.ndarray:
     return (status != FitStatus.SUCCESS) & (status != FitStatus.BOUNDARY)
 
 
-def _failure_message(result: dict, converged: bool, sigma: float) -> str:
+def _failure_message(result: FeatureFit, converged: bool, sigma: float) -> str:
     """
     Say why a gene's fit failed.
 
@@ -655,9 +777,8 @@ def _failure_message(result: dict, converged: bool, sigma: float) -> str:
     names the first condition that applies: no convergence, a residual
     variance that is not finite, or a residual variance of zero.
     """
-    error = result.get("error")
-    if error:
-        return str(error)
+    if result.error:
+        return str(result.error)
     if not converged:
         return "Fit did not converge"
     if not np.isfinite(sigma):
@@ -666,7 +787,7 @@ def _failure_message(result: dict, converged: bool, sigma: float) -> str:
 
 
 def create_de_fit_from_results(
-    gene_results: list[dict],
+    gene_results: "list[FeatureFit | dict]",
     gene_names: np.ndarray,
     sample_names: np.ndarray,
     formula: str,
@@ -679,16 +800,17 @@ def create_de_fit_from_results(
     assay_name: str | None = None,
 ) -> DEFit:
     """
-    Create DEFit from list of single-gene fit results.
+    Create DEFit from the per-feature results of fit_genes_parallel().
 
-    This factory function assembles the DEFit container from the
-    dictionary outputs of fit_lmm() or parallel fitting.
+    This is where a fit is decided to have failed, and why. The fitter says
+    what it produced; the status, the message and the masking of a failed
+    feature are set here, once.
 
     Parameters
     ----------
-    gene_results : List[Dict]
-        List of dicts from fit_lmm(), one per gene.
-        Each dict has: sigma, Amean, fitted_values, converged, beta, ...
+    gene_results : list of FeatureFit
+        One per gene. A result in the dictionary form of 0.1.2 is accepted
+        and converted by FeatureFit.from_dict().
     gene_names : np.ndarray
         Gene identifiers (must match order of gene_results)
     sample_names : np.ndarray
@@ -713,6 +835,7 @@ def create_de_fit_from_results(
     fit : DEFit
         Assembled container ready for ebayes
     """
+    gene_results = [FeatureFit.from_dict(result) for result in gene_results]
     n_genes = len(gene_results)
     n_coef = len(coef_names)
 
@@ -734,36 +857,24 @@ def create_de_fit_from_results(
     for i, result in enumerate(gene_results):
         gene = gene_names[i]
 
-        # Extract sigma (residual SD)
-        sigma[i] = result.get("sigma", np.nan)
-        ave_expr[i] = result.get("Amean", np.nan)
+        sigma[i] = result.sigma
+        ave_expr[i] = result.ave_expr
 
-        # Extract coefficients
-        beta = result.get("beta", None)
+        beta = result.coefficients
         if beta is not None:
             coefficients[i, : len(beta)] = beta
 
-        # Extract stdev_unscaled (from fitting.py)
-        su = result.get("stdev_unscaled", None)
+        su = result.stdev_unscaled
         if su is not None and len(su) > 0:
-            # Handle case where su might be shorter than n_coef (shouldn't happen normally)
+            # su shorter than n_coef should not happen; what is missing stays NaN
             n_to_copy = min(len(su), n_coef)
             stdev_unscaled[i, :n_to_copy] = su[:n_to_copy]
-            # Fill remaining with NaN if needed
-            if n_to_copy < n_coef:
-                stdev_unscaled[i, n_to_copy:] = np.nan
-        else:
-            # No stdev_unscaled from fit - use NaN
-            stdev_unscaled[i, :] = np.nan
 
-        # Extract df_resid (from fitting.py)
-        df_resid_eb[i] = result.get("df_resid", np.nan)
+        df_resid_eb[i] = result.df_resid
 
-        # Determine fit status
-        converged = result.get("converged", False)
-        hit_boundary = result.get("hit_lower_bound", False)
-
-        if result.get("low_df", False):
+        # The status, in one place, with the precedence of _failure_message
+        converged = result.converged
+        if result.low_df:
             # The fit ran, and fit_models() set it aside: fewer than one
             # residual degree of freedom. Masked below like a failed fit.
             fit_status[i] = FitStatus.LOW_DF
@@ -771,73 +882,44 @@ def create_de_fit_from_results(
         elif not converged or not np.isfinite(sigma[i]) or sigma[i] <= 0:
             fit_status[i] = FitStatus.FAILED
             fit_messages[gene] = _failure_message(result, converged, sigma[i])
-        elif hit_boundary:
+        elif result.at_boundary:
             fit_status[i] = FitStatus.BOUNDARY
         else:
             fit_status[i] = FitStatus.SUCCESS
 
-        # Collect per-gene optimization diagnostics (populated for LMM genes,
-        # None for FE genes and failed LMM genes)
-        diag = result.get("diagnostics", None)
-        if diag is not None:
-            diagnostics_dict[gene] = diag
+        # The record of the optimiser's run: kept for every mixed-model fit
+        # that has one, a fit that did not converge included
+        if result.diagnostics is not None:
+            diagnostics_dict[gene] = result.diagnostics
 
-        # Collect variance components for LMM
+        # Variance parameters, by grouping variable
         if method == "lmm":
-            sigma_u_val = result.get("sigma_u", 0.0)
-            if isinstance(sigma_u_val, dict):
-                for re_name, val in sigma_u_val.items():
-                    if re_name not in sigma_u_dict:
-                        sigma_u_dict[re_name] = np.full(n_genes, np.nan)
-                    sigma_u_dict[re_name][i] = val
-            elif sigma_u_val > 0:
-                # Single RE case. Earlier genes with no positive value were
-                # left at 0 by this branch, and that is kept: a scalar result
-                # does not say whether 0 was estimated or is merely absent.
-                if "group" not in sigma_u_dict:
-                    sigma_u_dict["group"] = np.zeros(n_genes)
-                sigma_u_dict["group"][i] = sigma_u_val
+            for collected, values in ((sigma_u_dict, result.sigma_u), (theta_dict, result.theta)):
+                for re_name, value in (values or {}).items():
+                    if re_name not in collected:
+                        collected[re_name] = np.full(n_genes, np.nan)
+                    collected[re_name][i] = value
 
-            # Collect theta values (same structure as sigma_u)
-            theta_val = result.get("theta", None)
-            if theta_val is not None:
-                if isinstance(theta_val, dict):
-                    for re_name, val in theta_val.items():
-                        if re_name not in theta_dict:
-                            theta_dict[re_name] = np.full(n_genes, np.nan)
-                        theta_dict[re_name][i] = val
-                elif isinstance(theta_val, (int, float)):
-                    # Single RE scalar case
-                    if "group" not in theta_dict:
-                        theta_dict["group"] = np.zeros(n_genes)
-                    theta_dict["group"][i] = theta_val
-
-    # Collect Satterthwaite/KR df from gene results (if computed)
+    # Test degrees of freedom from the results that have them
     df_satterthwaite_dict: dict[str, np.ndarray] | None = None
-    has_satterthwaite = any(result.get("df_satterthwaite") is not None for result in gene_results)
-
-    if has_satterthwaite:
+    if any(result.df_test is not None for result in gene_results):
         df_satterthwaite_dict = {coef_names[j]: np.full(n_genes, np.nan) for j in range(n_coef)}
         for i, result in enumerate(gene_results):
-            df_satt = result.get("df_satterthwaite")
-            if df_satt is not None:
-                for j in range(min(len(df_satt), n_coef)):
-                    df_satterthwaite_dict[coef_names[j]][i] = df_satt[j]
+            if result.df_test is not None:
+                for j in range(min(len(result.df_test), n_coef)):
+                    df_satterthwaite_dict[coef_names[j]][i] = result.df_test[j]
 
-    # Collect ddf_method (should be consistent across genes)
+    # The method, from the first result that names one
     ddf_method = None
     for result in gene_results:
-        method_used = result.get("ddf_method")
-        if method_used is not None:
-            ddf_method = method_used
+        if result.ddf_method is not None:
+            ddf_method = result.ddf_method
             break
 
-    # df_resid_test: use Satterthwaite/KR df if available, else replicate df_resid_eb
+    # df_resid_test: the test degrees of freedom if there are any, else df_resid_eb
     if df_satterthwaite_dict is not None:
-        # Build (n_genes, n_coef) array from dict
         df_resid_test = np.column_stack([df_satterthwaite_dict[coef] for coef in coef_names])
     else:
-        # Fallback: replicate scalar df for all coefficients
         df_resid_test = np.tile(df_resid_eb[:, np.newaxis], (1, n_coef))
 
     # Mask failed genes. A fit that did not converge, or that has no usable
@@ -894,6 +976,7 @@ __all__ = [
     "DEControl",
     "DEFit",
     "DEResult",
+    "FeatureFit",
     "FitStatus",
     "create_de_fit_from_results",
 ]
