@@ -470,6 +470,11 @@ class LMMResult:
     # (p,) sqrt(diag(inv(X'WX))) for LM, sqrt(diag(inv(RXtRX))) for LMM
     # "Unscaled" means NOT divided by sigma. Actual SE = sigma * stdev_unscaled
 
+    cov_unscaled: np.ndarray | None = None
+    # (p, p) inv(X'WX) for LM, inv(RXtRX) for LMM: the covariance matrix of
+    # the coefficients divided by sigma^2. Its diagonal is stdev_unscaled^2.
+    # NaN in every entry where the cross-product could not be factorized.
+
     df_resid: float = 0.0
     # Residual degrees of freedom (n - p for Phase 1 minimal implementation)
 
@@ -950,6 +955,80 @@ def profile_loglik(
     )
 
 
+def _unscaled_covariance_from_factor(L_factor: np.ndarray, p: int) -> tuple[np.ndarray, np.ndarray]:
+    """
+    The inverse of a cross-product from its lower Cholesky factor, and the
+    square roots of that inverse's diagonal.
+
+    With L the factor of a cross-product C, inv(C) = L⁻ᵀ L⁻¹, and entry
+    (j, j) of it is the sum of squares of column j of L⁻¹. The diagonal of
+    the matrix returned is set to those sums, so that its square roots are
+    the standard deviations returned, to the last bit.
+
+    Returns
+    -------
+    cov_unscaled : np.ndarray (p, p)
+    stdev_unscaled : np.ndarray (p,)
+    """
+    L_inv = solve_triangular(L_factor, np.eye(p), lower=True)
+    diagonal = np.sum(L_inv**2, axis=0)
+    cov_unscaled = L_inv.T @ L_inv
+    cov_unscaled[np.diag_indices(p)] = diagonal
+    return cov_unscaled, np.sqrt(diagonal)
+
+
+def compute_cov_unscaled_lmm(
+    factors: CholeskyFactors,
+    p: int,
+) -> tuple[np.ndarray, np.ndarray]:
+    """
+    The covariance matrix of the coefficients of an LMM divided by sigma
+    squared, and stdev_unscaled, from pre-computed Cholesky factors.
+
+    For LMMs, the covariance of beta is:
+        Cov(β) = σ² * (RXtRX)^{-1}
+    where RXtRX = X'WX - RZX'RZX is the downdated cross-product.
+
+    Parameters
+    ----------
+    factors : CholeskyFactors
+        Pre-computed Cholesky factors from profile_loglik
+    p : int
+        Number of fixed effects
+
+    Returns
+    -------
+    cov_unscaled : np.ndarray (p, p)
+        inv(RXtRX). NaN in every entry if RXtRX cannot be factorized: the
+        pseudoinverse that stdev_unscaled then falls back to is not a
+        covariance matrix to compute with.
+    stdev_unscaled : np.ndarray (p,)
+        sqrt(diag(inv(RXtRX))), or NaN if computation fails. Where the
+        matrix is not NaN, these are the square roots of its diagonal.
+    """
+    # If profile_loglik already computed L_RXtRX, reuse it
+    if factors.L_RXtRX is not None:
+        try:
+            return _unscaled_covariance_from_factor(factors.L_RXtRX, p)
+        except LinAlgError:
+            pass  # Fall through to recomputation
+
+    # L_RXtRX was None (β solved via lstsq) — try Cholesky on RXtRX
+    try:
+        L_RXtRX = cholesky(factors.RXtRX, lower=True)
+        return _unscaled_covariance_from_factor(L_RXtRX, p)
+    except LinAlgError:
+        pass
+
+    # Fallback: pseudoinverse, for the standard deviations only
+    no_covariance = np.full((p, p), np.nan)
+    try:
+        RXtRX_inv = np.linalg.pinv(factors.RXtRX)
+        return no_covariance, np.sqrt(np.maximum(np.diag(RXtRX_inv), 0.0))
+    except Exception:
+        return no_covariance, np.full(p, np.nan)
+
+
 def compute_stdev_unscaled_lmm(
     factors: CholeskyFactors,
     p: int,
@@ -976,28 +1055,8 @@ def compute_stdev_unscaled_lmm(
     stdev_unscaled : np.ndarray (p,)
         sqrt(diag(inv(RXtRX))), or NaN if computation fails
     """
-    # If profile_loglik already computed L_RXtRX, reuse it
-    if factors.L_RXtRX is not None:
-        try:
-            L_RXtRX_inv = solve_triangular(factors.L_RXtRX, np.eye(p), lower=True)
-            return np.sqrt(np.sum(L_RXtRX_inv**2, axis=0))
-        except LinAlgError:
-            pass  # Fall through to recomputation
-
-    # L_RXtRX was None (β solved via lstsq) — try Cholesky on RXtRX
-    try:
-        L_RXtRX = cholesky(factors.RXtRX, lower=True)
-        L_RXtRX_inv = solve_triangular(L_RXtRX, np.eye(p), lower=True)
-        return np.sqrt(np.sum(L_RXtRX_inv**2, axis=0))
-    except LinAlgError:
-        pass
-
-    # Fallback: pseudoinverse
-    try:
-        RXtRX_inv = np.linalg.pinv(factors.RXtRX)
-        return np.sqrt(np.maximum(np.diag(RXtRX_inv), 0.0))
-    except Exception:
-        return np.full(p, np.nan)
+    _cov_unscaled, stdev_unscaled = compute_cov_unscaled_lmm(factors, p)
+    return stdev_unscaled
 
 
 def rdf_from_matrices(A: np.ndarray, B: np.ndarray) -> float:
@@ -2916,8 +2975,9 @@ def fit_lmm(
     # Log-likelihood
     loglik = -deviance / 2
 
-    # Compute stdev_unscaled at optimal theta — reuse Cholesky factors
-    stdev_unscaled = compute_stdev_unscaled_lmm(factors, p)
+    # Compute the unscaled covariance of the coefficients and stdev_unscaled
+    # at optimal theta — reuse Cholesky factors
+    cov_unscaled, stdev_unscaled = compute_cov_unscaled_lmm(factors, p)
 
     # Residual degrees of freedom — reuse Cholesky factors
     try:
@@ -3047,6 +3107,7 @@ def fit_lmm(
         block_sizes=block_sizes,
         diagnostics=diag_obj,
         stdev_unscaled=stdev_unscaled,
+        cov_unscaled=cov_unscaled,
         df_resid=float(df_resid),
         df_satterthwaite=df_satterthwaite,
     )
@@ -3119,13 +3180,16 @@ def fit_lm(
     except LinAlgError:
         beta, _, _, _ = lstsq(XtWX, XtWy, rcond=None)
 
-    # Compute stdev_unscaled = sqrt(diag(inv(XtWX)))
+    # Compute inv(XtWX), the unscaled covariance of the coefficients, and
+    # stdev_unscaled = sqrt(diag(inv(XtWX)))
     # If Cholesky succeeded: inv(XtWX) = L^{-T} @ L^{-1}
     # diag(inv(XtWX))_j = sum_i (L^{-1})_{i,j}^2
+    # Where only a pseudoinverse can be had, the standard deviations come
+    # from it as before and the matrix is NaN.
+    cov_unscaled = np.full((p, p), np.nan)
     if L is not None:
         try:
-            L_inv = solve_triangular(L, np.eye(p), lower=True)
-            stdev_unscaled = np.sqrt(np.sum(L_inv**2, axis=0))
+            cov_unscaled, stdev_unscaled = _unscaled_covariance_from_factor(L, p)
         except LinAlgError:
             # Fallback: use pseudoinverse
             try:
@@ -3188,6 +3252,7 @@ def fit_lm(
         block_sizes=[],
         diagnostics=None,
         stdev_unscaled=stdev_unscaled,
+        cov_unscaled=cov_unscaled,
         df_resid=float(df_resid),
         df_satterthwaite=df_satterthwaite,
     )
@@ -3327,6 +3392,7 @@ def fit_gene(
             converged=bool(result.converged),
             ave_expr=result.Amean,
             fitted_values=result.fitted_values,
+            cov_unscaled=result.cov_unscaled,
         )
 
     # =====================================================================
@@ -3375,6 +3441,7 @@ def fit_gene(
 
     # Get base values from fit
     stdev_unscaled = result.stdev_unscaled
+    cov_unscaled = result.cov_unscaled
     df_satterthwaite = result.df_satterthwaite if usable else None
     ddf_method_used = effective_ddf if usable else None
 
@@ -3414,7 +3481,10 @@ def fit_gene(
             )
 
             if kr_result.success:
+                # The adjusted standard errors, and the adjusted matrix they
+                # are the diagonal of, divided by sigma squared as they are
                 stdev_unscaled = kr_result.stdev_unscaled_adj
+                cov_unscaled = kr_result.vcov_adj / result.sigma_e**2
                 df_satterthwaite = kr_result.df
                 ddf_method_used = "Kenward-Roger"
             else:
@@ -3443,6 +3513,7 @@ def fit_gene(
         at_boundary=bool(result.hit_lower_bound_any),
         df_test=df_satterthwaite,
         ddf_method=ddf_method_used,
+        cov_unscaled=cov_unscaled,
         fitted_values=result.fitted_values,
         diagnostics=result.diagnostics,
     )

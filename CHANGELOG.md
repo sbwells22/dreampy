@@ -237,9 +237,17 @@ Mixed-model fits:
   `model_coefficients`, a view of the model's own coefficients; `col_to_term`
   and `design_messages`, from the design; `grouping_index` and
   `random_effect_levels`, each sample's member of each grouping variable and
-  the members' labels; `ddf_method_used`, per feature. `cov_unscaled`,
-  `random_effects`, `residuals`, `fitted_values` and
-  `random_effect_variances` exist and are `None` for now.
+  the members' labels; `ddf_method_used`, per feature. `random_effects`,
+  `residuals`, `fitted_values` and `random_effect_variances` exist and are
+  `None` for now.
+- `fit.cov_unscaled`: for each feature, the covariance matrix of the model
+  coefficients divided by the residual variance, in the order of
+  `coef_names`. The square roots of its diagonal are `stdev_unscaled`. It is
+  the Kenward-Roger adjusted matrix for a feature whose standard errors are
+  adjusted, and the unadjusted one where the adjustment was asked for and not
+  applied (see `ddf_method_used`). A feature with no usable fit has NaN in
+  every entry, and so has one whose design cross-product could not be
+  factorized. `FeatureFit.cov_unscaled` holds the matrix of one feature.
 - The diagnostics of a mixed-model feature record how many eigenvalues of the
   Hessian behind its Satterthwaite degrees of freedom are below -1e-8
   (`hessian_negative`) and within 1e-8 of zero (`hessian_near_zero`). Those

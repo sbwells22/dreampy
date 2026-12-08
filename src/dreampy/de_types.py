@@ -399,9 +399,16 @@ class DEFit:
     # grouping variable -> the labels of its members. None for a
     # fixed-effects fit
 
-    # === Filled by later work; None ===
     cov_unscaled: np.ndarray | None = None
-    # (n_genes, n_coef, n_coef) coefficient covariance divided by sigma^2
+    # (n_genes, n_coef, n_coef) covariance matrix of the model coefficients,
+    # divided by sigma^2, for each gene. In the order of coef_names, whatever
+    # test_names holds. The square roots of its diagonal are the coefficient
+    # block of stdev_unscaled: it is the Kenward-Roger adjusted matrix for a
+    # gene whose standard errors are adjusted (see ddf_method_used). NaN for
+    # a gene with no usable fit, and for one whose cross-product could not be
+    # factorized. None if no result carried a matrix
+
+    # === Filled by later work; None ===
 
     random_effects: dict[str, np.ndarray] | None = None
     # grouping variable -> (n_genes, members) member effects
@@ -460,6 +467,14 @@ class DEFit:
             raise ValueError(
                 f"coefficients shape {self.coefficients.shape} != ({n_genes}, {n_test})"
             )
+
+        if self.cov_unscaled is not None:
+            n_coef = len(self.coef_names)
+            if np.shape(self.cov_unscaled) != (n_genes, n_coef, n_coef):
+                raise ValueError(
+                    f"cov_unscaled shape {np.shape(self.cov_unscaled)} != "
+                    f"({n_genes}, {n_coef}, {n_coef}): one matrix over coef_names for each gene"
+                )
 
         if self.stdev_unscaled.size > 0 and self.stdev_unscaled.shape != (n_genes, n_test):
             raise ValueError(
@@ -732,6 +747,13 @@ class FeatureFit:
         dictionary that had none.
     stdev_unscaled : np.ndarray (p,)
         Their standard errors divided by sigma.
+    cov_unscaled : np.ndarray (p, p) or None
+        Their covariance matrix divided by sigma squared: the matrix that
+        stdev_unscaled is the square root of the diagonal of. The
+        Kenward-Roger adjusted matrix where that method gave the standard
+        errors. NaN in every entry where the cross-product of the design
+        could not be factorized. None in a result with no fit, and in one
+        converted from a dictionary that had none.
     sigma : float
         The residual standard deviation.
     df_resid : float
@@ -766,7 +788,7 @@ class FeatureFit:
     low_df : bool
         Set by fit_models() for a fit with fewer than one residual degree of
         freedom.
-    cov_unscaled, random_effects, residuals, random_effect_variances
+    random_effects, residuals, random_effect_variances
         Reserved. None.
     """
 
@@ -829,6 +851,7 @@ class FeatureFit:
             diagnostics=result.get("diagnostics"),
             error=str(error) if error else None,
             low_df=bool(result.get("low_df", False)),
+            cov_unscaled=result.get("cov_unscaled"),
         )
 
 
@@ -937,6 +960,12 @@ def create_de_fit_from_results(
     fit_messages = {}
     df_resid_eb = np.full(n_genes, np.nan)
 
+    # The unscaled covariance of the coefficients: an array if any result
+    # carries a matrix, with NaN for a result that carries none.
+    cov_unscaled = None
+    if any(result.cov_unscaled is not None for result in gene_results):
+        cov_unscaled = np.full((n_genes, n_coef, n_coef), np.nan)
+
     # For LMM, collect variance components
     sigma_u_dict: dict[str, np.ndarray] = {}
     theta_dict: dict[str, np.ndarray] = {}
@@ -957,6 +986,9 @@ def create_de_fit_from_results(
             # su shorter than n_coef should not happen; what is missing stays NaN
             n_to_copy = min(len(su), n_coef)
             stdev_unscaled[i, :n_to_copy] = su[:n_to_copy]
+
+        if cov_unscaled is not None and result.cov_unscaled is not None:
+            cov_unscaled[i] = result.cov_unscaled
 
         df_resid_eb[i] = result.df_resid
 
@@ -1026,6 +1058,8 @@ def create_de_fit_from_results(
     if np.any(failed):
         coefficients[failed, :] = np.nan
         stdev_unscaled[failed, :] = np.nan
+        if cov_unscaled is not None:
+            cov_unscaled[failed] = np.nan
         sigma[failed] = np.nan
         df_resid_eb[failed] = np.nan
         df_resid_test[failed, :] = np.nan
@@ -1047,6 +1081,7 @@ def create_de_fit_from_results(
         coef_names=coef_names,
         coefficients=coefficients,
         stdev_unscaled=stdev_unscaled,
+        cov_unscaled=cov_unscaled,
         sigma=sigma,
         sigma_u=sigma_u_dict if sigma_u_dict else None,
         theta=theta_dict if theta_dict else None,
