@@ -62,13 +62,14 @@ Formula and design:
 
 Types:
     DEFit                    Fitted model container
-    DEControl                Fitting configuration
+    DEResult                 Fits of several assays, by name
+    FeatureFit               The result of fitting one feature
     FitStatus                Per-gene fit status codes
 """
 
 __version__ = "0.1.2"
 
-from .de_types import DEControl, DEFit, FeatureFit, FitStatus
+from .de_types import DEFit, DEResult, FeatureFit, FitStatus
 from .design import Design, DesignWarning, build_design
 from .ebayes import ebayes
 from .fitting import fit_genes_parallel, fit_models
@@ -84,8 +85,8 @@ from .pseudobulk import aggregate_pseudobulk
 from .results import get_results, get_results_multi_assay
 
 __all__ = [
-    "DEControl",
     "DEFit",
+    "DEResult",
     "Design",
     "DesignWarning",
     "FeatureFit",

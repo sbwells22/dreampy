@@ -35,12 +35,10 @@ class FitStatus(IntEnum):
     SUCCESS = 0  # Converged, every variance component above zero
     FAILED = 1  # Raised an error, did not converge, or residual variance zero or not finite
     BOUNDARY = 2  # Converged with a variance component at zero (theta ≈ 0). A valid fit
-    SINGULAR = 3  # Not assigned by anything
     # A mixed-model fit that ran, with fewer than one residual degree of freedom:
     # the random effects reproduce the data. Not reported: every statistic is NaN
     # and the gene takes no part in empirical Bayes, as for FAILED
     LOW_DF = 4
-    NO_VARIANCE = 5  # Not assigned by anything
 
     @classmethod
     def from_lmm_result(cls, converged: bool, hit_boundary: bool = False) -> "FitStatus":
@@ -65,10 +63,8 @@ class DEControl:
     Analogous to lme4::lmerControl, provides configuration for
     optimization, convergence checking, and input validation.
 
-    Example
-    -------
-    >>> control = DEControl(optimizer='bobyqa', maxiter=200)
-    >>> result = de_assay(counts, formula, metadata, control=control)
+    No function reads it yet, and it is not exported from dreampy. The
+    fitting functions take their settings as arguments.
     """
 
     # === Optimizer settings ===
@@ -195,7 +191,7 @@ class DEFit:
     needed for:
     - Empirical Bayes moderation (ebayes)
     - Hypothesis testing
-    - Results extraction (top_table)
+    - Results extraction (get_results)
 
     Attributes are organized by their role in the statistical pipeline.
 
@@ -203,11 +199,15 @@ class DEFit:
     -----
     **Two degrees of freedom axes:**
     - df_resid_eb: (n_genes,) scalar per gene, for eBayes variance shrinkage
-    - df_resid_test: (n_genes, n_coef) per gene AND coefficient, for p-values
+    - df_resid_test: (n_genes, n_test) per gene AND tested column, for p-values
 
-    **Test space:**
-    After contrasts_fit(), the object switches from "coef" to "contrast" space.
-    This affects the interpretation of coefficients, df, and test statistics.
+    **Columns:**
+    The per-column arrays (coefficients, stdev_unscaled, df_resid_test, t,
+    p_value, z_std, lods, df_total) have one column per tested quantity,
+    named by test_names. Without contrasts those are the model's
+    coefficients, and test_names equals coef_names. coef_names and
+    design_matrix always describe the model. model_coefficients is the
+    model's own block of coefficients, for anything that computes X @ beta.
 
     **Failed gene handling:**
     Genes that fail to fit are marked in fit_status, NOT dropped. Every fitted
@@ -230,8 +230,8 @@ class DEFit:
     Example
     -------
     >>> # After fitting
-    >>> fit = de_assay(counts, formula, metadata)
-    >>> fit.coefficients.shape  # (n_genes, n_coef)
+    >>> fit = fit_models(Y, formula, metadata)
+    >>> fit.coefficients.shape  # (n_genes, n_test)
     >>> fit.sigma.shape  # (n_genes,)
     >>>
     >>> # After eBayes
@@ -258,13 +258,16 @@ class DEFit:
     # Names of coefficients (columns of design_matrix)
 
     contrast_matrix: np.ndarray | None = None
-    # (n_coef, n_contrasts) contrast matrix L, if contrasts applied
+    # (n_coef, n_contrasts) contrast matrix L. None without contrasts
 
     contrast_names: list[str] | None = None
-    # Names of contrasts
+    # Names of contrasts. None without contrasts
 
     # === Test Space ===
-    test_space: str = "coef"
+    test_names: list[str] | None = None
+    # (n_test,) names of the columns of the per-column arrays: the contrasts,
+    # then the model's coefficients. Without contrasts, equal to coef_names,
+    # which is what it is set to when not given. Always ends with coef_names
     # "coef" or "contrast" - affects interpretation of coefficients/df
 
     # === Point Estimates ===
@@ -292,7 +295,6 @@ class DEFit:
     df_resid_test: np.ndarray = field(default_factory=lambda: np.array([]))
     # (n_genes, n_coef) df for hypothesis testing (Satterthwaite/KR for LMM)
 
-    df_satterthwaite: dict[str, np.ndarray] | None = None
     # Satterthwaite/KR df per coefficient, keyed by coef name.
     # Each value is (n_genes,) array. When available, populates df_resid_test.
 
@@ -307,10 +309,11 @@ class DEFit:
     # (n_genes,) posterior variance estimates
 
     df_total: np.ndarray | None = None
-    # (n_genes,) df_prior + df_resid_eb
+    # (n_genes, n_test) the degrees of freedom of the moderated t-statistic:
+    # df_prior + df_resid_test, limited as limma limits it
 
     var_prior: np.ndarray | None = None
-    # (n_genes,) if trend=True, gene-specific prior variances
+    # (n_test,) the prior variance of each tested column, used for lods
 
     # === Test Statistics (populated by ebayes()) ===
     t: np.ndarray | None = None
@@ -352,7 +355,7 @@ class DEFit:
     # None for FE-only models. Minimal fields (theta_init_used, theta_optimal,
     # convergence_reason, n_feval, hit_lower_bound, restart_edge_triggered,
     # time_elapsed) are always populated. Expensive fields (surface, path)
-    # require diagnostics_surface/diagnostics_path flags in DEControl.
+    # require the diagnostics_surface and diagnostics_path arguments of estimate_weights().
 
     # === Metadata ===
     method: str = "lmm"
@@ -368,16 +371,49 @@ class DEFit:
     # Name of assay/cell type (for multi-assay pipelines)
 
     ddf_method: str | None = None
-    # Denominator degrees of freedom method used:
-    # - "Satterthwaite": df adjustment only
-    # - "Kenward-Roger": vcov AND df adjustment
-    # - "Satterthwaite (KR fallback: ...)": KR failed, fell back to Satterthwaite
-    # - None: No df adjustment (classical or LM)
+    # The method asked for for the test degrees of freedom, resolved for the
+    # assay: "Satterthwaite" or "Kenward-Roger" ("adaptive" is resolved by the
+    # number of samples). None for a fixed-effects fit, and when none was
+    # asked for. What each gene actually got is in ddf_method_used
 
-    # === Design Modifications (Transparency) ===
-    design_warnings: dict[str, list[str]] = field(default_factory=dict)
-    # gene_name -> list of warnings about design modifications
-    # e.g., {"GENE1": ["Dropped constant term: batch"]}
+    ddf_method_used: np.ndarray | None = None
+    # (n_genes,) text: what produced each gene's test degrees of freedom.
+    # "Satterthwaite", "Kenward-Roger", or "Satterthwaite (KR ...: reason)"
+    # where Kenward-Roger was asked for and not used. None for a gene with no
+    # fit. The whole field is None where ddf_method is None
+
+    # === The design ===
+    col_to_term: tuple | None = None
+    # (n_coef,) the formula term each design column belongs to; None for the
+    # intercept. None when the fit was not built from a design
+
+    design_messages: list[str] = field(default_factory=list)
+    # What was rewritten or noted when the design was built, one text each.
+    # About the assay, not about a gene
+
+    grouping_index: dict[str, np.ndarray] | None = None
+    # grouping variable -> (n_samples,) the position in random_effect_levels
+    # of each sample's member. None for a fixed-effects fit
+
+    random_effect_levels: dict[str, np.ndarray] | None = None
+    # grouping variable -> the labels of its members. None for a
+    # fixed-effects fit
+
+    # === Filled by later work; None ===
+    cov_unscaled: np.ndarray | None = None
+    # (n_genes, n_coef, n_coef) coefficient covariance divided by sigma^2
+
+    random_effects: dict[str, np.ndarray] | None = None
+    # grouping variable -> (n_genes, members) member effects
+
+    residuals: np.ndarray | None = None
+    # (n_genes, n_samples), when kept
+
+    fitted_values: np.ndarray | None = None
+    # (n_genes, n_samples), when kept
+
+    random_effect_variances: dict[str, np.ndarray] | None = None
+    # Reserved
 
     def __post_init__(self):
         """Validate dimensions after initialization."""
@@ -389,11 +425,35 @@ class DEFit:
         n_samples = len(self.sample_names)
         n_coef = len(self.coef_names)
 
-        # Determine test dimension (coef or contrast space)
-        if self.test_space == "contrast" and self.contrast_names is not None:
-            n_test = len(self.contrast_names)
-        else:
-            n_test = n_coef
+        # The two invariants. coef_names and design_matrix describe the model;
+        # test_names names the columns of the per-column arrays, which end
+        # with the model's coefficients.
+        if (
+            self.design_matrix.ndim == 2
+            and self.design_matrix.size > 0
+            and n_coef != self.design_matrix.shape[1]
+        ):
+            raise ValueError(
+                f"coef_names has {n_coef} names and design_matrix has "
+                f"{self.design_matrix.shape[1]} columns"
+            )
+        if self.test_names is None:
+            self.test_names = list(self.coef_names)
+        n_test = len(self.test_names)
+        if (
+            self.coefficients.ndim == 2
+            and self.coefficients.size > 0
+            and n_test != self.coefficients.shape[1]
+        ):
+            raise ValueError(
+                f"test_names has {n_test} names and coefficients has "
+                f"{self.coefficients.shape[1]} columns"
+            )
+        if n_test < n_coef or list(self.test_names[n_test - n_coef :]) != list(self.coef_names):
+            raise ValueError(
+                f"test_names must end with coef_names: {list(self.test_names)} "
+                f"against {list(self.coef_names)}"
+            )
 
         # Validate shapes if arrays are populated
         if self.coefficients.size > 0 and self.coefficients.shape != (n_genes, n_test):
@@ -428,9 +488,6 @@ class DEFit:
         if self.fit_status.size > 0 and self.fit_status.shape != (n_genes,):
             raise ValueError(f"fit_status shape {self.fit_status.shape} != ({n_genes},)")
 
-        if self.test_space not in ("coef", "contrast"):
-            raise ValueError(f"test_space must be 'coef' or 'contrast', got '{self.test_space}'")
-
     @property
     def n_genes(self) -> int:
         """Number of genes."""
@@ -448,10 +505,33 @@ class DEFit:
 
     @property
     def n_test(self) -> int:
-        """Number of tests (coefficients or contrasts)."""
-        if self.test_space == "contrast" and self.contrast_names is not None:
-            return len(self.contrast_names)
-        return self.n_coef
+        """Number of tested quantities: the columns that test_names names."""
+        return len(self.test_names) if self.test_names is not None else self.n_coef
+
+    @property
+    def model_coefficients(self) -> np.ndarray:
+        """
+        The model's own coefficients, features × p, aligned with coef_names.
+
+        A view of the last p columns of coefficients, not a copy. Without
+        contrasts it is the whole array. Anything that computes X @ beta uses
+        this, because with contrasts coefficients has more columns than the
+        design.
+        """
+        return self.coefficients[:, self.coefficients.shape[1] - self.n_coef :]
+
+    @property
+    def df_satterthwaite(self) -> dict[str, np.ndarray] | None:
+        """
+        The test degrees of freedom by test name, read from df_resid_test.
+
+        None when the fit has no method for them (ddf_method is None): a
+        fixed-effects fit, or a mixed-model fit asked for none. Kept so that
+        code written for the stored dictionary of 0.1.2 still reads.
+        """
+        if self.ddf_method is None:
+            return None
+        return {name: self.df_resid_test[:, j] for j, name in enumerate(self.test_names)}
 
     def failed_genes(self) -> np.ndarray:
         """
@@ -500,7 +580,6 @@ class DEFit:
             f"  Formula: {self.formula}",
             f"  Method: {self.method} ({'REML' if self.reml else 'ML'})",
             f"  Coefficients: {self.coef_names}",
-            f"  Test space: {self.test_space}",
             fit_status_line,
             f"  eBayes applied: {self.eb_applied}",
         ]
@@ -532,7 +611,7 @@ class DEResult:
 
     Example
     -------
-    >>> result = de_all_assays(pb_list, formula, control=control)
+    >>> result = DEResult(fits={"CD4_T": fit_cd4, "CD8_T": fit_cd8})
     >>> result['CD4_T']  # Access by name
     >>> for assay, fit in result:  # Iterate
     ...     print(assay, fit.n_genes)
@@ -798,6 +877,8 @@ def create_de_fit_from_results(
     reml: bool = True,
     weights: np.ndarray | None = None,
     assay_name: str | None = None,
+    design: Any = None,
+    ddf_method: str | None = None,
 ) -> DEFit:
     """
     Create DEFit from the per-feature results of fit_genes_parallel().
@@ -827,6 +908,13 @@ def create_de_fit_from_results(
         REML or ML estimation
     weights : np.ndarray, optional
         (n_genes, n_samples) precision weights
+    design : Design, optional
+        The design the fit was made from. Its term of each column, its
+        messages, and the members of its grouping variables are stored on the
+        fit. Without it those fields are None, and there are no messages.
+    ddf_method : str, optional
+        The method asked for for the test degrees of freedom, resolved for
+        the assay. Without it, the first method a result names is used.
     assay_name : str, optional
         Name of assay/cell type for multi-assay pipelines
 
@@ -909,12 +997,19 @@ def create_de_fit_from_results(
                 for j in range(min(len(result.df_test), n_coef)):
                     df_satterthwaite_dict[coef_names[j]][i] = result.df_test[j]
 
-    # The method, from the first result that names one
-    ddf_method = None
-    for result in gene_results:
-        if result.ddf_method is not None:
-            ddf_method = result.ddf_method
-            break
+    # The method for the assay. fit_models() gives the one asked for. A
+    # caller that gives none gets the first one a result names, as in 0.1.2.
+    if ddf_method is None:
+        for result in gene_results:
+            if result.ddf_method is not None:
+                ddf_method = result.ddf_method
+                break
+
+    # What each gene got. None for a gene with no fit, and for the whole
+    # assay when there is no method
+    ddf_method_used = None
+    if ddf_method is not None:
+        ddf_method_used = np.array([result.ddf_method for result in gene_results], dtype=object)
 
     # df_resid_test: the test degrees of freedom if there are any, else df_resid_eb
     if df_satterthwaite_dict is not None:
@@ -941,6 +1036,8 @@ def create_de_fit_from_results(
             values[failed] = np.nan
         for values in theta_dict.values():
             values[failed] = np.nan
+        if ddf_method_used is not None:
+            ddf_method_used[failed] = None
 
     return DEFit(
         gene_names=gene_names,
@@ -955,7 +1052,6 @@ def create_de_fit_from_results(
         theta=theta_dict if theta_dict else None,
         df_resid_eb=df_resid_eb,
         df_resid_test=df_resid_test,
-        df_satterthwaite=df_satterthwaite_dict,
         ave_expr=ave_expr,
         weights=weights,
         fit_status=fit_status,
@@ -965,7 +1061,19 @@ def create_de_fit_from_results(
         reml=reml,
         assay_name=assay_name,
         ddf_method=ddf_method,
+        ddf_method_used=ddf_method_used,
+        col_to_term=None if design is None else tuple(design.term_of_column),
+        design_messages=[] if design is None else list(design.messages),
+        grouping_index=_copied(None if design is None else design.grouping_index),
+        random_effect_levels=_copied(None if design is None else design.grouping_levels),
     )
+
+
+def _copied(mapping) -> dict[str, np.ndarray] | None:
+    """A plain dictionary of the arrays of a design's mapping, or None."""
+    if mapping is None:
+        return None
+    return {name: np.asarray(values) for name, values in mapping.items()}
 
 
 # =============================================================================

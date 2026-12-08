@@ -289,6 +289,13 @@ class OptimizationDiagnostics:
     boundary_rerun: bool = False
     boundary_rerun_kept: bool | None = None
 
+    # The Hessian behind the Satterthwaite degrees of freedom: how many of its
+    # eigenvalues are below -1e-8, and how many within 1e-8 of zero. Those
+    # directions are left out of its inverse. lmerTest warns of each; dreampy
+    # records them. None when that Hessian was not computed.
+    hessian_negative: int | None = None
+    hessian_near_zero: int | None = None
+
 
 @dataclass
 class CholeskyFactors:
@@ -1621,6 +1628,33 @@ def _inverse_of_positive_part(hessian: np.ndarray) -> np.ndarray:
     return (kept / values[keep]) @ kept.T
 
 
+def _count_doubtful_eigenvalues(hessian: np.ndarray) -> tuple[int, int]:
+    """
+    Count the eigenvalues of a symmetric Hessian that its inverse leaves out.
+
+    Returns (negative, near_zero): the eigenvalues below minus the limit of
+    1e-8, and those from minus the limit to the limit, both ends included.
+    lmerTest warns of the first as negative eigenvalues and of the second as
+    eigenvalues close to zero. Together they are the directions that
+    _inverse_of_positive_part leaves out, which keeps an eigenvalue only
+    above the limit. lmerTest's own two tests are strict on both sides and so
+    count an eigenvalue exactly at the limit under neither heading.
+
+    Raises
+    ------
+    ValueError
+        If the Hessian has a value that is not finite.
+    """
+    hessian = np.asarray(hessian, dtype=np.float64)
+    if not np.all(np.isfinite(hessian)):
+        raise ValueError("Hessian has a value that is not finite")
+
+    values = np.linalg.eigvalsh(hessian)
+    negative = int(np.sum(values < -_HESSIAN_EIGENVALUE_LIMIT))
+    near_zero = int(np.sum(np.abs(values) <= _HESSIAN_EIGENVALUE_LIMIT))
+    return negative, near_zero
+
+
 def _evaluation_point(varpar: np.ndarray) -> np.ndarray:
     """
     The point at which a perturbed varpar is evaluated: a theta below zero at
@@ -1643,11 +1677,45 @@ def _compute_varpar_vcov(
     cholesky_tuple_opt: tuple[np.ndarray, np.ndarray, np.ndarray] | None = None,
 ) -> np.ndarray:
     """
-    Compute variance-covariance matrix of varpar via finite-difference Hessian.
+    Compute variance-covariance matrix of varpar: twice the inverse of the
+    Hessian of the deviance (_hessian_of_deviance), the inverse taken over
+    the directions of positive curvature, as lmerTest takes it.
+
+    vcov = 2 * H⁻¹, the factor of 2 because deviance = -2 * loglik. Raises
+    ValueError for a Hessian with a value that is not finite.
+    """
+    hessian = _hessian_of_deviance(
+        varpar,
+        y,
+        X,
+        Z,
+        weights,
+        block_sizes,
+        reml,
+        precomputed,
+        eps,
+        cholesky_tuple_opt=cholesky_tuple_opt,
+    )
+    return 2.0 * _inverse_of_positive_part(hessian)
+
+
+def _hessian_of_deviance(
+    varpar: np.ndarray,
+    y: np.ndarray,
+    X: np.ndarray,
+    Z: np.ndarray,
+    weights: np.ndarray,
+    block_sizes: list[int],
+    reml: bool,
+    precomputed: dict,
+    eps: float = 1e-4,
+    cholesky_tuple_opt: tuple[np.ndarray, np.ndarray, np.ndarray] | None = None,
+) -> np.ndarray:
+    """
+    The Hessian of the deviance in varpar, by finite differences.
 
     Follows lmerTest:
         h <- numDeriv::hessian(func=devfun_vp, x=varpar_opt, ...)
-        vcov_varpar <- 2 * h_inv
 
     The Hessian is taken as numDeriv::hessian takes it, by Richardson
     extrapolation. For each parameter the second difference is formed at four
@@ -1663,9 +1731,9 @@ def _compute_varpar_vcov(
     (_evaluation_point). lme4's deviance is even in theta, so that is the
     value numDeriv gets there. 1 + 4 m (m + 1) evaluations for m parameters.
 
-    The Hessian is inverted over its eigenvalues above 1e-8 only
-    (_inverse_of_positive_part), as lmerTest inverts it. A Hessian with a
-    value that is not finite raises ValueError.
+    What is done with it is the caller's: _compute_varpar_vcov inverts it
+    over its eigenvalues above 1e-8, and the Satterthwaite calculation also
+    counts the eigenvalues it leaves out.
 
     Parameters
     ----------
@@ -1727,10 +1795,7 @@ def _compute_varpar_vcov(
             hessian[i, j] = _richardson_extrapolate(estimates)
             hessian[j, i] = hessian[i, j]
 
-    # vcov = 2 * H⁻¹ (factor of 2 because deviance = -2 * loglik), with H⁻¹
-    # taken over the directions of positive curvature, as lmerTest takes it.
-    # Raises ValueError for a Hessian with a value that is not finite.
-    return 2.0 * _inverse_of_positive_part(hessian)
+    return hessian
 
 
 def _compute_gradient_var_beta(
@@ -1799,6 +1864,9 @@ def compute_satterthwaite_df_from_matrices(
     """
     Compute Satterthwaite df from pre-built matrices.
 
+    The count of doubtful eigenvalues of the Hessian, which fit_lmm() keeps
+    in the record of a fit, is not returned here.
+
     For each coefficient, df = 2 V^2 / (g' A g): V is the variance of the
     coefficient, g its gradient in the variance parameters (each theta, then
     sigma), and A twice the inverse of the Hessian of the deviance in those
@@ -1858,6 +1926,49 @@ def compute_satterthwaite_df_from_matrices(
         Satterthwaite degrees of freedom for each fixed effect coefficient.
         Returns np.nan for coefficients where computation fails.
     """
+    df, _negative, _near_zero = _satterthwaite_df_and_hessian_counts(
+        y,
+        X,
+        Z,
+        weights,
+        block_sizes,
+        theta,
+        sigma,
+        reml=reml,
+        eps=eps,
+        precomputed=precomputed,
+        cholesky_factors=cholesky_factors,
+    )
+    return df
+
+
+def _satterthwaite_df_and_hessian_counts(
+    y: np.ndarray,
+    X: np.ndarray,
+    Z: np.ndarray,
+    weights: np.ndarray,
+    block_sizes: list[int],
+    theta: np.ndarray,
+    sigma: float,
+    reml: bool = False,
+    eps: float = 1e-4,
+    precomputed: dict | None = None,
+    cholesky_factors=None,
+) -> tuple[np.ndarray, int | None, int | None]:
+    """
+    The Satterthwaite degrees of freedom of each coefficient, with the count
+    of doubtful eigenvalues of the Hessian behind them.
+
+    Arguments as compute_satterthwaite_df_from_matrices(), which returns the
+    first of the three.
+
+    Returns
+    -------
+    df : np.ndarray (p,)
+    negative, near_zero : int or None
+        See _count_doubtful_eigenvalues. None when the Hessian could not be
+        computed or has a value that is not finite; df is then NaN.
+    """
     n = len(y)
     p = X.shape[1]
     k = len(block_sizes)
@@ -1894,7 +2005,7 @@ def compute_satterthwaite_df_from_matrices(
     # cholesky_tuple_opt is passed for the f0 (center point) evaluation.
     # Perturbed-point evaluations still compute their own factors.
     try:
-        varpar_vcov = _compute_varpar_vcov(
+        hessian = _hessian_of_deviance(
             varpar,
             y,
             X,
@@ -1906,9 +2017,11 @@ def compute_satterthwaite_df_from_matrices(
             eps,
             cholesky_tuple_opt=cholesky_tuple_opt,
         )
+        negative, near_zero = _count_doubtful_eigenvalues(hessian)
+        varpar_vcov = 2.0 * _inverse_of_positive_part(hessian)
     except Exception as e:
         warnings.warn(f"Failed to compute varpar_vcov: {e}", stacklevel=2)
-        return np.full(p, np.nan)
+        return np.full(p, np.nan), None, None
 
     # Compute df for each coefficient
     df = np.zeros(p)
@@ -1946,7 +2059,7 @@ def compute_satterthwaite_df_from_matrices(
         # Apply lower and upper bounds
         df[j] = min(max(df_j, 1.0), n - p)
 
-    return df
+    return df, negative, near_zero
 
 
 # =============================================================================
@@ -2703,9 +2816,15 @@ def fit_lmm(
 
     # Compute Satterthwaite degrees of freedom if requested
     df_satterthwaite = None
+    hessian_negative = None
+    hessian_near_zero = None
     if compute_satterthwaite:
         try:
-            df_satterthwaite = compute_satterthwaite_df_from_matrices(
+            (
+                df_satterthwaite,
+                hessian_negative,
+                hessian_near_zero,
+            ) = _satterthwaite_df_and_hessian_counts(
                 y=y,
                 X=X,
                 Z=Z,
@@ -2779,6 +2898,8 @@ def fit_lmm(
         step_test_drop=step_test_drop,
         boundary_rerun=boundary_rerun,
         boundary_rerun_kept=boundary_rerun_kept,
+        hessian_negative=hessian_negative,
+        hessian_near_zero=hessian_near_zero,
     )
 
     return LMMResult(
@@ -3092,10 +3213,7 @@ def fit_gene(
     w = w / np.mean(w)
     w = np.maximum(w, _WEIGHT_FLOOR)
 
-    # Determine effective ddf method based on sample size
-    effective_ddf = ddf
-    if ddf == "adaptive":
-        effective_ddf = "Kenward-Roger" if n < 20 else "Satterthwaite"
+    effective_ddf = _resolve_ddf(ddf, n)
 
     # Determine whether to compute Satterthwaite in fit_lmm
     # (needed as fallback for KR or as primary method)
@@ -3204,6 +3322,19 @@ def fit_gene(
         fitted_values=result.fitted_values,
         diagnostics=result.diagnostics,
     )
+
+
+def _resolve_ddf(ddf: str | None, n_samples: int) -> str | None:
+    """
+    The method for the test degrees of freedom, for a number of samples.
+
+    "adaptive" is Kenward-Roger below 20 samples and Satterthwaite from 20,
+    as dreamlet's. Anything else is returned as given. The same for every
+    feature of an assay, so fit_models() records it once.
+    """
+    if ddf == "adaptive":
+        return "Kenward-Roger" if n_samples < 20 else "Satterthwaite"
+    return ddf
 
 
 def _failed_feature(n: int, p: int, y: np.ndarray, error: str, mixed: bool) -> FeatureFit:
@@ -3750,6 +3881,8 @@ def fit_models(
             reml=reml,
             weights=weights_matrix if weights is not None else None,
             assay_name=assay_name,
+            design=design,
+            ddf_method=_resolve_ddf(ddf, n_samples) if Z is not None else None,
         )
 
     # Return raw results if types module not available

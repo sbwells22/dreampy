@@ -21,6 +21,15 @@ To reproduce the fitting of 0.1.2, pass `restart=False`,
 
 ### Breaking changes
 
+- **`DEFit` loses three fields.** `test_space` and `design_warnings`, which
+  nothing filled, are removed. The stored `df_satterthwaite` dictionary is
+  removed too; `fit.df_satterthwaite` still reads, as a property that returns
+  the same dictionary from `df_resid_test`, and it can no longer be assigned
+  or passed to `DEFit(...)`.
+- **`FitStatus.SINGULAR` and `FitStatus.NO_VARIANCE` are removed.** Nothing
+  assigned them. The other members keep their numbers.
+- **`DEControl` is no longer exported from `dreampy`.** No function reads it.
+  The class is still in `dreampy.de_types`.
 - **`fit_genes_parallel` and `fit_gene` return a `FeatureFit` for each
   feature, not a dictionary.** A result is read by attribute, and
   `result["sigma"]` raises. Renamed on the way: `beta` is `coefficients`,
@@ -184,6 +193,13 @@ Mixed-model fits:
   mixed-model fit that did not converge.** 0.1.2 dropped it, so the exit
   flag of such a fit could not be read. `voom_info["gene_diagnostics"]` from
   `estimate_weights` keeps it too.
+- **`fit.ddf_method` is the method asked for,** resolved once for the assay
+  (`"adaptive"` by the number of samples). 0.1.2 took it from the first
+  feature that reported one, so one feature's Kenward-Roger fallback could
+  label the whole fit. What each feature got is in `fit.ddf_method_used`.
+- **A `DEFit` whose names do not match its arrays is refused:** `coef_names`
+  must have one name per design column, and `test_names` one per column of
+  `coefficients`, ending with `coef_names`.
 
 ### Fixed
 
@@ -198,6 +214,21 @@ Mixed-model fits:
 
 - `FeatureFit`, the typed result of fitting one feature, exported from
   `dreampy`.
+- `DEFit` fields: `test_names`, the names of the columns of the per-column
+  arrays (equal to `coef_names` until contrasts are fitted);
+  `model_coefficients`, a view of the model's own coefficients; `col_to_term`
+  and `design_messages`, from the design; `grouping_index` and
+  `random_effect_levels`, each sample's member of each grouping variable and
+  the members' labels; `ddf_method_used`, per feature. `cov_unscaled`,
+  `random_effects`, `residuals`, `fitted_values` and
+  `random_effect_variances` exist and are `None` for now.
+- The diagnostics of a mixed-model feature record how many eigenvalues of the
+  Hessian behind its Satterthwaite degrees of freedom are below -1e-8
+  (`hessian_negative`) and within 1e-8 of zero (`hessian_near_zero`). Those
+  directions are left out of the Hessian's inverse; lmerTest warns of each.
+  Both are `None` when no test degrees of freedom were asked for.
+- `DEResult` is exported from `dreampy`.
+- `create_de_fit_from_results` takes `design` and `ddf_method`.
 - `build_design(formula, metadata)` builds the design of a model once: the
   matrices, the coefficient names, the term of each column, and the members
   of each grouping variable. `fit_models` and `estimate_weights` accept the

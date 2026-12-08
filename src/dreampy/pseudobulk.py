@@ -198,9 +198,8 @@ def aggregate_pseudobulk(ad: AnnData, groupby: list[str], layer: str | None = No
     **Groupby column order matters:**
 
     The first column in `groupby` determines the `assays` column in the
-    output, which is used by downstream functions like `de()` to identify
-    cell types for multi-assay analysis. Values from this column become
-    the assay labels.
+    output, which identifies the cell types when each assay is analysed in
+    turn. Values from this column become the assay labels.
 
     If you want all samples in a single assay, add a constant column:
     ``ad.obs['assay'] = 'MyAssay'`` then include it as the first groupby column.
@@ -208,15 +207,15 @@ def aggregate_pseudobulk(ad: AnnData, groupby: list[str], layer: str | None = No
     **Downstream usage:**
 
     The returned AnnData can be passed directly to:
-    - `de(pb, formula, assay_col="assays")` for multi-assay DE
-    - `de_assay(pb[pb.obs['assays'] == 'Tcell'], formula)` for single-assay DE
-    - Tier 1 functions after extracting `.X` and `.obs`
+    - `estimate_weights()` and then `fit_models()`, one assay at a time,
+      e.g. on `pb[pb.obs['assays'] == 'Tcell']`
+    - the array forms of those functions, after extracting `.X` and `.obs`
 
     See Also
     --------
     filter_samples : Filter pseudobulk samples by cell count
-    de : Multi-assay differential expression
-    de_assay : Single-assay differential expression
+    estimate_weights : Precision weights for one assay
+    fit_models : Model fits for one assay
     """
     # Validation
     validate_columns(ad, groupby, context="groupby")

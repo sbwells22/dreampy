@@ -1160,7 +1160,7 @@ def ebayes(
     --------
     >>> fit = fit_models(adata, formula, metadata)
     >>> fit = ebayes(fit)
-    >>> results = top_table(fit, coef="treatment")
+    >>> results = get_results(fit, coef="treatment")
 
     Notes
     -----
