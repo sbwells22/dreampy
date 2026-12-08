@@ -228,6 +228,7 @@ validation/data/**/inverse/
 validation/data/**/typed/
 validation/data/**/fields/
 validation/data/**/weights_no_ddf/
+validation/data/**/full_covariance/
 
 validation/data/wells2025/r_ref/cd8_*.csv
 validation/data/wells2025/r_ref/cd3_*.csv

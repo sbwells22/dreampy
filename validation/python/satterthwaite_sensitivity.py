@@ -101,11 +101,13 @@ import numpy as np
 import pandas as pd
 from dreampy.fitting import (
     _WEIGHT_FLOOR,
+    _coefficient_covariance_at_varpar,
     _compute_cholesky_factors,
-    _compute_gradient_var_beta,
-    _compute_var_beta_at_varpar,
-    _compute_varpar_vcov,
     _deviance_at_varpar,
+    _gradient_of_coefficient_covariance,
+    _hessian_of_deviance,
+    _inverse_of_positive_part,
+    _SolveCache,
     precompute_weighted_products,
 )
 
@@ -352,18 +354,34 @@ def diagnose_feature(
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            vcov = _compute_varpar_vcov(
-                varpar, y, X, Z, weights, block_sizes, reml, precomputed, DEFAULT_EPS
+            # As dreampy's own calculation: one cache of solves for the
+            # feature, the covariance of the coefficients and its derivative
+            # taken once, and each coefficient read from their diagonals.
+            cache = _SolveCache(y, X, Z, block_sizes, precomputed)
+            hessian_default = _hessian_of_deviance(
+                varpar,
+                y,
+                X,
+                Z,
+                weights,
+                block_sizes,
+                reml,
+                precomputed,
+                DEFAULT_EPS,
+                cache=cache,
             )
+            vcov = 2.0 * _inverse_of_positive_part(hessian_default)
+            covariance = _coefficient_covariance_at_varpar(varpar, cache)
+            covariance_gradient = None
             for j in range(p):
-                var_j = _compute_var_beta_at_varpar(
-                    varpar, j, X, Z, weights, block_sizes, precomputed
-                )
+                var_j = covariance[j, j]
                 if not np.isfinite(var_j) or var_j <= 0:
                     continue
-                gradient = _compute_gradient_var_beta(
-                    varpar, j, X, Z, weights, block_sizes, precomputed, DEFAULT_EPS
-                )
+                if covariance_gradient is None:
+                    covariance_gradient = _gradient_of_coefficient_covariance(
+                        varpar, cache, DEFAULT_EPS
+                    )
+                gradient = covariance_gradient[:, j, j]
                 denominator = float(gradient @ vcov @ gradient)
                 out["denominator_default"][j] = denominator
                 with np.errstate(divide="ignore", invalid="ignore"):
@@ -468,10 +486,10 @@ def diagnose_feature(
             except np.linalg.LinAlgError:
                 vcov_s = 2.0 * np.linalg.pinv(hessian)
 
+            reflected_cache = _SolveCache(y, X, Z, block_sizes, precomputed)
+
             def variance_of(vp, j):
-                return _compute_var_beta_at_varpar(
-                    folded(vp), j, X, Z, weights, block_sizes, precomputed
-                )
+                return _coefficient_covariance_at_varpar(folded(vp), reflected_cache)[j, j]
 
             for j in range(p):
                 var_j = variance_of(varpar, j)

@@ -660,8 +660,8 @@ def _compute_cholesky_factors(
     and Z'WX, Cholesky factorization of Λ'Z'WZΛ + I, and downdating
     of X'WX.
 
-    Used directly by _compute_var_beta_at_varpar for perturbed-point
-    evaluations, and internally by _lmm_core_solve for the full solve.
+    Used by _SolveCache for the perturbed points of the Satterthwaite
+    calculation, and internally by _lmm_core_solve for the full solve.
 
     Parameters
     ----------
@@ -1420,6 +1420,7 @@ def _deviance_at_varpar(
     reml: bool,
     precomputed: dict,
     cholesky_tuple: tuple[np.ndarray, np.ndarray, np.ndarray] | None = None,
+    cache: _SolveCache | None = None,
 ) -> float:
     """
     Compute deviance at given varpar = (theta, sigma) WITHOUT profiling sigma.
@@ -1441,6 +1442,11 @@ def _deviance_at_varpar(
         Pre-computed Cholesky factors at this varpar. When provided,
         skips _compute_cholesky_factors. Use for the optimal varpar
         where factors are already available from profile_loglik.
+    cache : _SolveCache, optional
+        The solves of this feature by theta. When given, and no
+        cholesky_tuple is, the solve at this theta is taken from it, so a
+        point that differs from an earlier one in sigma alone costs no
+        factorization. The value is the same to the last bit.
     """
     n = len(y)
     p = X.shape[1]
@@ -1454,8 +1460,14 @@ def _deviance_at_varpar(
     theta = np.maximum(theta, _PARAM_FLOOR)
     sigma_sq = max(sigma_sq, _PARAM_FLOOR**2)
 
-    # Core solve (shared with profile_loglik)
-    core = _lmm_core_solve(theta, y, X, Z, block_sizes, precomputed, cholesky_tuple=cholesky_tuple)
+    # Core solve (shared with profile_loglik). Only theta enters it.
+    if cache is not None and cholesky_tuple is None:
+        log_det_L, log_det_RXtRX, pwrss = cache.deviance_terms(theta)
+    else:
+        core = _lmm_core_solve(
+            theta, y, X, Z, block_sizes, precomputed, cholesky_tuple=cholesky_tuple
+        )
+        log_det_L, log_det_RXtRX, pwrss = core.log_det_L, core.log_det_RXtRX, core.pwrss
 
     # Degrees of freedom
     degFree = (n - p) if reml else n
@@ -1463,71 +1475,153 @@ def _deviance_at_varpar(
     # Deviance WITHOUT profiling sigma (uses provided σ² instead of pwrss/df)
     if reml:
         deviance = (
-            2 * core.log_det_L
-            + core.log_det_RXtRX
+            2 * log_det_L
+            + log_det_RXtRX
             + degFree * np.log(2 * np.pi * sigma_sq)
-            + core.pwrss / sigma_sq
+            + pwrss / sigma_sq
         )
     else:
-        deviance = (
-            2 * core.log_det_L + degFree * np.log(2 * np.pi * sigma_sq) + core.pwrss / sigma_sq
-        )
+        deviance = 2 * log_det_L + degFree * np.log(2 * np.pi * sigma_sq) + pwrss / sigma_sq
 
     return deviance
 
 
-def _compute_var_beta_at_varpar(
-    varpar: np.ndarray,
-    coef_idx: int,
-    X: np.ndarray,
-    Z: np.ndarray,
-    weights: np.ndarray,
-    block_sizes: list[int],
-    precomputed: dict,
-    cholesky_tuple: tuple[np.ndarray, np.ndarray, np.ndarray] | None = None,
-) -> float:
+def _unscaled_coefficient_covariance(RXtRX: np.ndarray) -> np.ndarray:
     """
-    Compute Var(β̂_j) at given varpar = (theta, sigma).
+    The inverse of RXtRX: the coefficient covariance divided by sigma squared.
 
-    Var(β̂_j) = σ² × (RXtRX⁻¹)_jj
-
-    Parameters
-    ----------
-    cholesky_tuple : optional (L, RZX, RXtRX)
-        Pre-computed Cholesky factors at this varpar. When provided,
-        skips _compute_cholesky_factors. Use for the optimal varpar
-        where factors are already available from profile_loglik.
+    Each diagonal entry is formed as it was when one coefficient was taken at
+    a time, from the solve for that coefficient alone, so that it has the
+    same value to the last bit. A matrix of NaN if RXtRX cannot be inverted.
     """
-    p = X.shape[1]
-
-    # Extract theta and sigma
-    theta = varpar[:-1]
-    sigma = varpar[-1]
-    sigma_sq = sigma**2
-
-    # Get Cholesky factors — reuse if provided
-    if cholesky_tuple is not None:
-        _L, _RZX, RXtRX = cholesky_tuple
-    else:
-        _L, _RZX, RXtRX = _compute_cholesky_factors(theta, block_sizes, precomputed)
-
-    # Compute (RXtRX⁻¹)_jj via Cholesky
+    p = RXtRX.shape[0]
     try:
         L_RXtRX = cholesky(RXtRX, lower=True)
-        # To get j-th diagonal of inverse: solve L_RXtRX @ x = e_j, then ||x||²
-        e_j = np.zeros(p)
-        e_j[coef_idx] = 1.0
-        x = solve_triangular(L_RXtRX, e_j, lower=True)
-        var_unscaled = np.sum(x**2)
+        columns = np.zeros((p, p))
+        diagonal = np.zeros(p)
+        for j in range(p):
+            # Solve L_RXtRX @ x = e_j; entry (j, j) of the inverse is ||x||²
+            e_j = np.zeros(p)
+            e_j[j] = 1.0
+            x = solve_triangular(L_RXtRX, e_j, lower=True)
+            columns[:, j] = x
+            diagonal[j] = np.sum(x**2)
+        unscaled = columns.T @ columns
+        unscaled[np.diag_indices(p)] = diagonal
+        return unscaled
     except LinAlgError:
         # Fallback to pseudoinverse
         try:
-            RXtRX_inv = np.linalg.pinv(RXtRX)
-            var_unscaled = RXtRX_inv[coef_idx, coef_idx]
-        except (LinAlgError, np.linalg.LinAlgError):  # Issue #46: was bare except
-            return np.nan
+            return np.linalg.pinv(RXtRX)
+        except (LinAlgError, np.linalg.LinAlgError):
+            return np.full((p, p), np.nan)
 
-    return sigma_sq * var_unscaled
+
+class _SolveCache:
+    """
+    The solves of one feature, by theta, for the Satterthwaite calculation.
+
+    The Hessian of the deviance and the gradient of the coefficient
+    covariance are finite differences over varpar = (theta, sigma). What
+    costs time at a point is the factorization, and that depends on theta
+    alone: the deviance takes sigma through two terms in closed form, and
+    the coefficient covariance through a factor of sigma squared. A point
+    that differs from one already solved in sigma alone is therefore served
+    from here. Nothing is approximated: a value taken from the cache is the
+    value the solve gives.
+
+    One cache serves one feature in one call and is then dropped.
+    """
+
+    def __init__(
+        self,
+        y: np.ndarray,
+        X: np.ndarray,
+        Z: np.ndarray,
+        block_sizes: list[int],
+        precomputed: dict,
+    ):
+        self._y = y
+        self._X = X
+        self._Z = Z
+        self._block_sizes = block_sizes
+        self._precomputed = precomputed
+        self._factors: dict[bytes, tuple[np.ndarray, np.ndarray, np.ndarray]] = {}
+        self._deviance_terms: dict[bytes, tuple[float, float, float]] = {}
+        self._unscaled_covariance: dict[bytes, np.ndarray] = {}
+
+    @staticmethod
+    def _key(theta: np.ndarray) -> bytes:
+        return np.ascontiguousarray(theta, dtype=np.float64).tobytes()
+
+    def _factors_at(self, theta: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        key = self._key(theta)
+        if key not in self._factors:
+            self._factors[key] = _compute_cholesky_factors(
+                theta, self._block_sizes, self._precomputed
+            )
+        return self._factors[key]
+
+    def deviance_terms(self, theta: np.ndarray) -> tuple[float, float, float]:
+        """log|L|, log|RXtRX| and the penalized residual sum of squares at theta."""
+        key = self._key(theta)
+        if key not in self._deviance_terms:
+            core = _lmm_core_solve(
+                theta,
+                self._y,
+                self._X,
+                self._Z,
+                self._block_sizes,
+                self._precomputed,
+                cholesky_tuple=self._factors_at(theta),
+            )
+            self._deviance_terms[key] = (core.log_det_L, core.log_det_RXtRX, core.pwrss)
+        return self._deviance_terms[key]
+
+    def unscaled_covariance(self, theta: np.ndarray) -> np.ndarray:
+        """The coefficient covariance at theta, divided by sigma squared."""
+        key = self._key(theta)
+        if key not in self._unscaled_covariance:
+            _L, _RZX, RXtRX = self._factors_at(theta)
+            self._unscaled_covariance[key] = _unscaled_coefficient_covariance(RXtRX)
+        return self._unscaled_covariance[key]
+
+
+def _coefficient_covariance_at_varpar(
+    varpar: np.ndarray,
+    cache: _SolveCache,
+    cholesky_tuple: tuple[np.ndarray, np.ndarray, np.ndarray] | None = None,
+) -> np.ndarray:
+    """
+    The covariance matrix of the coefficients at varpar = (theta, sigma).
+
+    V = σ² × RXtRX⁻¹, with RXtRX the downdated cross-product at theta. For
+    any number of variance parameters; sigma is the last.
+
+    Parameters
+    ----------
+    cache : _SolveCache
+        The solves of this feature by theta.
+    cholesky_tuple : optional (L, RZX, RXtRX)
+        Pre-computed Cholesky factors at this varpar. When provided they are
+        used and the cache is not. Use for the optimal varpar where factors
+        are already available from profile_loglik.
+
+    Returns
+    -------
+    np.ndarray (p, p)
+        NaN in every entry if RXtRX cannot be inverted.
+    """
+    theta = varpar[:-1]
+    sigma_sq = varpar[-1] ** 2
+
+    if cholesky_tuple is not None:
+        _L, _RZX, RXtRX = cholesky_tuple
+        unscaled = _unscaled_coefficient_covariance(RXtRX)
+    else:
+        unscaled = cache.unscaled_covariance(theta)
+
+    return sigma_sq * unscaled
 
 
 # Richardson extrapolation, with the settings of numDeriv 2016.8-1.1, which
@@ -1550,18 +1644,22 @@ def _richardson_first_steps(varpar: np.ndarray, fraction: float, eps: float) -> 
     return fraction * magnitude + eps * (magnitude < _STEP_ZERO_TOL)
 
 
-def _richardson_extrapolate(estimates: np.ndarray) -> float:
+def _richardson_extrapolate(estimates: np.ndarray) -> float | np.ndarray:
     """
     Combine difference estimates taken at steps h, h/2, h/4, ... into one.
 
     Each pass removes the next even power of h from the error:
     a[k] <- (4^m a[k+1] - a[k]) / (4^m - 1), for m = 1, 2, ...
+
+    The estimates run along the first axis. Given one number per step the
+    result is a number; given an array per step, an array, each entry
+    extrapolated on its own.
     """
     a = np.array(estimates, dtype=np.float64, copy=True)
     for order in range(1, len(a)):
         factor = 4.0**order
         a = (factor * a[1:] - a[:-1]) / (factor - 1.0)
-    return float(a[0])
+    return float(a[0]) if a.ndim == 1 else a[0]
 
 
 def _reflect_theta(varpar: np.ndarray) -> np.ndarray:
@@ -1664,41 +1762,6 @@ def _evaluation_point(varpar: np.ndarray) -> np.ndarray:
     return np.maximum(_reflect_theta(varpar), _PARAM_FLOOR)
 
 
-def _compute_varpar_vcov(
-    varpar: np.ndarray,
-    y: np.ndarray,
-    X: np.ndarray,
-    Z: np.ndarray,
-    weights: np.ndarray,
-    block_sizes: list[int],
-    reml: bool,
-    precomputed: dict,
-    eps: float = 1e-4,
-    cholesky_tuple_opt: tuple[np.ndarray, np.ndarray, np.ndarray] | None = None,
-) -> np.ndarray:
-    """
-    Compute variance-covariance matrix of varpar: twice the inverse of the
-    Hessian of the deviance (_hessian_of_deviance), the inverse taken over
-    the directions of positive curvature, as lmerTest takes it.
-
-    vcov = 2 * H⁻¹, the factor of 2 because deviance = -2 * loglik. Raises
-    ValueError for a Hessian with a value that is not finite.
-    """
-    hessian = _hessian_of_deviance(
-        varpar,
-        y,
-        X,
-        Z,
-        weights,
-        block_sizes,
-        reml,
-        precomputed,
-        eps,
-        cholesky_tuple_opt=cholesky_tuple_opt,
-    )
-    return 2.0 * _inverse_of_positive_part(hessian)
-
-
 def _hessian_of_deviance(
     varpar: np.ndarray,
     y: np.ndarray,
@@ -1710,6 +1773,7 @@ def _hessian_of_deviance(
     precomputed: dict,
     eps: float = 1e-4,
     cholesky_tuple_opt: tuple[np.ndarray, np.ndarray, np.ndarray] | None = None,
+    cache: _SolveCache | None = None,
 ) -> np.ndarray:
     """
     The Hessian of the deviance in varpar, by finite differences.
@@ -1731,9 +1795,16 @@ def _hessian_of_deviance(
     (_evaluation_point). lme4's deviance is even in theta, so that is the
     value numDeriv gets there. 1 + 4 m (m + 1) evaluations for m parameters.
 
-    What is done with it is the caller's: _compute_varpar_vcov inverts it
-    over its eigenvalues above 1e-8, and the Satterthwaite calculation also
-    counts the eigenvalues it leaves out.
+    The evaluations that move sigma, alone or with a theta, are at a theta
+    that another evaluation has already solved, because a pair is moved by
+    the steps of its two diagonal entries. With the solves kept by theta
+    (_SolveCache) the Hessian therefore costs 1 + 8 k + 4 k (k - 1)
+    factorizations for k random effects, and fewer where a theta is zero
+    and mirrored points coincide.
+
+    What is done with it is the caller's: the Satterthwaite calculation
+    inverts it over its eigenvalues above 1e-8 (_inverse_of_positive_part)
+    and counts the eigenvalues that leaves out.
 
     Parameters
     ----------
@@ -1744,8 +1815,13 @@ def _hessian_of_deviance(
         Pre-computed Cholesky factors at the optimal varpar. Used only for
         the f0 (center point) deviance evaluation. Perturbed-point
         evaluations compute their own factors since theta/sigma differ.
+    cache : _SolveCache, optional
+        The solves of this feature by theta, shared with the gradient of
+        the coefficient covariance. One is made here if none is given.
     """
     m = len(varpar)  # k+1
+    if cache is None:
+        cache = _SolveCache(y, X, Z, block_sizes, precomputed)
 
     def deviance(vp, cholesky_tuple=None):
         return _deviance_at_varpar(
@@ -1758,6 +1834,7 @@ def _hessian_of_deviance(
             reml,
             precomputed,
             cholesky_tuple=cholesky_tuple,
+            cache=cache,
         )
 
     # f0 at the optimal point reuses pre-computed Cholesky factors
@@ -1798,54 +1875,58 @@ def _hessian_of_deviance(
     return hessian
 
 
-def _compute_gradient_var_beta(
+def _gradient_of_coefficient_covariance(
     varpar: np.ndarray,
-    coef_idx: int,
-    X: np.ndarray,
-    Z: np.ndarray,
-    weights: np.ndarray,
-    block_sizes: list[int],
-    precomputed: dict,
+    cache: _SolveCache,
     eps: float = 1e-4,
 ) -> np.ndarray:
     """
-    Compute gradient of Var(β̂_j) with respect to varpar.
+    The derivative of the coefficient covariance in each entry of varpar.
 
-    Taken as numDeriv::jacobian takes it, by Richardson extrapolation: the
-    central difference at four steps, the first 1e-4 times the parameter
-    (plus eps for a parameter below about 1.78e-5) and each half the last,
-    extrapolated. A point with a theta below zero is evaluated at its mirror
-    point (_evaluation_point), so the entry of a theta of exactly zero is
-    exactly zero, as it is for a function that is even in that theta.
-    8 evaluations per parameter.
+    Taken once for a feature, for the whole matrix, as numDeriv::jacobian
+    takes it, by Richardson extrapolation: the central difference at four
+    steps, the first 1e-4 times the parameter (plus eps for a parameter below
+    about 1.78e-5) and each half the last, extrapolated, each entry of the
+    matrix on its own. A point with a theta below zero is evaluated at its
+    mirror point (_evaluation_point), so the derivative in a theta of exactly
+    zero is exactly zero, as it is for a function that is even in that theta.
+
+    8 evaluations per parameter, whatever the number of coefficients. Those
+    for sigma are at the theta of the centre point and cost one
+    factorization between them, or none if the cache already holds it.
 
     Parameters
     ----------
+    cache : _SolveCache
+        The solves of this feature by theta.
     eps : float
         numDeriv's eps: the amount added to the first step of a parameter
         that is at or near zero. Not a relative step.
+
+    Returns
+    -------
+    np.ndarray (m, p, p)
+        Entry i is the derivative of the covariance in parameter i.
     """
     m = len(varpar)
-    gradient = np.zeros(m)
     first_steps = _richardson_first_steps(varpar, _GRADIENT_STEP_FRACTION, eps)
     unit = np.eye(m)
 
-    def variance(vp):
-        return _compute_var_beta_at_varpar(
-            _evaluation_point(vp), coef_idx, X, Z, weights, block_sizes, precomputed
-        )
+    def covariance(vp):
+        return _coefficient_covariance_at_varpar(_evaluation_point(vp), cache)
 
+    gradient = []
     for i in range(m):
         h = first_steps[i]
-        estimates = np.zeros(_RICHARDSON_ROUNDS)
-        for k in range(_RICHARDSON_ROUNDS):
-            var_plus = variance(varpar + h * unit[i])
-            var_minus = variance(varpar - h * unit[i])
-            estimates[k] = (var_plus - var_minus) / (2.0 * h)
+        estimates = []
+        for _k in range(_RICHARDSON_ROUNDS):
+            cov_plus = covariance(varpar + h * unit[i])
+            cov_minus = covariance(varpar - h * unit[i])
+            estimates.append((cov_plus - cov_minus) / (2.0 * h))
             h = h / 2.0
-        gradient[i] = _richardson_extrapolate(estimates)
+        gradient.append(_richardson_extrapolate(np.array(estimates)))
 
-    return gradient
+    return np.array(gradient)
 
 
 def compute_satterthwaite_df_from_matrices(
@@ -1954,17 +2035,40 @@ def _satterthwaite_df_and_hessian_counts(
     eps: float = 1e-4,
     precomputed: dict | None = None,
     cholesky_factors=None,
+    hypotheses: np.ndarray | None = None,
 ) -> tuple[np.ndarray, int | None, int | None]:
     """
-    The Satterthwaite degrees of freedom of each coefficient, with the count
-    of doubtful eigenvalues of the Hessian behind them.
+    The Satterthwaite degrees of freedom of each coefficient, or of each of
+    the hypotheses given, with the count of doubtful eigenvalues of the
+    Hessian behind them.
 
-    Arguments as compute_satterthwaite_df_from_matrices(), which returns the
-    first of the three.
+    For a hypothesis l, a row of weights on the coefficients,
+
+        df = 2 (l' V l)^2 / (g' A g)
+
+    with V the covariance matrix of the coefficients, g the gradient of
+    l' V l in the variance parameters, and A twice the inverse of the
+    Hessian of the deviance in them. V and its derivative are computed
+    once for the feature, and each row is then two products. A row that
+    picks one coefficient gives that coefficient's degrees of freedom.
+
+    The other arguments are those of compute_satterthwaite_df_from_matrices(),
+    which returns the first of the three for the coefficients.
+
+    Parameters
+    ----------
+    hypotheses : np.ndarray (r, p) or (p,), optional
+        One hypothesis in each row; one of p values is taken as one row.
+        Each row is tested on its own. None, the default, is one row for
+        each coefficient. A row with another number of values than there
+        are coefficients raises ValueError.
 
     Returns
     -------
-    df : np.ndarray (p,)
+    df : np.ndarray (r,)
+        One value for each row, limited to between 1 and n - p. NaN for a
+        row whose variance l' V l is not finite or not positive, which
+        includes a row of zeros.
     negative, near_zero : int or None
         See _count_doubtful_eigenvalues. None when the Hessian could not be
         computed or has a value that is not finite; df is then NaN.
@@ -1977,6 +2081,18 @@ def _satterthwaite_df_and_hessian_counts(
     theta = np.atleast_1d(theta).astype(np.float64)
     if len(theta) != k:
         raise ValueError(f"theta has {len(theta)} elements but block_sizes has {k} elements")
+
+    # The hypotheses: one row for each coefficient unless rows are given.
+    if hypotheses is None:
+        rows = np.eye(p)
+    else:
+        rows = np.atleast_2d(np.asarray(hypotheses, dtype=np.float64))
+        if rows.ndim != 2 or rows.shape[1] != p:
+            raise ValueError(
+                f"hypotheses has shape {np.shape(hypotheses)}; each row needs one value "
+                f"for each of the {p} coefficients"
+            )
+    n_rows = rows.shape[0]
 
     # A fit never returns a theta below zero. One given here is taken as zero.
     # Without this the centre point, which is floored, and the perturbed
@@ -2001,9 +2117,13 @@ def _satterthwaite_df_and_hessian_counts(
     if cholesky_factors is not None and hasattr(cholesky_factors, "L"):
         cholesky_tuple_opt = (cholesky_factors.L, cholesky_factors.RZX, cholesky_factors.RXtRX)
 
+    # The solves of this feature by theta, shared by the Hessian and the
+    # gradient of the coefficient covariance.
+    cache = _SolveCache(y, X, Z, block_sizes, precomputed)
+
     # Compute varpar covariance matrix
     # cholesky_tuple_opt is passed for the f0 (center point) evaluation.
-    # Perturbed-point evaluations still compute their own factors.
+    # Perturbed-point evaluations take their solves from the cache.
     try:
         hessian = _hessian_of_deviance(
             varpar,
@@ -2016,48 +2136,49 @@ def _satterthwaite_df_and_hessian_counts(
             precomputed,
             eps,
             cholesky_tuple_opt=cholesky_tuple_opt,
+            cache=cache,
         )
         negative, near_zero = _count_doubtful_eigenvalues(hessian)
         varpar_vcov = 2.0 * _inverse_of_positive_part(hessian)
     except Exception as e:
         warnings.warn(f"Failed to compute varpar_vcov: {e}", stacklevel=2)
-        return np.full(p, np.nan), None, None
+        return np.full(n_rows, np.nan), None, None
 
-    # Compute df for each coefficient
-    df = np.zeros(p)
+    # The covariance of the coefficients, reusing the factors at the optimal
+    # point, and its derivative in each variance parameter: once per feature.
+    covariance = _coefficient_covariance_at_varpar(varpar, cache, cholesky_tuple=cholesky_tuple_opt)
+    covariance_gradient = None
 
-    for j in range(p):
-        # Variance of this coefficient — reuse factors at optimal point
-        var_j = _compute_var_beta_at_varpar(
-            varpar,
-            j,
-            X,
-            Z,
-            weights,
-            block_sizes,
-            precomputed,
-            cholesky_tuple=cholesky_tuple_opt,
-        )
+    # Compute df for each hypothesis
+    df = np.zeros(n_rows)
 
-        if not np.isfinite(var_j) or var_j <= 0:
-            df[j] = np.nan
+    for r in range(n_rows):
+        row = rows[r]
+
+        # Variance of this hypothesis
+        var_r = row @ covariance @ row
+
+        if not np.isfinite(var_r) or var_r <= 0:
+            df[r] = np.nan
             continue
 
-        # Gradient of variance w.r.t. varpar
-        grad_j = _compute_gradient_var_beta(varpar, j, X, Z, weights, block_sizes, precomputed, eps)
+        # Gradient of that variance w.r.t. varpar
+        if covariance_gradient is None:
+            covariance_gradient = _gradient_of_coefficient_covariance(varpar, cache, eps)
+        grad_r = np.array([row @ derivative @ row for derivative in covariance_gradient])
 
         # Variance of variance estimate via delta method
-        # Var(Var(beta_j)) approx= grad' @ varpar_vcov @ grad
-        var_var_j = grad_j @ varpar_vcov @ grad_j
+        # Var(l' V l) approx= grad' @ varpar_vcov @ grad
+        var_var_r = grad_r @ varpar_vcov @ grad_r
 
         # Satterthwaite df
-        if var_var_j > 1e-15:
-            df_j = 2 * var_j**2 / var_var_j
+        if var_var_r > 1e-15:
+            df_r = 2 * var_r**2 / var_var_r
         else:
-            df_j = np.inf
+            df_r = np.inf
 
         # Apply lower and upper bounds
-        df[j] = min(max(df_j, 1.0), n - p)
+        df[r] = min(max(df_r, 1.0), n - p)
 
     return df, negative, near_zero
 

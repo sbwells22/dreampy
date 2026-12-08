@@ -208,6 +208,16 @@ Mixed-model fits:
   `hessian_negative` and `hessian_near_zero` are now `None`, and a warning
   from the degrees-of-freedom calculation is raised once, by `fit_models`,
   where it was raised by both functions.
+- **The Satterthwaite calculation computes the covariance matrix of the
+  coefficients, and its derivative in the variance parameters, once for a
+  feature,** where it repeated every solve for each coefficient, and it keeps
+  each solve by its variance parameters, so that a point of the finite
+  differences that moves only the residual standard deviation costs none. With
+  two random effects that is 41 factorizations for a feature where there
+  were 96 with two coefficients and 144 with four. The degrees of freedom
+  are unchanged, to the last bit where this was compared. The private
+  functions `_compute_var_beta_at_varpar`, `_compute_gradient_var_beta` and
+  `_compute_varpar_vcov` of `dreampy.fitting` are removed.
 
 ### Fixed
 
