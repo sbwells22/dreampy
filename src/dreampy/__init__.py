@@ -48,6 +48,11 @@ Model fitting:
     fit_genes_parallel       Lower-level parallel fitting on prebuilt matrices
     ebayes                   Empirical Bayes moderation
 
+Model outputs:
+    fitted_values            Fitted values of a fit, with or without member effects
+    residuals                Residuals of a fit, given the response
+    partial_residuals        Residuals plus one term's contribution
+
 Results:
     get_results              Results table for one fit
     get_results_multi_assay  Combined results across assays, study-wide adjustment
@@ -74,6 +79,7 @@ from .design import Design, DesignWarning, build_design
 from .ebayes import ebayes
 from .fitting import fit_genes_parallel, fit_models
 from .formula import Formula, Term, validate_formula
+from .model_outputs import fitted_values, partial_residuals, residuals
 from .preprocessing import (
     compute_tmm_factors,
     estimate_weights,
@@ -103,8 +109,11 @@ __all__ = [
     "filter_samples",
     "fit_genes_parallel",
     "fit_models",
+    "fitted_values",
     "get_results",
     "get_results_multi_assay",
     "log2cpm",
+    "partial_residuals",
+    "residuals",
     "validate_formula",
 ]

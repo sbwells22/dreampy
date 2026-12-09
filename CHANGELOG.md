@@ -268,6 +268,28 @@ Mixed-model fits:
   `None`. `FeatureFit.random_effects` holds the effects of one feature. At
   R's own variance parameters they agree with lme4 2.0-6 to 1e-10 on a
   reference of 160 fits.
+- `fitted_values`, `residuals` and `partial_residuals`, exported from
+  `dreampy`: three functions of a fit, each returning an array of features
+  by samples on the scale of the response, not weighted.
+  `dp.fitted_values(fit)` is the fixed part of the model plus the member
+  effects of its random effects, as `lme4::fitted` gives it.
+  `dp.residuals(fit, response)` is the response minus that. The fit does not
+  keep the response, so it is passed again, as an array or an AnnData; an
+  AnnData must have the fit's feature and sample names in the fit's order.
+  `dp.partial_residuals(fit, response, term)` is the residual plus what one
+  term contributes: a numeric variable, a categorical variable (all its
+  columns), or a grouping variable (each sample's member effect). In all
+  three, `random_effects` says whether the result contains the member
+  effects: `True` by default for fitted values, `False` for the two kinds of
+  residual. `intercept=True` on `partial_residuals` adds the intercept, so
+  that the values are on the scale of the response. A term the fitted model
+  does not have raises, with the model's terms and the messages of its
+  design; so do the intercept as the term, `intercept=True` on a model
+  without an intercept, a grouping variable as the term with
+  `random_effects=True`, a response of another shape, and a response value
+  that is not finite. A feature with no usable fit has NaN. Given R's own
+  coefficients and member effects, the three reproduce lme4 2.0-6 to 1e-10 on
+  the same reference.
 - `fit.cov_unscaled`: for each feature, the covariance matrix of the model
   coefficients divided by the residual variance, in the order of
   `coef_names`. The square roots of its diagonal are `stdev_unscaled`. It is
