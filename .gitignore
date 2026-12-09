@@ -233,6 +233,7 @@ validation/data/**/cov_unscaled/
 validation/data/**/df_limits/
 validation/data/**/member_effects/
 validation/data/**/model_outputs/
+validation/data/**/keep/
 
 validation/data/wells2025/r_ref/cd8_*.csv
 validation/data/wells2025/r_ref/cd3_*.csv

@@ -1514,8 +1514,7 @@ def estimate_weights(
     span: str | float = "auto",
     reml: bool = True,
     n_jobs: int = 1,
-    diagnostics_surface: bool = False,
-    diagnostics_path: bool = False,
+    keep=None,
     quiet: bool = False,
     restart: bool = True,
     boundary_check: str = "step",
@@ -1544,7 +1543,7 @@ def estimate_weights(
     **AnnData mode:**
         pb = estimate_weights(
             pb, formula, span='auto', n_jobs=4,
-            diagnostics_surface=True
+            keep=["diagnostics_path"]
         )
 
     Parameters
@@ -1581,10 +1580,19 @@ def estimate_weights(
         maximum likelihood: pass reml=False to reproduce its weights.
     n_jobs : int
         Number of parallel jobs for gene fitting. Default 1.
-    diagnostics_surface : bool
-        Compute log-likelihood surface for each gene. Default False.
-    diagnostics_path : bool
-        Record optimization path for each gene. Default False.
+    keep : list of str, optional
+        What to keep of each gene's first fit beyond the basic diagnostics.
+        Default None: nothing. Mixed models only.
+        - "diagnostics_path": the variance parameters the optimizer visited
+          and the criterion at each. Any number of random effects.
+        - "diagnostics_surface": the criterion on a grid of 100 values of the
+          variance parameter from 0 to 5. Exactly one random effect. One
+          hundred evaluations more for each gene.
+        They are stored in each gene's entry of 'gene_diagnostics'. One name
+        may be given as a string. "residuals" and "fitted_values" are names
+        for fit_models(). A name that is not known, or one the fitted model
+        cannot have, raises before anything is fitted. In 0.1.2 these were
+        the arguments diagnostics_path and diagnostics_surface.
     quiet : bool
         Suppress progress messages. Default False.
     restart : bool
@@ -1640,7 +1648,8 @@ def estimate_weights(
         Input pb with added:
         - .layers['weights']: Precision weights (samples × genes)
         - .uns['voom_info']: Dict with Amean, sigma, fitted_vals, trend_xy,
-          trend_line, span, converged, no_weights, gene_diagnostics (if enabled)
+          trend_line, span, converged, no_weights, gene_diagnostics (the
+          basic diagnostics of each gene's first fit, with what keep named)
 
     Notes
     -----
@@ -1670,10 +1679,16 @@ def estimate_weights(
     """
     # Late import to avoid circular dependency
     from .design import Design
-    from .fitting import _validate_boundary_check, _validate_theta_upper
+    from .fitting import (
+        _KEEP_DIAGNOSTICS,
+        _names_to_keep,
+        _validate_boundary_check,
+        _validate_theta_upper,
+    )
 
     _validate_boundary_check(boundary_check)
     _validate_theta_upper(theta_upper)
+    _names_to_keep(keep, "estimate_weights", _KEEP_DIAGNOSTICS)
 
     # Check if input is AnnData
     is_anndata = hasattr(data, "X") and hasattr(data, "obs")
@@ -1697,8 +1712,7 @@ def estimate_weights(
             span=span,
             reml=reml,
             n_jobs=n_jobs,
-            diagnostics_surface=diagnostics_surface,
-            diagnostics_path=diagnostics_path,
+            keep=keep,
             quiet=quiet,
             restart=restart,
             boundary_check=boundary_check,
@@ -1723,8 +1737,7 @@ def estimate_weights(
             span=span,
             reml=reml,
             n_jobs=n_jobs,
-            diagnostics_surface=diagnostics_surface,
-            diagnostics_path=diagnostics_path,
+            keep=keep,
             quiet=quiet,
             restart=restart,
             boundary_check=boundary_check,
@@ -1744,8 +1757,7 @@ def _estimate_weights_array(
     span: str | float = "auto",
     reml: bool = True,
     n_jobs: int = 1,
-    diagnostics_surface: bool = False,
-    diagnostics_path: bool = False,
+    keep=None,
     quiet: bool = False,
     restart: bool = True,
     boundary_check: str = "step",
@@ -1777,8 +1789,8 @@ def _estimate_weights_array(
         REML estimation
     n_jobs : int
         Parallel jobs
-    diagnostics_surface, diagnostics_path : bool
-        Diagnostic options
+    keep : list of str, optional
+        See estimate_weights
     quiet : bool
         Suppress messages
     restart, boundary_check, theta_upper
@@ -1805,10 +1817,13 @@ def _estimate_weights_array(
     from .de_types import FeatureFit
     from .design import Design, _design_for_call
     from .fitting import (
+        _KEEP_DIAGNOSTICS,
+        _check_keep_against_design,
         _check_response,
         _count,
         _failed_feature,
         _features_not_to_fit,
+        _names_to_keep,
         fit_genes_parallel,
     )
 
@@ -1846,6 +1861,10 @@ def _estimate_weights_array(
         sample_names=sample_names,
         stacklevel=stacklevel,
     )
+    # What to keep, checked against the model that will be fitted, before
+    # anything is fitted.
+    kept = _names_to_keep(keep, "estimate_weights", _KEEP_DIAGNOSTICS)
+    _check_keep_against_design(kept, design, "estimate_weights")
     # Copies, so that nothing in the fitting code can write to the design.
     X = np.array(design.X)
     Z = np.array(design.Z) if design.is_mixed else None
@@ -1876,8 +1895,14 @@ def _estimate_weights_array(
             n_jobs=n_jobs,
             backend="loky",
             verbose=not quiet,
-            diagnostics_surface=diagnostics_surface,
-            diagnostics_path=diagnostics_path,
+            **(
+                {
+                    "diagnostics_surface": "diagnostics_surface" in kept,
+                    "diagnostics_path": "diagnostics_path" in kept,
+                }
+                if Z is not None
+                else {}
+            ),
             restart=restart,
             boundary_check=boundary_check,
             theta_upper=theta_upper,
@@ -2051,8 +2076,7 @@ def _estimate_weights_anndata(
     span: str | float = "auto",
     reml: bool = True,
     n_jobs: int = 1,
-    diagnostics_surface: bool = False,
-    diagnostics_path: bool = False,
+    keep=None,
     quiet: bool = False,
     restart: bool = True,
     boundary_check: str = "step",
@@ -2081,8 +2105,8 @@ def _estimate_weights_anndata(
         REML estimation
     n_jobs : int
         Parallel jobs
-    diagnostics_surface, diagnostics_path : bool
-        Diagnostic options
+    keep : list of str, optional
+        See estimate_weights
     quiet : bool
         Suppress messages
     restart, boundary_check, theta_upper
@@ -2168,8 +2192,7 @@ def _estimate_weights_anndata(
         span=span,
         reml=reml,
         n_jobs=n_jobs,
-        diagnostics_surface=diagnostics_surface,
-        diagnostics_path=diagnostics_path,
+        keep=keep,
         quiet=quiet,
         restart=restart,
         boundary_check=boundary_check,

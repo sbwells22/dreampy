@@ -39,7 +39,7 @@ from __future__ import annotations
 import numbers
 import time
 import warnings
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Literal
 
 if TYPE_CHECKING:
@@ -2298,6 +2298,103 @@ def _validate_boundary_check(boundary_check) -> None:
 
 
 # =============================================================================
+# keep: the optional outputs of fit_models and estimate_weights
+# =============================================================================
+
+# The optimizer diagnostics that are kept only when named. estimate_weights
+# takes these two; fit_models takes them and the two stored arrays.
+_KEEP_DIAGNOSTICS = ("diagnostics_path", "diagnostics_surface")
+_KEEP_OF_FIT_MODELS = ("residuals", "fitted_values", *_KEEP_DIAGNOSTICS)
+# Reserved: a name fit_models knows and cannot yet give.
+_KEEP_NOT_YET = ("random_effect_variances",)
+
+
+def _names_to_keep(keep, function: str, allowed: tuple[str, ...]) -> frozenset[str]:
+    """
+    The names in keep, as a set, after checking each against `allowed`.
+
+    None keeps nothing. One name may be given as a string, which is one name
+    and not its letters. A name given twice counts once. keep itself is not
+    changed.
+
+    Raises
+    ------
+    TypeError
+        If keep is not a name or a collection of names.
+    NotImplementedError
+        From fit_models, for a name that is reserved.
+    ValueError
+        For a name of fit_models given to estimate_weights, and for a name
+        that is not known. The message lists the names `function` takes.
+    """
+    takes = ", ".join(repr(name) for name in allowed)
+    if keep is None:
+        return frozenset()
+    given = [keep] if isinstance(keep, str) else keep
+    try:
+        names = list(given)
+    except TypeError:
+        names = None
+    if names is None or any(not isinstance(name, str) for name in names):
+        raise TypeError(
+            f"{function}: keep takes a list of names, or one name, and got {keep!r}. "
+            f"The names it takes are: {takes}."
+        )
+
+    reserved = [name for name in names if name in _KEEP_NOT_YET]
+    if reserved and allowed == _KEEP_OF_FIT_MODELS:
+        raise NotImplementedError(
+            f"{function}: keep has {reserved[0]!r}, which is not available in this version: "
+            "the conditional variances of the member effects are not computed yet. "
+            f"The names keep takes are: {takes}."
+        )
+    elsewhere = [name for name in names if name in _KEEP_OF_FIT_MODELS and name not in allowed]
+    if elsewhere:
+        listed = ", ".join(repr(name) for name in dict.fromkeys(elsewhere))
+        raise ValueError(
+            f"{function}: keep cannot take {listed} here. Residuals and fitted values belong "
+            "to the model fit: ask fit_models() for them with keep, or compute them from its "
+            "fit with dp.residuals() and dp.fitted_values(). The names keep takes in "
+            f"{function} are: {takes}."
+        )
+    unknown = [name for name in names if name not in allowed]
+    if unknown:
+        listed = ", ".join(repr(name) for name in dict.fromkeys(unknown))
+        raise ValueError(
+            f"{function}: keep has {listed}, which is not a name it knows. "
+            f"The names it takes are: {takes}."
+        )
+    return frozenset(names)
+
+
+def _check_keep_against_design(names: frozenset[str], design, function: str) -> None:
+    """
+    Refuse a diagnostics name that the model to be fitted cannot have.
+
+    The model is the one the design holds, after cleaning: a formula whose
+    random effects were all removed is a model without a random effect.
+    """
+    asked = [name for name in _KEEP_DIAGNOSTICS if name in names]
+    if not asked:
+        return
+    listed = " and ".join(repr(name) for name in asked)
+    model = design.formula.to_string()
+    messages = " Messages from the design: " + " ".join(design.messages) if design.messages else ""
+    if not design.is_mixed:
+        raise ValueError(
+            f"{function}: keep has {listed}, and the model fitted has no random effect: "
+            f"'{model}'. The optimizer diagnostics exist for a mixed model only.{messages}"
+        )
+    n_random = len(design.grouping_names)
+    if "diagnostics_surface" in names and n_random != 1:
+        raise ValueError(
+            f"{function}: keep has 'diagnostics_surface', and the model fitted has "
+            f"{n_random} random effects: '{model}'. The surface is computed for exactly one "
+            f"random effect. 'diagnostics_path' is available for any number.{messages}"
+        )
+
+
+# =============================================================================
 # Checks on a setting and on the data, shared by fit_models and estimate_weights
 # =============================================================================
 
@@ -3825,6 +3922,7 @@ def fit_models(
     boundary_check: str = "step",
     on_redundant: str = "drop",
     theta_upper: float = np.inf,
+    keep=None,
 ) -> DEFit:
     """
     Fit gene-wise linear (mixed) models.
@@ -3927,9 +4025,39 @@ def fit_models(
         lme4. dreampy 0.1.2 stopped at 100; theta_upper=100 with
         restart=False and boundary_check="none" gives its fitting. A value
         that is not a positive number raises ValueError. Mixed models only.
+    keep : list of str, optional
+        What to store on the fit beyond what is always there. Default None:
+        nothing. A list, tuple or set of names, or one name as a string.
+        - "residuals": fit.residuals, genes × samples, what
+          dp.residuals(fit, Y) gives: the response minus the fitted values.
+        - "fitted_values": fit.fitted_values, genes × samples, what
+          dp.fitted_values(fit) gives: the fixed part plus the member
+          effects of the random effects.
+        - "diagnostics_path": in each gene's entry of fit.diagnostics, the
+          variance parameters the optimizer visited and the criterion at
+          each. Mixed models, with any number of random effects.
+        - "diagnostics_surface": in each gene's entry of fit.diagnostics,
+          the criterion on a grid of 100 values of the variance parameter
+          from 0 to 5. Mixed models with exactly one random effect. One
+          hundred evaluations more for each gene.
+        Each stored array takes genes × samples × 8 bytes. Both can be
+        computed from the fit afterwards, with dp.residuals() and
+        dp.fitted_values(); the path and the surface cannot. Always stored,
+        and so not named here: the member effects, cov_unscaled, the weights
+        if given, and the basic diagnostics of a mixed-model fit.
 
     Raises
     ------
+    TypeError
+        If keep is not a name or a collection of names.
+    NotImplementedError
+        If keep names "random_effect_variances", which is not computed in
+        this version.
+    ValueError
+        Before any gene is fitted: if keep has a name that is not known; if
+        it has a diagnostics name and the model fitted has no random effect,
+        which includes a model whose random effects the design removed; or
+        if it has "diagnostics_surface" and the model has more than one.
     ValueError
         Before any gene is fitted, and the same for a formula with and
         without a random effect: if Y is not two-dimensional or has a value
@@ -3998,6 +4126,9 @@ def fit_models(
 
     _validate_boundary_check(boundary_check)
     _validate_theta_upper(theta_upper)
+    # The names to keep: checked here, and against the model once its design
+    # is known, in both cases before anything is fitted.
+    kept = _names_to_keep(keep, "fit_models", _KEEP_OF_FIT_MODELS)
 
     # Import types module (avoid circular import)
     try:
@@ -4094,6 +4225,7 @@ def fit_models(
         function="fit_models",
         sample_names=adata.obs.index if is_anndata else None,
     )
+    _check_keep_against_design(kept, design, "fit_models")
     # Copies, so that nothing in the fitting code can write to the design.
     X = np.array(design.X)
     coef_names = list(design.coef_names)
@@ -4133,6 +4265,14 @@ def fit_models(
             restart=restart,
             boundary_check=boundary_check,
             theta_upper=theta_upper,
+            **(
+                {
+                    "diagnostics_path": "diagnostics_path" in kept,
+                    "diagnostics_surface": "diagnostics_surface" in kept,
+                }
+                if Z is not None
+                else {}
+            ),
         )
     else:
         fitted = []
@@ -4170,7 +4310,7 @@ def fit_models(
             gene_names_final = gene_names
         sample_names = np.array(design.sample_names)
 
-        return create_de_fit_from_results(
+        fit = create_de_fit_from_results(
             gene_results=results,
             gene_names=gene_names_final,
             sample_names=sample_names,
@@ -4184,6 +4324,19 @@ def fit_models(
             design=design,
             ddf_method=_resolve_ddf(ddf, n_samples) if Z is not None else None,
         )
+        # The outputs asked for are those the functions of model_outputs give
+        # for this fit, so that stored and computed values are the same numbers.
+        if "fitted_values" in kept or "residuals" in kept:
+            from .model_outputs import fitted_values as _fitted_values
+            from .model_outputs import residuals as _residuals
+
+            stored = {}
+            if "fitted_values" in kept:
+                stored["fitted_values"] = _fitted_values(fit)
+            if "residuals" in kept:
+                stored["residuals"] = _residuals(fit, Y)
+            fit = replace(fit, **stored)
+        return fit
 
     # Return raw results if types module not available
     return results

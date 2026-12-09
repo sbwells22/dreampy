@@ -354,8 +354,8 @@ class DEFit:
     # a fit that did not converge included; not for a fit that raised an error.
     # None for FE-only models. Minimal fields (theta_init_used, theta_optimal,
     # convergence_reason, n_feval, hit_lower_bound, restart_edge_triggered,
-    # time_elapsed) are always populated. Expensive fields (surface, path)
-    # require the diagnostics_surface and diagnostics_path arguments of estimate_weights().
+    # time_elapsed) are always populated. The path and the surface are there
+    # when fit_models(keep=...) named "diagnostics_path" or "diagnostics_surface".
 
     # === Metadata ===
     method: str = "lmm"
@@ -416,13 +416,17 @@ class DEFit:
     # fit. None for a model without a random effect, and if no result
     # carried member effects
 
-    # === Filled by later work; None ===
+    # === Stored when fit_models(keep=...) names them; otherwise None ===
 
     residuals: np.ndarray | None = None
-    # (n_genes, n_samples), when kept
+    # (n_genes, n_samples): the response minus the fitted values, as
+    # dp.residuals(fit, response) gives them. NaN for a gene with no usable fit
 
     fitted_values: np.ndarray | None = None
-    # (n_genes, n_samples), when kept
+    # (n_genes, n_samples): the fixed part plus the member effects, as
+    # dp.fitted_values(fit) gives them. NaN for a gene with no usable fit
+
+    # === Filled by later work; None ===
 
     random_effect_variances: dict[str, np.ndarray] | None = None
     # Reserved
@@ -479,6 +483,14 @@ class DEFit:
                 raise ValueError(
                     f"cov_unscaled shape {np.shape(self.cov_unscaled)} != "
                     f"({n_genes}, {n_coef}, {n_coef}): one matrix over coef_names for each gene"
+                )
+
+        for name in ("residuals", "fitted_values"):
+            stored = getattr(self, name)
+            if stored is not None and np.shape(stored) != (n_genes, n_samples):
+                raise ValueError(
+                    f"{name} shape {np.shape(stored)} != ({n_genes}, {n_samples}): "
+                    "one row for each gene and one column for each sample"
                 )
 
         if self.random_effects is not None:

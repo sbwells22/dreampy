@@ -26,6 +26,11 @@ To reproduce the fitting of 0.1.2, pass `restart=False`,
   removed too; `fit.df_satterthwaite` still reads, as a property that returns
   the same dictionary from `df_resid_test`, and it can no longer be assigned
   or passed to `DEFit(...)`.
+- **`estimate_weights` takes `keep` in place of `diagnostics_surface` and
+  `diagnostics_path`.** `keep=["diagnostics_path"]` is what
+  `diagnostics_path=True` was, and `keep=["diagnostics_surface"]` what
+  `diagnostics_surface=True` was. Passing either old argument is a
+  `TypeError`. What is kept is stored where it was, in `gene_diagnostics`.
 - **`FitStatus.SINGULAR` and `FitStatus.NO_VARIANCE` are removed.** Nothing
   assigned them. The other members keep their numbers.
 - **`DEControl` is no longer exported from `dreampy`.** No function reads it.
@@ -219,6 +224,12 @@ Mixed-model fits:
 - **A `DEFit` whose names do not match its arrays is refused:** `coef_names`
   must have one name per design column, and `test_names` one per column of
   `coefficients`, ending with `coef_names`.
+- **Asking `estimate_weights` for optimiser diagnostics a model cannot have
+  raises.** A diagnostics name for a model without a random effect, which
+  includes one whose random effects the design removed, and
+  `"diagnostics_surface"` for a model with more than one random effect, each
+  raise before anything is fitted. 0.1.2 ignored the first and skipped the
+  second without a message.
 - **`estimate_weights` computes no test degrees of freedom.** Its first,
   unweighted fits ran the Satterthwaite calculation for every mixed-model
   feature, and the Kenward-Roger adjustment below 20 samples, and used
@@ -268,6 +279,19 @@ Mixed-model fits:
   `None`. `FeatureFit.random_effects` holds the effects of one feature. At
   R's own variance parameters they agree with lme4 2.0-6 to 1e-10 on a
   reference of 160 fits.
+- `keep` on `fit_models`: a list of names of what to store on the fit beyond
+  what is always there. `"residuals"` and `"fitted_values"` fill
+  `fit.residuals` and `fit.fitted_values` with the arrays that
+  `dp.residuals(fit, response)` and `dp.fitted_values(fit)` give for the same
+  fit. `"diagnostics_path"` and `"diagnostics_surface"` add, to each
+  feature's entry of `fit.diagnostics`, the variance parameters the optimiser
+  visited with the criterion at each, and the criterion on a grid of 100
+  values of the variance parameter from 0 to 5; `fit_models` could not be
+  asked for either before. The default keeps nothing. One name may be given
+  as a string. A name that is not known raises and lists the names; so do a
+  diagnostics name for a model without a random effect and the surface for a
+  model with more than one. `"random_effect_variances"` raises
+  `NotImplementedError`: it is reserved. No estimate changes with `keep`.
 - `fitted_values`, `residuals` and `partial_residuals`, exported from
   `dreampy`: three functions of a fit, each returning an array of features
   by samples on the scale of the response, not weighted.
