@@ -256,9 +256,18 @@ Mixed-model fits:
   `model_coefficients`, a view of the model's own coefficients; `col_to_term`
   and `design_messages`, from the design; `grouping_index` and
   `random_effect_levels`, each sample's member of each grouping variable and
-  the members' labels; `ddf_method_used`, per feature. `random_effects`,
-  `residuals`, `fitted_values` and `random_effect_variances` exist and are
-  `None` for now.
+  the members' labels; `ddf_method_used`, per feature. `residuals`,
+  `fitted_values` and `random_effect_variances` exist and are `None` for now.
+- `fit.random_effects`: for a mixed model, the effect of each member of each
+  grouping variable (each donor, each batch), as `lme4::ranef` gives them.
+  It is a dictionary by grouping variable, each entry an array with a row
+  for each feature and a column for each member, in the order of
+  `fit.random_effect_levels`. The effects are exactly zero where the
+  feature's variance for that grouping variable is exactly zero. A feature
+  with no usable fit has NaN, and a model without a random effect has
+  `None`. `FeatureFit.random_effects` holds the effects of one feature. At
+  R's own variance parameters they agree with lme4 2.0-6 to 1e-10 on a
+  reference of 160 fits.
 - `fit.cov_unscaled`: for each feature, the covariance matrix of the model
   coefficients divided by the residual variance, in the order of
   `coef_names`. The square roots of its diagonal are `stdev_unscaled`. It is

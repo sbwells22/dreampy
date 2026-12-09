@@ -2542,6 +2542,24 @@ def _features_not_to_fit(Y: np.ndarray, X: np.ndarray) -> dict[int, str]:
     return reasons
 
 
+def _member_effects_by_grouping(
+    b: np.ndarray, block_sizes: list[int], names: list[str]
+) -> dict[str, np.ndarray]:
+    """
+    The member effects of a fit, split by grouping variable.
+
+    b holds the effects of every member of every grouping variable, in the
+    order of the columns of Z. Each grouping variable gets its own array, in
+    the order of its members' columns.
+    """
+    effects = {}
+    start = 0
+    for name, size in zip(names, block_sizes, strict=True):
+        effects[name] = np.array(b[start : start + size], dtype=np.float64)
+        start += size
+    return effects
+
+
 def _has_no_residual_df(result: FeatureFit) -> bool:
     """Whether a mixed-model fit that succeeded has fewer than one residual degree of freedom."""
     sigma = result.sigma
@@ -3578,6 +3596,7 @@ def fit_gene(
 
     names = list(result.re_names)
     return FeatureFit(
+        random_effects=_member_effects_by_grouping(result.b, block_sizes, names),
         coefficients=result.beta,
         stdev_unscaled=stdev_unscaled,
         sigma=result.sigma_e,

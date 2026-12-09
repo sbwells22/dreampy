@@ -408,10 +408,15 @@ class DEFit:
     # a gene with no usable fit, and for one whose cross-product could not be
     # factorized. None if no result carried a matrix
 
-    # === Filled by later work; None ===
-
     random_effects: dict[str, np.ndarray] | None = None
-    # grouping variable -> (n_genes, members) member effects
+    # grouping variable -> (n_genes, members): the effect of each member of
+    # the grouping variable, in the order of random_effect_levels, as lme4's
+    # ranef() gives them. Exactly zero where the gene's variance ratio for
+    # that grouping variable is exactly zero. NaN for a gene with no usable
+    # fit. None for a model without a random effect, and if no result
+    # carried member effects
+
+    # === Filled by later work; None ===
 
     residuals: np.ndarray | None = None
     # (n_genes, n_samples), when kept
@@ -475,6 +480,27 @@ class DEFit:
                     f"cov_unscaled shape {np.shape(self.cov_unscaled)} != "
                     f"({n_genes}, {n_coef}, {n_coef}): one matrix over coef_names for each gene"
                 )
+
+        if self.random_effects is not None:
+            levels = self.random_effect_levels
+            if levels is not None and set(self.random_effects) != set(levels):
+                raise ValueError(
+                    f"random_effects has the grouping variables {sorted(self.random_effects)}, "
+                    f"but random_effect_levels has {sorted(levels)}"
+                )
+            for name, values in self.random_effects.items():
+                shape = np.shape(values)
+                if len(shape) != 2 or shape[0] != n_genes:
+                    raise ValueError(
+                        f"random_effects[{name!r}] shape {shape} != ({n_genes}, members): "
+                        "one row for each gene"
+                    )
+                if levels is not None and shape[1] != len(levels[name]):
+                    raise ValueError(
+                        f"random_effects[{name!r}] shape {shape} != "
+                        f"({n_genes}, {len(levels[name])}): one column for each member in "
+                        "random_effect_levels"
+                    )
 
         if self.stdev_unscaled.size > 0 and self.stdev_unscaled.shape != (n_genes, n_test):
             raise ValueError(
@@ -788,7 +814,11 @@ class FeatureFit:
     low_df : bool
         Set by fit_models() for a fit with fewer than one residual degree of
         freedom.
-    random_effects, residuals, random_effect_variances
+    random_effects : dict of str to np.ndarray (members,), or None
+        For each grouping variable, the effect of each of its members, in
+        the order of the members' columns of Z. None for a model without a
+        random effect, and for a fit that raised an error.
+    residuals, random_effect_variances
         Reserved. None.
     """
 
@@ -852,6 +882,7 @@ class FeatureFit:
             error=str(error) if error else None,
             low_df=bool(result.get("low_df", False)),
             cov_unscaled=result.get("cov_unscaled"),
+            random_effects=result.get("random_effects"),
         )
 
 
@@ -966,6 +997,17 @@ def create_de_fit_from_results(
     if any(result.cov_unscaled is not None for result in gene_results):
         cov_unscaled = np.full((n_genes, n_coef, n_coef), np.nan)
 
+    # The member effects of each grouping variable: arrays if any result
+    # carries them, with NaN for a result that carries none.
+    random_effects = None
+    for result in gene_results:
+        if result.random_effects is not None:
+            random_effects = {
+                name: np.full((n_genes, len(values)), np.nan)
+                for name, values in result.random_effects.items()
+            }
+            break
+
     # For LMM, collect variance components
     sigma_u_dict: dict[str, np.ndarray] = {}
     theta_dict: dict[str, np.ndarray] = {}
@@ -989,6 +1031,15 @@ def create_de_fit_from_results(
 
         if cov_unscaled is not None and result.cov_unscaled is not None:
             cov_unscaled[i] = result.cov_unscaled
+
+        if random_effects is not None and result.random_effects is not None:
+            if set(result.random_effects) != set(random_effects):
+                raise ValueError(
+                    f"random_effects of gene {gene!r} has the grouping variables "
+                    f"{sorted(result.random_effects)}, expected {sorted(random_effects)}"
+                )
+            for name, values in result.random_effects.items():
+                random_effects[name][i] = values
 
         df_resid_eb[i] = result.df_resid
 
@@ -1060,6 +1111,9 @@ def create_de_fit_from_results(
         stdev_unscaled[failed, :] = np.nan
         if cov_unscaled is not None:
             cov_unscaled[failed] = np.nan
+        if random_effects is not None:
+            for values in random_effects.values():
+                values[failed] = np.nan
         sigma[failed] = np.nan
         df_resid_eb[failed] = np.nan
         df_resid_test[failed, :] = np.nan
@@ -1082,6 +1136,7 @@ def create_de_fit_from_results(
         coefficients=coefficients,
         stdev_unscaled=stdev_unscaled,
         cov_unscaled=cov_unscaled,
+        random_effects=random_effects,
         sigma=sigma,
         sigma_u=sigma_u_dict if sigma_u_dict else None,
         theta=theta_dict if theta_dict else None,

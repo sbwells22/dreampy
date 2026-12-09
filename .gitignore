@@ -231,6 +231,7 @@ validation/data/**/weights_no_ddf/
 validation/data/**/full_covariance/
 validation/data/**/cov_unscaled/
 validation/data/**/df_limits/
+validation/data/**/member_effects/
 
 validation/data/wells2025/r_ref/cd8_*.csv
 validation/data/wells2025/r_ref/cd3_*.csv

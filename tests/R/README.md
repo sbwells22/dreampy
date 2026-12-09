@@ -389,3 +389,61 @@ validation that the new R results are correct.
 across dreamlet/variancePartition versions. The scripts try `fit$varComp`
 first, then `fit$theta` as fallback. If neither works, you may need to
 inspect the object structure with `str(fit)` and adapt the extraction code.
+
+## lme4 reference values for member effects, fitted values and residuals: `generate_member_effects_refs.R`
+
+This script is separate from the others and needs no input files. It
+simulates a small repeated-measures dataset (12 donors with 3 samples each,
+40 genes, 4 batches crossed with donor) and fits each gene with `lme4::lmer`
+by REML under four configurations: `~ condition + x + (1 | donor)` and
+`~ condition + x + (1 | donor) + (1 | batch)`, each with and without
+precision weights.
+
+It exists because `variancePartition::dream` returns no member effects. lme4
+is therefore called directly, with the settings variancePartition gives it
+inside `dream`: `calc.derivs = FALSE`, `check.rankX = "stop.deficient"`, the
+singular-fit check ignored, weights divided by their mean, and a second run
+of the optimiser with `refit`. Those settings were read in variancePartition's
+development source, not in version 1.40.2 of the recorded environment.
+
+The batch labels are numbers stored as text, `"1"`, `"2"`, `"9"` and `"10"`,
+which sort differently as text than as numbers. Member effects are written
+by label, and the test matches them by label.
+
+### Environment
+
+The recorded environment for 0.2.0, as for `generate_d14_refs.R` above. The
+script stops unless lme4 is 2.0-6. In the run that produced the committed
+files, `member_effects_provenance.csv` records lme4 2.0.6 and Matrix 1.7.5,
+and R reported that lme4 and Matrix were built under R 4.5.3.
+
+### Usage
+
+```bash
+# from the repository root, with the R environment active
+Rscript tests/R/generate_member_effects_refs.R
+```
+
+The run that produced the committed files printed 160 fits, 53 variance
+parameters of exactly zero, 57 fits that lme4 calls singular at a tolerance
+of 1e-4, and no warning. The seed is fixed and no date is written, so a rerun
+in the same environment should leave the files unchanged.
+
+### Output
+
+Written to `tests/data/lme4_reference/`:
+
+| File | Holds |
+|---|---|
+| `member_effects_expression.csv` | The simulated expression matrix: genes in rows, samples in columns, with 17 significant digits |
+| `member_effects_weights.csv` | The precision weights as given, before they are divided by their mean: genes in rows, samples in columns |
+| `member_effects_metadata.csv` | `sample`, `donor`, `batch`, `condition`, `x` |
+| `member_effects_fit.csv` | One row per configuration and gene: `theta_` and `sd_` for donor and batch (`NA` for batch with one random intercept), `sigma`, `is_singular`, and `coef_` for each fixed effect under R's names |
+| `member_effects_ranef.csv` | One row per configuration, gene, grouping variable and member: `effect`, from `ranef()` |
+| `member_effects_fitted.csv` | One row per configuration, gene and sample: `fitted`, its fixed part `fitted_fixed`, and `residual`, the response minus the fitted value |
+| `member_effects_scalars.csv` | `key`, `value`: counts, and the largest gap between lme4's response residuals and the response minus the fitted values |
+| `member_effects_conditions.csv` | One row per warning: `step`, `kind`, `message` |
+| `member_effects_provenance.csv` | `key`, `value`: package versions, R version, platform, the script, the environment file, the seed and the fitting settings |
+| `member_effects_session_info.txt` | `sessionInfo()`, with the environment's folder replaced by a placeholder |
+
+Read by `tests/python/test_member_effects.py`.
