@@ -161,6 +161,25 @@ Mixed-model fits:
   before the change was built. Features with no theta within 1e-4 of zero
   are unchanged. The p-values of a mixed model change with the degrees of
   freedom; the moderated t-statistics do not.
+- **Satterthwaite degrees of freedom no longer depend on the units of the
+  data, and a calculation that fails is no longer reported as n - p.** The
+  degrees of freedom are a ratio whose units cancel. Until now the
+  denominator, the variance of the coefficient's variance, was compared with
+  1e-15 before the ratio was taken, and anything at or below that was given
+  n - p: a covariate on a large scale, or a response in small units, could
+  get n - p for that reason alone, which makes p-values too small. A
+  denominator that was not a number, or was negative, got n - p in the same
+  way. Now the ratio is taken as it is and then limited to between 1 and
+  n - p; a denominator of exactly zero gives n - p; and one that is not
+  finite, or is negative, gives NaN for the degrees of freedom and the
+  p-value of that coefficient. The feature keeps its status, estimates and
+  standard errors. `fit_models` warns once for a call with the number of
+  features that have such a coefficient, and
+  `compute_satterthwaite_df_from_matrices` warns when it returns one.
+  lmerTest applies no limit of either kind. For a fit whose Hessian is not
+  positive definite the result can still depend on the units, as it does in
+  lmerTest, because the directions left out of its inverse are chosen by an
+  absolute limit.
 - **Satterthwaite degrees of freedom are computed with Richardson
   extrapolation,** as lmerTest computes them with numDeriv: each derivative
   is a central difference at four step sizes, combined so that the leading
@@ -253,6 +272,11 @@ Mixed-model fits:
   (`hessian_negative`) and within 1e-8 of zero (`hessian_near_zero`). Those
   directions are left out of the Hessian's inverse; lmerTest warns of each.
   Both are `None` when no test degrees of freedom were asked for.
+- The same diagnostics record how many coefficients have no Satterthwaite
+  degrees of freedom because the calculation failed (`df_not_computed`), and
+  how many had a ratio below 1 and are held at 1 (`df_at_lower_limit`). Both
+  are `None` when no test degrees of freedom were asked for, or the Hessian
+  could not be used.
 - `DEResult` is exported from `dreampy`.
 - `create_de_fit_from_results` takes `design` and `ddf_method`.
 - `build_design(formula, metadata)` builds the design of a model once: the

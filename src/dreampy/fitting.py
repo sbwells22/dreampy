@@ -296,6 +296,14 @@ class OptimizationDiagnostics:
     hessian_negative: int | None = None
     hessian_near_zero: int | None = None
 
+    # The end of the Satterthwaite calculation, counted over the coefficients:
+    # how many have no degrees of freedom because the variance of the variance
+    # was not finite or was negative (they are NaN), and how many had a ratio
+    # below 1 and are held at 1. None when the Hessian was not computed, or
+    # could not be.
+    df_not_computed: int | None = None
+    df_at_lower_limit: int | None = None
+
 
 @dataclass
 class CholeskyFactors:
@@ -2023,7 +2031,13 @@ def compute_satterthwaite_df_from_matrices(
     was low in such fits, most where the deviance is nearly flat in the
     theta at zero.
 
-    The result is limited to between 1 and n - p.
+    The ratio has no units: a covariate or a response in other units gives
+    the same degrees of freedom, where the Hessian is positive definite. It
+    is limited to between 1 and n - p. A coefficient whose g' A g is exactly
+    zero has n - p. One whose g' A g is not finite, or is negative, has NaN,
+    and a warning says how many there are; dreampy 0.1.2 returned
+    n - p for these, and for any g' A g at or below 1e-15, which depended on
+    the units of the data.
 
     Parameters
     ----------
@@ -2064,9 +2078,11 @@ def compute_satterthwaite_df_from_matrices(
     -------
     df : np.ndarray (p,)
         Satterthwaite degrees of freedom for each fixed effect coefficient.
-        Returns np.nan for coefficients where computation fails.
+        NaN for a coefficient whose variance is not finite or not positive,
+        or whose g' A g is not finite or is negative, and for every
+        coefficient when the Hessian cannot be used.
     """
-    df, _negative, _near_zero = _satterthwaite_df_and_hessian_counts(
+    df, _negative, _near_zero, not_computed, _at_lower_limit = _satterthwaite_df_and_hessian_counts(
         y,
         X,
         Z,
@@ -2079,6 +2095,13 @@ def compute_satterthwaite_df_from_matrices(
         precomputed=precomputed,
         cholesky_factors=cholesky_factors,
     )
+    if not_computed:
+        warnings.warn(
+            f"compute_satterthwaite_df_from_matrices: the Satterthwaite degrees of freedom of "
+            f"{not_computed} of {_count(len(df), 'coefficient')} could not be computed, because "
+            "the variance of the variance was not finite or was negative. They are NaN.",
+            stacklevel=2,
+        )
     return df
 
 
@@ -2095,11 +2118,12 @@ def _satterthwaite_df_and_hessian_counts(
     precomputed: dict | None = None,
     cholesky_factors=None,
     hypotheses: np.ndarray | None = None,
-) -> tuple[np.ndarray, int | None, int | None]:
+) -> tuple[np.ndarray, int | None, int | None, int | None, int | None]:
     """
     The Satterthwaite degrees of freedom of each coefficient, or of each of
     the hypotheses given, with the count of doubtful eigenvalues of the
-    Hessian behind them.
+    Hessian behind them and the counts of rows without a ratio or held at
+    the lower limit.
 
     For a hypothesis l, a row of weights on the coefficients,
 
@@ -2125,12 +2149,17 @@ def _satterthwaite_df_and_hessian_counts(
     Returns
     -------
     df : np.ndarray (r,)
-        One value for each row, limited to between 1 and n - p. NaN for a
-        row whose variance l' V l is not finite or not positive, which
-        includes a row of zeros.
+        One value for each row: the ratio, limited to between 1 and n - p,
+        and n - p where g' A g is exactly zero. NaN for a row whose variance
+        l' V l is not finite or not positive, which includes a row of
+        zeros, and for a row whose g' A g is not finite or is negative.
     negative, near_zero : int or None
         See _count_doubtful_eigenvalues. None when the Hessian could not be
         computed or has a value that is not finite; df is then NaN.
+    not_computed, at_lower_limit : int or None
+        How many rows are NaN because g' A g is not finite or is negative,
+        and how many had a ratio below 1 and are held at 1. None where the
+        two before them are None.
     """
     n = len(y)
     p = X.shape[1]
@@ -2201,7 +2230,7 @@ def _satterthwaite_df_and_hessian_counts(
         varpar_vcov = 2.0 * _inverse_of_positive_part(hessian)
     except Exception as e:
         warnings.warn(f"Failed to compute varpar_vcov: {e}", stacklevel=2)
-        return np.full(n_rows, np.nan), None, None
+        return np.full(n_rows, np.nan), None, None, None, None
 
     # The covariance of the coefficients, reusing the factors at the optimal
     # point, and its derivative in each variance parameter: once per feature.
@@ -2210,6 +2239,8 @@ def _satterthwaite_df_and_hessian_counts(
 
     # Compute df for each hypothesis
     df = np.zeros(n_rows)
+    not_computed = 0
+    at_lower_limit = 0
 
     for r in range(n_rows):
         row = rows[r]
@@ -2230,16 +2261,27 @@ def _satterthwaite_df_and_hessian_counts(
         # Var(l' V l) approx= grad' @ varpar_vcov @ grad
         var_var_r = grad_r @ varpar_vcov @ grad_r
 
-        # Satterthwaite df
-        if var_var_r > 1e-15:
-            df_r = 2 * var_r**2 / var_var_r
-        else:
-            df_r = np.inf
+        # A variance of the variance that is not finite, or is negative, is
+        # a failure of the calculation and not a number of degrees of freedom.
+        if not np.isfinite(var_var_r) or var_var_r < 0:
+            df[r] = np.nan
+            not_computed += 1
+            continue
 
-        # Apply lower and upper bounds
+        # The ratio. Its units cancel, so no limit is put on the denominator:
+        # exactly zero is the limit of no uncertainty in the variance.
+        if var_var_r == 0:
+            df_r = np.inf
+        else:
+            with np.errstate(over="ignore"):
+                df_r = 2 * var_r**2 / var_var_r
+
+        # Lower and upper limits, applied to the ratio
+        if df_r < 1.0:
+            at_lower_limit += 1
         df[r] = min(max(df_r, 1.0), n - p)
 
-    return df, negative, near_zero
+    return df, negative, near_zero, not_computed, at_lower_limit
 
 
 # =============================================================================
@@ -2296,6 +2338,36 @@ def _validate_theta_upper(theta_upper) -> None:
             "theta_upper must be a positive number, or infinity for no upper bound; "
             f"got {theta_upper!r}"
         )
+
+
+def _warn_of_missing_satterthwaite_df(results) -> None:
+    """
+    One warning for a call of fit_models(), if any fitted feature has a
+    coefficient whose Satterthwaite degrees of freedom are NaN.
+
+    A feature whose degrees of freedom are the Kenward-Roger ones is not
+    counted: its Satterthwaite values are not what is reported.
+    """
+    affected = 0
+    for result in results:
+        if result.error is not None or result.low_df or result.df_test is None:
+            continue
+        if result.ddf_method == "Kenward-Roger":
+            continue
+        if np.any(np.isnan(np.asarray(result.df_test, dtype=np.float64))):
+            affected += 1
+    if affected == 0:
+        return
+    verb = "has" if affected == 1 else "have"
+    warnings.warn(
+        f"fit_models: {affected} of {_count(len(results), 'feature')} {verb} a coefficient "
+        "whose Satterthwaite degrees of freedom could not be computed. Such a coefficient "
+        "has NaN for its degrees of freedom and its p-value; the estimate, its standard "
+        "error and the rest of the feature are reported, and the feature's status is "
+        "unchanged. 'df_not_computed' in fit.diagnostics counts the coefficients of a "
+        "feature whose variance of the variance was not finite or was negative.",
+        stacklevel=3,
+    )
 
 
 def _count(number: int, noun: str) -> str:
@@ -2999,12 +3071,16 @@ def fit_lmm(
     df_satterthwaite = None
     hessian_negative = None
     hessian_near_zero = None
+    df_not_computed = None
+    df_at_lower_limit = None
     if compute_satterthwaite:
         try:
             (
                 df_satterthwaite,
                 hessian_negative,
                 hessian_near_zero,
+                df_not_computed,
+                df_at_lower_limit,
             ) = _satterthwaite_df_and_hessian_counts(
                 y=y,
                 X=X,
@@ -3081,6 +3157,8 @@ def fit_lmm(
         boundary_rerun_kept=boundary_rerun_kept,
         hessian_negative=hessian_negative,
         hessian_near_zero=hessian_near_zero,
+        df_not_computed=df_not_computed,
+        df_at_lower_limit=df_at_lower_limit,
     )
 
     return LMMResult(
@@ -4061,6 +4139,8 @@ def fit_models(
         results[i] = fitted[j]
     for i, reason in not_fitted.items():
         results[i] = _failed_feature(n_samples, X.shape[1], Y[i], error=reason, mixed=Z is not None)
+
+    _warn_of_missing_satterthwaite_df(results)
 
     # Convert to DEFit if available
     if DEFit is not None:

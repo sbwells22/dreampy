@@ -103,6 +103,17 @@ These notes describe the development branch, `release/0.2.0`.
 - A fit can differ slightly between a single process and parallel workers.
 - A gene whose fit leaves fewer than one residual degree of freedom is not
   reported: it has the status `LOW_DF` and NaN for every statistic.
+- Satterthwaite degrees of freedom do not depend on the units of the
+  response or of a covariate, for a fit whose Hessian is positive definite.
+  Give the response on a log scale or one of similar size all the same: as
+  in lmerTest, a direction of the Hessian with an eigenvalue below 1e-8 is
+  left out, and for a response in the hundreds of thousands or more that
+  can be the direction of the residual variance. `hessian_negative` and
+  `hessian_near_zero` in `fit.diagnostics` count the directions left out.
+- A coefficient whose Satterthwaite degrees of freedom cannot be computed
+  has NaN for them and for its p-value, and `fit_models` warns once with
+  the number of such features. The feature keeps its status, estimates and
+  standard errors.
 
 **Reproducing dreamlet**
 

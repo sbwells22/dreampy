@@ -43,8 +43,7 @@ reference values hold for single coefficients and for which no reference
 with contrasts exists yet; that the degrees of freedom of the coefficients
 are unchanged by the rewrite of the calculation, which was compared between
 the code before and after and is not a test; a row, a covariate or a response
-on a very different scale, where the calculation's absolute limit on the
-variance of a variance, 1e-15, takes over and returns n - p.
+on a very different scale, which the tests of the calculation's units hold.
 """
 
 import warnings
