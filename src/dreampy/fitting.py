@@ -487,7 +487,16 @@ class LMMResult:
     # Residual degrees of freedom (n - p for Phase 1 minimal implementation)
 
     df_satterthwaite: np.ndarray | None = None
-    # (p,) Satterthwaite degrees of freedom per coefficient (if computed)
+    # (p,) Satterthwaite degrees of freedom per coefficient (if computed).
+    # With contrasts, (k + p,): those of the contrasts, then the coefficients.
+
+    contrast_estimate: np.ndarray | None = None
+    # (k,) the estimate of each contrast, l' beta. None without contrasts.
+
+    contrast_stdev_unscaled: np.ndarray | None = None
+    # (k,) sqrt(l' C l) for each contrast, with C the unscaled covariance of
+    # the coefficients, or the pseudoinverse stdev_unscaled came from where
+    # the cross-product could not be factorized. None without contrasts.
 
     # === Scalar accessors for k=1 backward compatibility ===
 
@@ -983,6 +992,56 @@ def _unscaled_covariance_from_factor(L_factor: np.ndarray, p: int) -> tuple[np.n
     cov_unscaled = L_inv.T @ L_inv
     cov_unscaled[np.diag_indices(p)] = diagonal
     return cov_unscaled, np.sqrt(diagonal)
+
+
+def _contrast_array(contrasts, p: int, function: str) -> np.ndarray | None:
+    """
+    The contrasts of a low-level call as a (p, k) array of floats, or None.
+
+    The low-level functions take matrices as they are given, as they take X
+    and Z: only the shape is checked. fit_models() checks contrasts in full.
+    """
+    if contrasts is None:
+        return None
+    array = np.asarray(contrasts, dtype=np.float64)
+    if array.ndim == 1:
+        array = array[:, np.newaxis]
+    if array.ndim != 2 or array.shape[0] != p:
+        raise ValueError(
+            f"{function}: contrasts has shape {np.shape(contrasts)}; it needs one row for each "
+            f"of the {p} coefficients and one column for each contrast."
+        )
+    return array
+
+
+def _contrast_stdev_unscaled(
+    contrasts: np.ndarray, cov_unscaled: np.ndarray, cross_product: np.ndarray
+) -> np.ndarray:
+    """
+    The unscaled standard deviation of each contrast, sqrt(l' C l).
+
+    C is the unscaled covariance of the coefficients. Where the
+    cross-product could not be factorized that matrix is NaN and the
+    standard deviations of the coefficients came from a pseudoinverse; those
+    of the contrasts then come from the same pseudoinverse. A quadratic form
+    that rounding leaves below zero is taken as zero.
+
+    Parameters
+    ----------
+    contrasts : np.ndarray (p, k)
+    cov_unscaled : np.ndarray (p, p)
+        The inverse of the cross-product, or NaN in every entry.
+    cross_product : np.ndarray (p, p)
+        X'WX for a fixed-effects fit, the downdated RXtRX for a mixed model.
+    """
+    covariance = cov_unscaled
+    if not np.all(np.isfinite(covariance)):
+        try:
+            covariance = np.linalg.pinv(cross_product)
+        except (LinAlgError, np.linalg.LinAlgError):
+            return np.full(contrasts.shape[1], np.nan)
+    quadratic = np.einsum("ik,ij,jk->k", contrasts, covariance, contrasts)
+    return np.sqrt(np.maximum(quadratic, 0.0))
 
 
 def compute_cov_unscaled_lmm(
@@ -2008,9 +2067,16 @@ def compute_satterthwaite_df_from_matrices(
     eps: float = 1e-4,
     precomputed: dict | None = None,
     cholesky_factors=None,
+    hypotheses: np.ndarray | None = None,
 ) -> np.ndarray:
     """
     Compute Satterthwaite df from pre-built matrices.
+
+    Without hypotheses, one value for each coefficient. With hypotheses, a
+    (r, p) array or one row of p weights on the coefficients, one value for
+    each row: the degrees of freedom of that linear combination, which is how
+    a contrast is tested. A row with one weight of 1 gives the value of its
+    coefficient.
 
     The count of doubtful eigenvalues of the Hessian, which fit_lmm() keeps
     in the record of a fit, is not returned here.
@@ -2076,8 +2142,9 @@ def compute_satterthwaite_df_from_matrices(
 
     Returns
     -------
-    df : np.ndarray (p,)
-        Satterthwaite degrees of freedom for each fixed effect coefficient.
+    df : np.ndarray (p,), or (r,) with hypotheses
+        Satterthwaite degrees of freedom for each fixed effect coefficient,
+        or for each row of hypotheses.
         NaN for a coefficient whose variance is not finite or not positive,
         or whose g' A g is not finite or is negative, and for every
         coefficient when the Hessian cannot be used.
@@ -2094,6 +2161,7 @@ def compute_satterthwaite_df_from_matrices(
         eps=eps,
         precomputed=precomputed,
         cholesky_factors=cholesky_factors,
+        hypotheses=hypotheses,
     )
     if not_computed:
         warnings.warn(
@@ -2440,7 +2508,7 @@ def _validate_theta_upper(theta_upper) -> None:
 def _warn_of_missing_satterthwaite_df(results) -> None:
     """
     One warning for a call of fit_models(), if any fitted feature has a
-    coefficient whose Satterthwaite degrees of freedom are NaN.
+    coefficient or contrast whose Satterthwaite degrees of freedom are NaN.
 
     A feature whose degrees of freedom are the Kenward-Roger ones is not
     counted: its Satterthwaite values are not what is reported.
@@ -2458,11 +2526,12 @@ def _warn_of_missing_satterthwaite_df(results) -> None:
     verb = "has" if affected == 1 else "have"
     warnings.warn(
         f"fit_models: {affected} of {_count(len(results), 'feature')} {verb} a coefficient "
-        "whose Satterthwaite degrees of freedom could not be computed. Such a coefficient "
-        "has NaN for its degrees of freedom and its p-value; the estimate, its standard "
+        "or contrast whose Satterthwaite degrees of freedom could not be computed. It has "
+        "NaN for its degrees of freedom and its p-value; the estimate, its standard "
         "error and the rest of the feature are reported, and the feature's status is "
-        "unchanged. 'df_not_computed' in fit.diagnostics counts the coefficients of a "
-        "feature whose variance of the variance was not finite or was negative.",
+        "unchanged. 'df_not_computed' in fit.diagnostics counts the coefficients and "
+        "contrasts of a feature whose variance of the variance was not finite or was "
+        "negative.",
         stacklevel=3,
     )
 
@@ -2693,9 +2762,15 @@ def fit_lmm(
     restart: bool = True,
     boundary_check: str = "step",
     theta_upper: float = np.inf,
+    contrasts: np.ndarray | None = None,
 ) -> LMMResult:
     """
     Fit a weighted linear mixed model with k>=1 random intercept terms.
+
+    With contrasts, a (p, k) array of weights on the coefficients, the result
+    also has the estimate and the unscaled standard deviation of each
+    contrast, and df_satterthwaite holds the degrees of freedom of the
+    contrasts and then those of the coefficients. The array is used as given.
 
     Model: y = Xβ + Z₁u₁ + Z₂u₂ + ... + ε
     where uᵢ ~ N(0, σ²ᵤᵢ I), ε ~ N(0, σ²ₑ W⁻¹)
@@ -3166,6 +3241,14 @@ def fit_lmm(
     # at optimal theta — reuse Cholesky factors
     cov_unscaled, stdev_unscaled = compute_cov_unscaled_lmm(factors, p)
 
+    # The contrasts: estimates and unscaled standard deviations
+    contrasts = _contrast_array(contrasts, p, "fit_lmm")
+    contrast_estimate = None
+    contrast_stdev_unscaled = None
+    if contrasts is not None:
+        contrast_estimate = contrasts.T @ beta
+        contrast_stdev_unscaled = _contrast_stdev_unscaled(contrasts, cov_unscaled, factors.RXtRX)
+
     # Residual degrees of freedom — reuse Cholesky factors
     try:
         df_resid = compute_rdf(
@@ -3208,10 +3291,15 @@ def fit_lmm(
                 eps=satterthwaite_eps,
                 precomputed=precomputed,
                 cholesky_factors=factors,
+                # The rows tested: each contrast, then each coefficient. The
+                # rows of the coefficients are computed as they are without
+                # contrasts.
+                hypotheses=None if contrasts is None else np.vstack([contrasts.T, np.eye(p)]),
             )
         except Exception as e:
             warnings.warn(f"Satterthwaite df computation failed: {e}", stacklevel=2)
-            df_satterthwaite = np.full(p, np.nan)
+            n_tested = p if contrasts is None else p + contrasts.shape[1]
+            df_satterthwaite = np.full(n_tested, np.nan)
 
     # Build OptimizationDiagnostics — minimal fields always, expensive fields gated
     elapsed = time.time() - start_time
@@ -3303,6 +3391,8 @@ def fit_lmm(
         cov_unscaled=cov_unscaled,
         df_resid=float(df_resid),
         df_satterthwaite=df_satterthwaite,
+        contrast_estimate=contrast_estimate,
+        contrast_stdev_unscaled=contrast_stdev_unscaled,
     )
 
 
@@ -3315,9 +3405,18 @@ def fit_lm(
     y: np.ndarray,
     X: np.ndarray,
     weights: np.ndarray | None = None,
+    contrasts: np.ndarray | None = None,
 ) -> LMMResult:
     """
     Fit a weighted linear model (no random effects).
+
+    With contrasts, a (p, k) array of weights on the coefficients, the result
+    also has the estimate of each contrast and its unscaled standard
+    deviation, sqrt(l' inv(X'WX) l), from this fit's own weights. limma's
+    contrasts.fit, which dream uses, combines the standard deviations of the
+    coefficients through the correlation matrix of the unweighted design and
+    is approximate when there are weights; the value here is exact. The
+    array is used as given.
 
     This is the primary fitting function for FE-only formulas (no random
     effects in the formula). It matches R's limma::lmFit() behavior:
@@ -3398,6 +3497,14 @@ def fit_lm(
         except (LinAlgError, np.linalg.LinAlgError):
             stdev_unscaled = np.full(p, np.nan)
 
+    # The contrasts: estimates and unscaled standard deviations
+    contrasts = _contrast_array(contrasts, p, "fit_lm")
+    contrast_estimate = None
+    contrast_stdev_unscaled = None
+    if contrasts is not None:
+        contrast_estimate = contrasts.T @ beta
+        contrast_stdev_unscaled = _contrast_stdev_unscaled(contrasts, cov_unscaled, XtWX)
+
     # Residual degrees of freedom
     df_resid = max(n - p, 0)
 
@@ -3448,6 +3555,8 @@ def fit_lm(
         cov_unscaled=cov_unscaled,
         df_resid=float(df_resid),
         df_satterthwaite=df_satterthwaite,
+        contrast_estimate=contrast_estimate,
+        contrast_stdev_unscaled=contrast_stdev_unscaled,
     )
 
 
@@ -3468,10 +3577,18 @@ def fit_gene(
     restart: bool = True,
     boundary_check: str = "step",
     theta_upper: float = np.inf,
+    contrasts: np.ndarray | None = None,
     **kwargs,
 ) -> FeatureFit:
     """
     Fit a single gene, dispatching to LMM or LM based on formula structure.
+
+    With contrasts, a (p, k) array of weights on the coefficients,
+    coefficients, stdev_unscaled and df_test of the result have k + p
+    entries: the contrasts, then the coefficients. cov_unscaled stays (p, p).
+    The array is used as given; fit_models() is where contrasts are checked.
+    Contrasts with Kenward-Roger are not yet available and raise
+    NotImplementedError.
 
     This is the interface used by parallel fitting. It handles:
     - Dispatch: Z determines LMM vs LM path
@@ -3561,6 +3678,11 @@ def fit_gene(
     # This is the single source of truth: the formula determines the path.
     is_lmm = Z is not None
 
+    contrasts = _contrast_array(contrasts, p, "fit_gene")
+    n_contrasts = 0 if contrasts is None else contrasts.shape[1]
+    if is_lmm and n_contrasts and _resolve_ddf(ddf, n) == "Kenward-Roger":
+        raise NotImplementedError(_KR_CONTRASTS_MESSAGE)
+
     # Handle weights: copy to avoid mutating caller's array
     if weights is None:
         w = np.ones(n)
@@ -3574,12 +3696,12 @@ def fit_gene(
         w = np.maximum(w, _WEIGHT_FLOOR)
         # No weight rescaling — matches R's lmFit which uses raw voom weights
 
-        result = fit_lm(y=y, X=X, weights=w)
+        result = fit_lm(y=y, X=X, weights=w, contrasts=contrasts)
 
         # FE path: classical df, no Satterthwaite/KR
         return FeatureFit(
-            coefficients=result.beta,
-            stdev_unscaled=result.stdev_unscaled,
+            coefficients=_contrasts_then(result.contrast_estimate, result.beta),
+            stdev_unscaled=_contrasts_then(result.contrast_stdev_unscaled, result.stdev_unscaled),
             sigma=result.sigma_e,
             df_resid=result.df_resid,
             converged=bool(result.converged),
@@ -3619,11 +3741,12 @@ def fit_gene(
             restart=restart,
             boundary_check=boundary_check,
             theta_upper=theta_upper,
+            contrasts=contrasts,
             **kwargs,
         )
 
     except Exception as e:
-        return _failed_feature(n, p, y, error=str(e), mixed=True)
+        return _failed_feature(n, p, y, error=str(e), mixed=True, n_contrasts=n_contrasts)
 
     # A fit that did not converge, or has no usable residual variance, is
     # returned with the numbers the fitter left. It is not adjusted further
@@ -3633,7 +3756,7 @@ def fit_gene(
     usable = bool(result.converged) and np.isfinite(result.sigma_e) and result.sigma_e > 0
 
     # Get base values from fit
-    stdev_unscaled = result.stdev_unscaled
+    stdev_unscaled = _contrasts_then(result.contrast_stdev_unscaled, result.stdev_unscaled)
     cov_unscaled = result.cov_unscaled
     df_satterthwaite = result.df_satterthwaite if usable else None
     ddf_method_used = effective_ddf if usable else None
@@ -3694,7 +3817,7 @@ def fit_gene(
     names = list(result.re_names)
     return FeatureFit(
         random_effects=_member_effects_by_grouping(result.b, block_sizes, names),
-        coefficients=result.beta,
+        coefficients=_contrasts_then(result.contrast_estimate, result.beta),
         stdev_unscaled=stdev_unscaled,
         sigma=result.sigma_e,
         df_resid=result.df_resid,
@@ -3726,17 +3849,34 @@ def _resolve_ddf(ddf: str | None, n_samples: int) -> str | None:
     return ddf
 
 
-def _failed_feature(n: int, p: int, y: np.ndarray, error: str, mixed: bool) -> FeatureFit:
+_KR_CONTRASTS_MESSAGE = (
+    "Contrasts with Kenward-Roger degrees of freedom are not yet available. Pass "
+    "ddf='Satterthwaite' to fit contrasts for a mixed model; ddf='adaptive' chooses "
+    "Kenward-Roger when there are fewer than 20 samples."
+)
+
+
+def _contrasts_then(of_contrasts: np.ndarray | None, of_coefficients: np.ndarray) -> np.ndarray:
+    """The values of the contrasts followed by those of the coefficients."""
+    if of_contrasts is None:
+        return of_coefficients
+    return np.concatenate([of_contrasts, of_coefficients])
+
+
+def _failed_feature(
+    n: int, p: int, y: np.ndarray, error: str, mixed: bool, n_contrasts: int = 0
+) -> FeatureFit:
     """
     The result of a feature that has no fit: the fitter raised an error, or
     fit_models() did not fit the feature or set its fit aside.
 
     Every number is NaN but the mean of the response, which describes the
-    data and not the fit.
+    data and not the fit. With contrasts the per-column vectors have an
+    entry for each contrast as well.
     """
     return FeatureFit(
-        coefficients=np.full(p, np.nan),
-        stdev_unscaled=np.full(p, np.nan),
+        coefficients=np.full(n_contrasts + p, np.nan),
+        stdev_unscaled=np.full(n_contrasts + p, np.nan),
         sigma=np.nan,
         df_resid=np.nan,
         converged=False,
@@ -3764,10 +3904,15 @@ def fit_genes_parallel(
     restart: bool = True,
     boundary_check: str = "step",
     theta_upper: float = np.inf,
+    contrasts: np.ndarray | None = None,
     **kwargs,
 ) -> list[FeatureFit]:
     """
     Fit gene models in parallel using joblib.
+
+    With contrasts, a (p, k) array of weights on the coefficients, every
+    result has the contrasts in front of the coefficients, as fit_gene()
+    describes. The array is used as given.
 
     Dispatches each gene to fit_gene(), which routes to fit_lmm (RE) or
     fit_lm (FE) based on Z. Weight rescaling convention is
@@ -3834,6 +3979,14 @@ def fit_genes_parallel(
     # Checked here, once, because fit_gene would otherwise raise in every worker.
     _validate_boundary_check(boundary_check)
     _validate_theta_upper(theta_upper)
+    contrasts = _contrast_array(contrasts, X.shape[1], "fit_genes_parallel")
+    if (
+        contrasts is not None
+        and contrasts.shape[1]
+        and Z is not None
+        and _resolve_ddf(ddf, Y.shape[1]) == "Kenward-Roger"
+    ):
+        raise NotImplementedError(_KR_CONTRASTS_MESSAGE)
 
     if not JOBLIB_AVAILABLE:
         raise ImportError(
@@ -3863,6 +4016,7 @@ def fit_genes_parallel(
             restart=restart,
             boundary_check=boundary_check,
             theta_upper=theta_upper,
+            contrasts=contrasts,
             **kwargs,
         )
         return i, result
@@ -3923,6 +4077,8 @@ def fit_models(
     on_redundant: str = "drop",
     theta_upper: float = np.inf,
     keep=None,
+    contrasts=None,
+    on_invalid: str = "raise",
 ) -> DEFit:
     """
     Fit gene-wise linear (mixed) models.
@@ -4045,6 +4201,48 @@ def fit_models(
         dp.fitted_values(); the path and the surface cannot. Always stored,
         and so not named here: the member effects, cov_unscaled, the weights
         if given, and the basic diagnostics of a mixed-model fit.
+    contrasts : dict or pandas.DataFrame, optional
+        Linear combinations of the coefficients to estimate and test with
+        the model. Default None: the coefficients alone. A dictionary from
+        the name of each contrast to an expression in the names of the
+        coefficients, such as {"late_vs_early": "stage_late - stage_early"},
+        or to a dictionary of weights, {"stage_late": 1, "stage_early": -1};
+        or a DataFrame from dp.make_contrasts(), coefficients by contrasts.
+        dp.coef_names() gives the names a formula produces. The contrasts
+        are checked against the design before any gene is fitted, as
+        dreampy.contrasts.check_contrasts describes.
+
+        The fit then holds the contrasts in front of the coefficients:
+        fit.test_names is the contrast names and then fit.coef_names, and
+        coefficients, stdev_unscaled, df_resid_test and every statistic
+        ebayes() adds have a column for each. fit.contrast_matrix
+        (n_coef, n_contrasts) and fit.contrast_names record what was
+        tested. coef_names, design_matrix, cov_unscaled and
+        model_coefficients describe the model and are unchanged, and the
+        columns of the coefficients are the same numbers as without
+        contrasts. A feature that has no fit is NaN in every column.
+
+        For each feature a contrast with weights l has the estimate
+        l' beta and the unscaled standard deviation sqrt(l' C l), with C
+        that feature's cov_unscaled. Its test degrees of freedom are n - p
+        for a fixed-effects model and, for a mixed model, the Satterthwaite
+        value of l, within the limits a coefficient's has. With weights
+        this standard deviation is exact for each feature; limma's
+        contrasts.fit, which dream uses, takes it from the correlation
+        matrix of the unweighted design and is approximate there, so a
+        weighted fixed-effects contrast differs from dream's in its
+        standard deviation and in what follows from it.
+
+        Mixed models: Satterthwaite only in this version.
+    on_invalid : {"raise", "skip"}
+        What to do with a contrast of a dictionary that names a coefficient
+        this model does not have. Default "raise": a ValueError. "skip": the
+        model is fitted without that contrast, and one ContrastWarning names
+        each contrast skipped and why. This is for fitting one dictionary
+        of contrasts to several models, some without every level. If every
+        contrast is skipped the fit is the fit without contrasts. Any other
+        fault in a contrast raises whatever on_invalid is, and so does any
+        fault in a DataFrame.
 
     Raises
     ------
@@ -4058,6 +4256,14 @@ def fit_models(
         it has a diagnostics name and the model fitted has no random effect,
         which includes a model whose random effects the design removed; or
         if it has "diagnostics_surface" and the model has more than one.
+    TypeError, ValueError
+        Before any gene is fitted: whatever dreampy.contrasts.check_contrasts
+        raises for the contrasts, and a ValueError if on_invalid is not
+        "raise" or "skip".
+    NotImplementedError
+        Before any gene is fitted: if contrasts are given for a mixed model
+        whose degrees of freedom would be Kenward-Roger, which includes
+        ddf="adaptive" with fewer than 20 samples. Pass ddf="Satterthwaite".
     ValueError
         Before any gene is fitted, and the same for a formula with and
         without a random effect: if Y is not two-dimensional or has a value
@@ -4129,6 +4335,11 @@ def fit_models(
     # The names to keep: checked here, and against the model once its design
     # is known, in both cases before anything is fitted.
     kept = _names_to_keep(keep, "fit_models", _KEEP_OF_FIT_MODELS)
+    if not isinstance(on_invalid, str) or on_invalid not in ("raise", "skip"):
+        raise ValueError(
+            f"Unknown on_invalid={on_invalid!r}. Use 'raise' to stop on a contrast that names a "
+            "coefficient this model does not have, or 'skip' to fit without that contrast."
+        )
 
     # Import types module (avoid circular import)
     try:
@@ -4226,6 +4437,24 @@ def fit_models(
         sample_names=adata.obs.index if is_anndata else None,
     )
     _check_keep_against_design(kept, design, "fit_models")
+
+    # The contrasts: checked against the design before anything is fitted.
+    # None when none were given, and when every one was skipped.
+    contrast_frame = None
+    if contrasts is not None:
+        from .contrasts import check_contrasts
+
+        contrast_frame = check_contrasts(contrasts, design, on_invalid=on_invalid, stacklevel=3)
+    if (
+        contrast_frame is not None
+        and design.is_mixed
+        and _resolve_ddf(ddf, n_samples) == "Kenward-Roger"
+    ):
+        raise NotImplementedError(_KR_CONTRASTS_MESSAGE)
+    contrast_matrix = None if contrast_frame is None else contrast_frame.to_numpy(dtype=float)
+    contrast_names = None if contrast_frame is None else list(contrast_frame.columns)
+    n_contrasts = 0 if contrast_matrix is None else contrast_matrix.shape[1]
+
     # Copies, so that nothing in the fitting code can write to the design.
     X = np.array(design.X)
     coef_names = list(design.coef_names)
@@ -4265,6 +4494,7 @@ def fit_models(
             restart=restart,
             boundary_check=boundary_check,
             theta_upper=theta_upper,
+            contrasts=contrast_matrix,
             **(
                 {
                     "diagnostics_path": "diagnostics_path" in kept,
@@ -4286,7 +4516,12 @@ def fit_models(
         for j, result in enumerate(fitted):
             if _has_no_residual_df(result):
                 failed = _failed_feature(
-                    n_samples, X.shape[1], Y[to_fit[j]], error=_NO_RESIDUAL_DF_MESSAGE, mixed=True
+                    n_samples,
+                    X.shape[1],
+                    Y[to_fit[j]],
+                    error=_NO_RESIDUAL_DF_MESSAGE,
+                    mixed=True,
+                    n_contrasts=n_contrasts,
                 )
                 failed.diagnostics = result.diagnostics
                 failed.low_df = True
@@ -4297,7 +4532,9 @@ def fit_models(
     for j, i in enumerate(to_fit):
         results[i] = fitted[j]
     for i, reason in not_fitted.items():
-        results[i] = _failed_feature(n_samples, X.shape[1], Y[i], error=reason, mixed=Z is not None)
+        results[i] = _failed_feature(
+            n_samples, X.shape[1], Y[i], error=reason, mixed=Z is not None, n_contrasts=n_contrasts
+        )
 
     _warn_of_missing_satterthwaite_df(results)
 
@@ -4323,6 +4560,8 @@ def fit_models(
             assay_name=assay_name,
             design=design,
             ddf_method=_resolve_ddf(ddf, n_samples) if Z is not None else None,
+            contrast_matrix=contrast_matrix,
+            contrast_names=contrast_names,
         )
         # The outputs asked for are those the functions of model_outputs give
         # for this fit, so that stored and computed values are the same numbers.

@@ -61,6 +61,11 @@ def get_results(
         - str: coefficient name (e.g., "treatment", "diagnosis_dcm")
         - list: multiple coefficients
         Default: all non-intercept coefficients.
+        On a fit with contrasts a name is a contrast or a coefficient, any
+        name in fit.test_names, and an index is a position in
+        fit.test_names, where the contrasts come first. The default then
+        returns every contrast as well as every non-intercept coefficient;
+        name the contrast you want.
     assay_name : str, optional
         Assay name to include in results. If None and fit.assay_name is set,
         uses fit.assay_name. If both are None, assay column is omitted.
@@ -175,7 +180,10 @@ def get_results(
     sigma = fit.sigma
     df_residual = fit.df_resid_eb  # Base df (may be overridden by df_total)
     gene_names = fit.gene_names
-    coef_names = fit.coef_names
+    # The tested columns: the contrasts, if the fit has any, then the
+    # coefficients. `coef` selects among them by name or by position.
+    coef_names = list(fit.test_names) if fit.test_names is not None else list(fit.coef_names)
+    n_contrasts = len(coef_names) - len(fit.coef_names)
 
     # Optional fields - may be None if eBayes not applied or weights not estimated
     ave_expr = fit.ave_expr if fit.ave_expr is not None and fit.ave_expr.size > 0 else None
@@ -209,6 +217,7 @@ def get_results(
         lods=lods,
         z_std=z_std,
         coef=coef,
+        n_contrasts=n_contrasts,
         assay_name=assay_name,
         number=number,
         adjust_method=adjust_method,
@@ -237,6 +246,7 @@ def _get_results_arrays(
     sort_by: str = "p",
     p_value: float = 1.0,
     lfc: float = 0.0,
+    n_contrasts: int = 0,
 ) -> pd.DataFrame:
     """
     Extract differentially expressed genes (low-level array interface).
@@ -305,7 +315,7 @@ def _get_results_arrays(
     n_genes, n_coef = coefficients.shape
 
     # Resolve coefficient selection
-    coef_indices = _resolve_coef(coef, coef_names, n_coef)
+    coef_indices = _resolve_coef(coef, coef_names, n_coef, n_contrasts)
 
     # Handle df_residual shape
     # Can be (n_genes,) or (n_genes, n_coef)
@@ -594,10 +604,21 @@ def get_results_multi_assay(
 # =============================================================================
 
 
+def _not_a_tested_column(name: str, coef_names: list[str], n_contrasts: int) -> ValueError:
+    """The error for a name that is neither a contrast nor a coefficient of the fit."""
+    if n_contrasts:
+        return ValueError(
+            f"Coefficient '{name}' not found. Contrasts: {list(coef_names[:n_contrasts])}. "
+            f"Coefficients: {list(coef_names[n_contrasts:])}"
+        )
+    return ValueError(f"Coefficient '{name}' not found. Available: {coef_names}")
+
+
 def _resolve_coef(
     coef: int | str | list | None,
     coef_names: list[str],
     n_coef: int,
+    n_contrasts: int = 0,
 ) -> list[int]:
     """
     Resolve coefficient specification to list of indices.
@@ -645,7 +666,7 @@ def _resolve_coef(
     if isinstance(coef, str):
         if coef in coef_names:
             return [coef_names.index(coef)]
-        raise ValueError(f"Coefficient '{coef}' not found. Available: {coef_names}")
+        raise _not_a_tested_column(coef, coef_names, n_contrasts)
 
     if isinstance(coef, (list, tuple)):
         indices = []
@@ -658,7 +679,7 @@ def _resolve_coef(
                 if c in coef_names:
                     indices.append(coef_names.index(c))
                 else:
-                    raise ValueError(f"Coefficient '{c}' not found. Available: {coef_names}")
+                    raise _not_a_tested_column(c, coef_names, n_contrasts)
             else:
                 raise ValueError(f"Invalid coefficient type: {type(c)}")
         return indices

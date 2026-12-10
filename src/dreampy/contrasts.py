@@ -227,7 +227,9 @@ def make_contrasts(
     return result
 
 
-def check_contrasts(contrasts, design: Design) -> pd.DataFrame:
+def check_contrasts(
+    contrasts, design: Design, on_invalid: str = "raise", stacklevel: int = 2
+) -> pd.DataFrame | None:
     """
     Contrasts as a checked matrix for a design.
 
@@ -241,12 +243,24 @@ def check_contrasts(contrasts, design: Design) -> pd.DataFrame:
         column for each contrast. The rows may be in any order.
     design : Design
         The design the contrasts are for.
+    on_invalid : {"raise", "skip"}
+        What to do with a contrast of a dictionary that names a coefficient
+        this design does not have, as happens when one set of contrasts is
+        used for several assays and a level is absent from one of them.
+        "raise", the default, stops. "skip" leaves that contrast out, with one
+        ContrastWarning that names every contrast left out and the
+        coefficient it lacked. Every other fault of a contrast is an error
+        under either value. A DataFrame is a matrix for one design: its row
+        labels must be this design's coefficients under either value.
+    stacklevel : int
+        Where the warnings point: 2 is the caller of this function.
 
     Returns
     -------
-    pd.DataFrame
+    pd.DataFrame or None
         A new DataFrame of floating-point weights, rows in the order of the
-        design's coefficients and columns in the order given.
+        design's coefficients and columns in the order given. None when
+        on_invalid="skip" left no contrast.
 
     Raises
     ------
@@ -256,7 +270,8 @@ def check_contrasts(contrasts, design: Design) -> pd.DataFrame:
         column name that is not text or a column that does not hold real
         numbers (a boolean or object column does not).
     ValueError
-        For a dictionary, as make_contrasts(). For a DataFrame: no columns; a
+        If on_invalid is neither "raise" nor "skip". For a dictionary, as
+        make_contrasts(). For a DataFrame: no columns; a
         column name that is empty, is given twice or is the name of a
         coefficient; a row label that is not a coefficient (with the design's
         message when that column was removed from the design) or is given
@@ -275,11 +290,27 @@ def check_contrasts(contrasts, design: Design) -> pd.DataFrame:
         raise TypeError(
             f"check_contrasts: design must be a dreampy Design; got {type(design).__name__}."
         )
+    if not isinstance(on_invalid, str) or on_invalid not in ("raise", "skip"):
+        raise ValueError(
+            f"Unknown on_invalid={on_invalid!r}. Use 'raise' to stop on a contrast that names a "
+            "coefficient this model does not have, or 'skip' to leave that contrast out."
+        )
     if isinstance(contrasts, pd.DataFrame):
         return _from_frame(contrasts, design)
     if isinstance(contrasts, dict):
-        result = _from_dictionary(contrasts, design)
-        _warn_about(result, design, stacklevel=3)
+        skipped: dict[str, str] | None = {} if on_invalid == "skip" else None
+        result = _from_dictionary(contrasts, design, skipped=skipped)
+        if skipped:
+            reasons = " ".join(f"'{name}': {reason}" for name, reason in skipped.items())
+            left = "none is left" if result is None else f"{result.shape[1]} left"
+            warnings.warn(
+                f"Skipped {len(skipped)} of {len(contrasts)} contrasts that name a coefficient "
+                f"this model does not have ({left}). {reasons}",
+                ContrastWarning,
+                stacklevel=stacklevel,
+            )
+        if result is not None:
+            _warn_about(result, design, stacklevel=stacklevel + 1)
         return result
     raise TypeError(
         "contrasts must be a dictionary by contrast name or a DataFrame with a row for each "
@@ -324,15 +355,19 @@ def _quoted(names) -> str:
     return ", ".join(f"'{name}'" for name in names)
 
 
+class _NotACoefficient(ValueError):
+    """A contrast names something that is not a coefficient of the design."""
+
+
 def _not_a_coefficient(name, design: Design, where: str) -> ValueError:
     """The error for a name that is not a coefficient of the design."""
     if isinstance(name, str) and name in design.dropped:
-        return ValueError(
+        return _NotACoefficient(
             f"{where}: '{name}' is not a coefficient of the model, because it was removed "
             f"from the design. {design.dropped[name]}"
         )
     shown = f"'{name}'" if isinstance(name, str) else repr(name)
-    return ValueError(
+    return _NotACoefficient(
         f"{where}: {shown} is not a coefficient of the model. The coefficients are "
         f"{_quoted(design.coef_names)}. A name that is not a valid identifier is written "
         "between backticks in an expression."
@@ -502,8 +537,17 @@ def _weights_of_dictionary(given: dict, design: Design, where: str) -> dict[str,
     return weights
 
 
-def _from_dictionary(contrasts: dict, design: Design) -> pd.DataFrame:
-    """The matrix of a dictionary of contrasts, checked. Issues no warning."""
+def _from_dictionary(
+    contrasts: dict, design: Design, skipped: dict[str, str] | None = None
+) -> pd.DataFrame | None:
+    """
+    The matrix of a dictionary of contrasts, checked. Issues no warning.
+
+    With `skipped` a dictionary, a contrast that names something that is not
+    a coefficient of the design is left out and its message put there under
+    its name; None is returned when none is left. Without it such a contrast
+    raises.
+    """
     if not contrasts:
         raise ValueError("contrasts holds no contrast: the dictionary is empty.")
     _check_names(list(contrasts), design)
@@ -511,20 +555,28 @@ def _from_dictionary(contrasts: dict, design: Design) -> pd.DataFrame:
     columns = {}
     for name, value in contrasts.items():
         where = f"Contrast '{name}'"
-        if isinstance(value, str):
-            weights = _weights_of_expression(value, design, where)
-        elif isinstance(value, dict):
-            weights = _weights_of_dictionary(value, design, where)
-        else:
-            raise TypeError(
-                f"{where} must be an expression or a dictionary of weights by coefficient "
-                f"name; got {type(value).__name__}."
-            )
+        try:
+            if isinstance(value, str):
+                weights = _weights_of_expression(value, design, where)
+            elif isinstance(value, dict):
+                weights = _weights_of_dictionary(value, design, where)
+            else:
+                raise TypeError(
+                    f"{where} must be an expression or a dictionary of weights by coefficient "
+                    f"name; got {type(value).__name__}."
+                )
+        except _NotACoefficient as error:
+            if skipped is None:
+                raise
+            skipped[name] = str(error)
+            continue
         column = np.zeros(len(design.coef_names))
         for coefficient, weight in weights.items():
             column[positions[coefficient]] = weight
         _refuse_all_zero(name, column)
         columns[name] = column
+    if not columns:
+        return None
     return pd.DataFrame(columns, index=list(design.coef_names), dtype=float)
 
 

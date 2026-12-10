@@ -470,6 +470,27 @@ class DEFit:
                 f"test_names must end with coef_names: {list(self.test_names)} "
                 f"against {list(self.coef_names)}"
             )
+        # Contrasts, when the fit names them: the first columns, in order,
+        # with one column of contrast_matrix for each.
+        if self.contrast_names is not None:
+            n_contrasts = len(self.contrast_names)
+            if list(self.test_names[:n_contrasts]) != list(self.contrast_names) or (
+                n_test != n_contrasts + n_coef
+            ):
+                raise ValueError(
+                    f"test_names must be contrast_names followed by coef_names: "
+                    f"{list(self.test_names)} against {list(self.contrast_names)} and "
+                    f"{list(self.coef_names)}"
+                )
+            if self.contrast_matrix is None or np.shape(self.contrast_matrix) != (
+                n_coef,
+                n_contrasts,
+            ):
+                raise ValueError(
+                    f"contrast_matrix shape {np.shape(self.contrast_matrix)} != "
+                    f"({n_coef}, {n_contrasts}): one row for each coefficient and one column "
+                    "for each contrast"
+                )
 
         # Validate shapes if arrays are populated
         if self.coefficients.size > 0 and self.coefficients.shape != (n_genes, n_test):
@@ -945,6 +966,8 @@ def create_de_fit_from_results(
     assay_name: str | None = None,
     design: Any = None,
     ddf_method: str | None = None,
+    contrast_matrix: np.ndarray | None = None,
+    contrast_names: list[str] | None = None,
 ) -> DEFit:
     """
     Create DEFit from the per-feature results of fit_genes_parallel().
@@ -993,10 +1016,25 @@ def create_de_fit_from_results(
     n_genes = len(gene_results)
     n_coef = len(coef_names)
 
+    # The tested columns: the contrasts, if any, then the coefficients.
+    if (contrast_matrix is None) != (contrast_names is None):
+        raise ValueError("contrast_matrix and contrast_names are given together or not at all.")
+    if contrast_matrix is not None:
+        contrast_matrix = np.array(contrast_matrix, dtype=np.float64)
+        contrast_names = [str(name) for name in contrast_names]
+        if contrast_matrix.shape != (n_coef, len(contrast_names)):
+            raise ValueError(
+                f"contrast_matrix has shape {contrast_matrix.shape}; with {n_coef} coefficients "
+                f"and {len(contrast_names)} contrast names it needs ({n_coef}, "
+                f"{len(contrast_names)})."
+            )
+    test_names = [*(contrast_names or []), *coef_names]
+    n_test = len(test_names)
+
     # Allocate arrays. Numeric arrays start as NaN, so a position that no
     # result fills can never be read as a number.
-    coefficients = np.full((n_genes, n_coef), np.nan)
-    stdev_unscaled = np.full((n_genes, n_coef), np.nan)
+    coefficients = np.full((n_genes, n_test), np.nan)
+    stdev_unscaled = np.full((n_genes, n_test), np.nan)
     sigma = np.full(n_genes, np.nan)
     ave_expr = np.full(n_genes, np.nan)
     fit_status = np.zeros(n_genes, dtype=np.int32)
@@ -1037,8 +1075,8 @@ def create_de_fit_from_results(
 
         su = result.stdev_unscaled
         if su is not None and len(su) > 0:
-            # su shorter than n_coef should not happen; what is missing stays NaN
-            n_to_copy = min(len(su), n_coef)
+            # su shorter than n_test should not happen; what is missing stays NaN
+            n_to_copy = min(len(su), n_test)
             stdev_unscaled[i, :n_to_copy] = su[:n_to_copy]
 
         if cov_unscaled is not None and result.cov_unscaled is not None:
@@ -1086,11 +1124,11 @@ def create_de_fit_from_results(
     # Test degrees of freedom from the results that have them
     df_satterthwaite_dict: dict[str, np.ndarray] | None = None
     if any(result.df_test is not None for result in gene_results):
-        df_satterthwaite_dict = {coef_names[j]: np.full(n_genes, np.nan) for j in range(n_coef)}
+        df_satterthwaite_dict = {test_names[j]: np.full(n_genes, np.nan) for j in range(n_test)}
         for i, result in enumerate(gene_results):
             if result.df_test is not None:
-                for j in range(min(len(result.df_test), n_coef)):
-                    df_satterthwaite_dict[coef_names[j]][i] = result.df_test[j]
+                for j in range(min(len(result.df_test), n_test)):
+                    df_satterthwaite_dict[test_names[j]][i] = result.df_test[j]
 
     # The method for the assay. fit_models() gives the one asked for. A
     # caller that gives none gets the first one a result names, as in 0.1.2.
@@ -1108,9 +1146,9 @@ def create_de_fit_from_results(
 
     # df_resid_test: the test degrees of freedom if there are any, else df_resid_eb
     if df_satterthwaite_dict is not None:
-        df_resid_test = np.column_stack([df_satterthwaite_dict[coef] for coef in coef_names])
+        df_resid_test = np.column_stack([df_satterthwaite_dict[name] for name in test_names])
     else:
-        df_resid_test = np.tile(df_resid_eb[:, np.newaxis], (1, n_coef))
+        df_resid_test = np.tile(df_resid_eb[:, np.newaxis], (1, n_test))
 
     # Mask failed genes. A fit that did not converge, or that has no usable
     # residual variance, can still carry numbers. They are not estimates, so
@@ -1145,6 +1183,9 @@ def create_de_fit_from_results(
         formula=formula,
         design_matrix=design_matrix,
         coef_names=coef_names,
+        test_names=test_names,
+        contrast_matrix=contrast_matrix,
+        contrast_names=contrast_names,
         coefficients=coefficients,
         stdev_unscaled=stdev_unscaled,
         cov_unscaled=cov_unscaled,

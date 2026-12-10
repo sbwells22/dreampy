@@ -115,6 +115,40 @@ These notes describe the development branch, `release/0.2.0`.
   the number of such features. The feature keeps its status, estimates and
   standard errors.
 
+**Contrasts**
+
+- `fit_models(..., contrasts=...)` estimates and tests linear combinations of
+  the coefficients with the model:
+
+  ```python
+  dp.coef_names("~ stage + age + (1|donor)", metadata)
+  # ['(Intercept)', 'stage_early', 'stage_late', 'age']
+  fit = dp.fit_models(
+      pb,
+      "~ stage + age + (1|donor)",
+      ddf="Satterthwaite",
+      contrasts={"late_vs_early": "stage_late - stage_early"},
+  )
+  results = dp.get_results(dp.ebayes(fit), coef="late_vs_early")
+  ```
+
+  `dp.make_contrasts` builds and checks the same contrasts without fitting,
+  and with `pairwise="stage"` generates every pair of levels.
+- The contrasts come first in `fit.test_names` and in the columns of
+  `coefficients`, `stdev_unscaled`, `t` and the rest; the coefficients follow,
+  with the numbers they have without contrasts.
+- For a mixed model, contrasts need `ddf="Satterthwaite"` in this version.
+  The default, `"adaptive"`, chooses Kenward-Roger below 20 samples, and
+  contrasts with Kenward-Roger raise an error.
+- With precision weights, the standard error of a contrast in a
+  fixed-effects model is computed exactly, from each gene's own weights.
+  limma, and dream through it, uses an approximation there, so dreampy's
+  standard error, t and p-value for a weighted fixed-effects contrast are
+  not dream's. The estimates are the same.
+- `on_invalid="skip"` fits without a contrast that names a coefficient the
+  model lacks, with a warning, which is for looping one set of contrasts
+  over cell types where a level may be absent.
+
 **Reproducing dreamlet**
 
 - `estimate_weights` and `fit_models` use REML by default. dreamlet fits the

@@ -10,9 +10,9 @@ a patch release (0.x.y) contains fixes only.
 ## [Unreleased]
 
 Work towards 0.2.0, the release in which the public API changes. The entries
-below cover what is built so far on the branch `release/0.2.0`; contrasts, the
-reworked `get_results` and the `verbose` flag are still to come and are not
-listed. Several changes alter results. Read "Breaking changes" and "Behaviour
+below cover what is built so far on the branch `release/0.2.0`; contrasts
+with Kenward-Roger, the reworked `get_results` and the `verbose` flag are
+still to come and are not listed. Several changes alter results. Read "Breaking changes" and "Behaviour
 changes" before upgrading.
 
 To reproduce the fitting of 0.1.2, pass `restart=False`,
@@ -260,8 +260,57 @@ Mixed-model fits:
 
 ### Added
 
+- `fit_models(..., contrasts=, on_invalid="raise")`: contrasts are fitted
+  with the model, for fixed-effects models and for mixed models with
+  Satterthwaite degrees of freedom.
+  ([#2](https://github.com/sbwells22/dreampy/issues/2),
+  [#3](https://github.com/sbwells22/dreampy/issues/3)) `contrasts` is a
+  dictionary by contrast name, as `dp.make_contrasts` takes, or the DataFrame
+  it returns, and is checked against the design before any gene is fitted.
+  The fit holds the contrasts in front of the coefficients, as dream does:
+  `fit.test_names` is the contrast names and then `coef_names`, and
+  `coefficients`, `stdev_unscaled`, `df_resid_test` and every statistic
+  `ebayes` adds have a column for each. `fit.contrast_matrix` and
+  `fit.contrast_names` record what was tested. `coef_names`,
+  `design_matrix`, `cov_unscaled` and `model_coefficients` are unchanged,
+  and the coefficient columns, the prior and `s2_post` are the same numbers
+  as without contrasts. `dp.get_results(fit, coef="late_vs_early")` returns
+  the table of a contrast; a contrast is asked for by name or by its
+  position in `test_names`.
+  - For each feature a contrast with weights l has the estimate l'β, the
+    unscaled standard deviation sqrt(l'Cl) from that feature's
+    `cov_unscaled`, and test degrees of freedom of n − p for a fixed-effects
+    model or the Satterthwaite value of l for a mixed model, within the
+    limits a coefficient's has.
+  - **With weights, the standard error of a fixed-effects contrast differs
+    from dream's, and dreampy's is the exact one.** limma's `contrasts.fit`,
+    which dream uses, takes the standard deviation of a contrast from the
+    correlation matrix of the unweighted design for every gene, which is
+    exact only when a gene's weights are equal. dreampy computes it from
+    each gene's own weights. On the Design D reference, with weights between
+    0.5 and 2.5, dream's value is 1.2% from the exact one at the median and
+    15% at most; t, the p-value and the log-odds of the contrast differ
+    accordingly. Estimates, and everything about the coefficients, agree.
+    Without weights the two agree to rounding.
+    `validation/python/limma_contrast_approximation.py` shows the size of
+    the difference for other spreads of weights.
+  - `on_invalid="skip"` fits without a contrast of a dictionary that names a
+    coefficient the model does not have, with one `ContrastWarning`, for
+    fitting one set of contrasts to several assays; if every contrast is
+    skipped the fit is the fit without contrasts. Any other fault raises,
+    and a DataFrame is always checked strictly.
+  - A feature with no fit, failed or `LOW_DF`, is NaN in every column.
+  - Contrasts for a mixed model whose degrees of freedom would be
+    Kenward-Roger, which includes `ddf="adaptive"` with fewer than 20
+    samples, raise `NotImplementedError` for now; pass `ddf="Satterthwaite"`.
+  - `fit_gene`, `fit_genes_parallel`, `fit_lm` and `fit_lmm` take `contrasts`
+    as a (p, k) array, used as given, and
+    `compute_satterthwaite_df_from_matrices` takes `hypotheses`, rows of
+    weights on the coefficients, and returns the degrees of freedom of each.
+  - `dreampy.contrasts.check_contrasts` takes `on_invalid` and returns `None`
+    when every contrast was skipped.
 - `dp.make_contrasts` and `dp.coef_names`: contrasts can be built and
-  checked. Fitting with them is not in this entry and comes next.
+  checked.
   `dp.coef_names(formula, metadata)` gives the coefficient names of a model
   before any fit. `dp.make_contrasts(formula, metadata, contrasts=None,
   pairwise=None)` returns a DataFrame with a row for each coefficient and a
