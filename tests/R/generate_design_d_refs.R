@@ -15,7 +15,7 @@
 # cycles through 0, 0.3, 0.6 and 1.0 and the batch standard deviation through
 # 0, 0.4, 0.8, 0 and 0.6, so fits at the boundary are expected.
 #
-# Nine configurations:
+# Ten configurations:
 #
 #   fixed_unweighted        36 samples  ~ stage + age
 #   fixed_weighted          36 samples  the same, with precision weights
@@ -26,13 +26,22 @@
 #   one_kr_unweighted       18 samples  ~ stage + age + (1 | donor)
 #   one_kr_weighted         18 samples  the same, with precision weights
 #   two_kr_unweighted       18 samples  ~ stage + age + (1 | donor) + (1 | batch)
+#   one_kr_collinear        18 samples  ~ age + age_shadow + (1 | donor)
+#
+# The last is there for one purpose: to make dream go back from Kenward-Roger
+# to Satterthwaite. age_shadow is age plus noise of one part in ten thousand
+# of its spread, a different value in every sample, so the two coefficients
+# are almost perfectly correlated and the adjusted covariance matrix is badly
+# conditioned. It is fitted for the 40 first genes only, without weights, with
+# two contrasts of its own: age_sum, age + age_shadow, which the data
+# determine well, and age_difference, age - age_shadow, which they do not.
 #
 # The mixed models are fitted by REML. Those of 36 samples ask dream for
 # Satterthwaite degrees of freedom and those of 18 for Kenward-Roger; the
 # method is given to dream by name each time and is never left to its
 # "adaptive" rule.
 #
-# Three contrasts. With an intercept the coefficients are (Intercept),
+# Three contrasts for the nine first configurations. With an intercept the coefficients are (Intercept),
 # stageearly, stagelate and age:
 #
 #   late_vs_early        stagelate - stageearly
@@ -76,10 +85,11 @@
 # Files written, in tests/data/dream_reference/:
 #   design_d_expression.csv    genes in rows, the 36 samples in columns
 #   design_d_weights.csv       the same shape: the precision weights as given
-#   design_d_metadata.csv      sample, donor, batch, stage, age, in_small
-#   design_d_contrasts.csv     model, contrast, coefficient, weight: the two
-#                              contrast matrices, as makeContrastsDream made
-#                              them
+#   design_d_metadata.csv      sample, donor, batch, stage, age, age_shadow,
+#                              in_small
+#   design_d_contrasts.csv     model, contrast, coefficient, weight: the
+#                              contrast matrix of each of the three models, as
+#                              makeContrastsDream made it
 #   design_d_fit.csv           one row per configuration, gene and column:
 #                              kind (contrast or coefficient), estimate,
 #                              stdev_unscaled, df_residual, df_total, t,
@@ -90,7 +100,9 @@
 #   design_d_cov.csv           one row per configuration, gene and kind (vcov
 #                              or vcov_adj): the upper triangle of the
 #                              covariance matrix of the coefficients, from the
-#                              direct lmer fit. Mixed models only
+#                              direct lmer fit, in columns named by the two
+#                              coefficients. Mixed models only. A column that
+#                              is not of a configuration's model is NA there
 #   design_d_scalars.csv       configuration, key, value
 #   design_d_conditions.csv    one row per warning: step, kind, message
 #   design_d_provenance.csv    key and value
@@ -374,6 +386,23 @@ weights <- matrix(runif(n_genes * n_samples, min = 0.5, max = 2.5),
                   dimnames = list(gene_names, sample_names))
 stopifnot(all(is.finite(weights)), all(weights > 0))
 
+# A second covariate that is almost age: age plus noise of one part in ten
+# thousand of the spread of age, different in every sample. Drawn after
+# everything else, so that the values above do not depend on it.
+shadow_relative_noise <- 1e-4
+metadata$age_shadow <- metadata$age +
+  shadow_relative_noise * stats::sd(metadata$age) * rnorm(n_samples, mean = 0, sd = 1)
+shadow_correlation <- stats::cor(metadata$age[in_small], metadata$age_shadow[in_small])
+if (!(shadow_correlation > 0.999999 && shadow_correlation < 1)) {
+  stop("age_shadow is meant to be almost, and not exactly, age. Correlation: ",
+       sprintf("%.17g", shadow_correlation))
+}
+X_shadow <- model.matrix(~ age + age_shadow, metadata[in_small, , drop = FALSE])
+if (qr(X_shadow, tol = 1e-7)$rank != ncol(X_shadow)) {
+  stop("The design of ~ age + age_shadow is meant to be of full rank at a tolerance of 1e-7.")
+}
+n_genes_collinear <- 40
+
 # ---------------------------------------------------------------------------
 # The configurations and the contrasts
 # ---------------------------------------------------------------------------
@@ -396,12 +425,14 @@ configurations <- list(
   list(name = "one_kr_weighted", formula_text = "~ stage + age + (1 | donor)",
        small = TRUE, weighted = TRUE, ddf = "Kenward-Roger", model = "intercept"),
   list(name = "two_kr_unweighted", formula_text = "~ stage + age + (1 | donor) + (1 | batch)",
-       small = TRUE, weighted = FALSE, ddf = "Kenward-Roger", model = "intercept")
+       small = TRUE, weighted = FALSE, ddf = "Kenward-Roger", model = "intercept"),
+  list(name = "one_kr_collinear", formula_text = "~ age + age_shadow + (1 | donor)",
+       small = TRUE, weighted = FALSE, ddf = "Kenward-Roger", model = "collinear",
+       n_genes = n_genes_collinear)
 )
 config_names <- vapply(configurations, function(config) config$name, character(1))
 stopifnot(!anyDuplicated(config_names))
 
-contrast_names <- c("late_vs_early", "disease_vs_control", "late_vs_ten_years")
 models <- list(
   intercept = list(
     formula_text = "~ stage + age",
@@ -430,18 +461,34 @@ models <- list(
       disease_vs_control = c(-1, 0.5, 0.5, 0),
       late_vs_ten_years = c(-1, 0, 1, -10)
     )
+  ),
+  collinear = list(
+    formula_text = "~ age + age_shadow",
+    coef_names = c("(Intercept)", "age", "age_shadow"),
+    expressions = c(
+      age_sum = "age + age_shadow",
+      age_difference = "age - age_shadow"
+    ),
+    expected = cbind(
+      age_sum = c(0, 1, 1),
+      age_difference = c(0, 1, -1)
+    )
   )
 )
+# The contrasts of the nine first configurations, by name.
+contrast_names <- c("late_vs_early", "disease_vs_control", "late_vs_ten_years")
+stopifnot(identical(names(models$intercept$expressions), contrast_names),
+          identical(names(models$no_intercept$expressions), contrast_names))
 
-# The two contrast matrices, made once by makeContrastsDream from the
-# fixed-effects formula of each model and checked against the weights written
+# The contrast matrix of each model, made once by makeContrastsDream from the
+# fixed-effects formula of the model and checked against the weights written
 # out by hand above. The same matrix is given to every configuration of its
 # model: the coefficients of a mixed model are those of its fixed part.
 cat("Contrasts\n")
 contrast_matrices <- list()
 for (model_name in names(models)) {
   model <- models[[model_name]]
-  stopifnot(identical(names(model$expressions), contrast_names))
+  model_contrast_names <- names(model$expressions)
   L <- run_step(
     paste0("makeContrastsDream:", model_name),
     makeContrastsDream(as.formula(model$formula_text), metadata, contrasts = model$expressions)
@@ -453,7 +500,7 @@ for (model_name in names(models)) {
          paste(rownames(L), collapse = ", "), ". Expected: ",
          paste(model$coef_names, collapse = ", "))
   }
-  if (!identical(colnames(L), contrast_names)) {
+  if (!identical(colnames(L), model_contrast_names)) {
     stop("The columns of the contrast matrix of '", model_name, "' are: ",
          paste(colnames(L), collapse = ", "))
   }
@@ -462,7 +509,7 @@ for (model_name in names(models)) {
     stop("The contrast matrix of '", model_name, "' is not the one written by hand: ",
          "largest difference ", difference)
   }
-  dimnames(L) <- list(model$coef_names, contrast_names)
+  dimnames(L) <- list(model$coef_names, model_contrast_names)
   contrast_matrices[[model_name]] <- L
 }
 
@@ -506,6 +553,17 @@ upper_values <- function(m) {
   out
 }
 
+# Stack data frames whose columns differ: every column of any of them, NA
+# where a frame does not have it.
+rbind_fill <- function(frames) {
+  all_names <- unique(unlist(lapply(frames, names)))
+  filled <- lapply(frames, function(frame) {
+    for (name in setdiff(all_names, names(frame))) frame[[name]] <- NA_character_
+    frame[, all_names, drop = FALSE]
+  })
+  do.call(rbind, filled)
+}
+
 # ---------------------------------------------------------------------------
 # Fit every configuration
 # ---------------------------------------------------------------------------
@@ -522,17 +580,25 @@ add_scalar <- function(configuration, key, value) {
 }
 kept <- list()  # estimates and standard deviations, for the checks after the loop
 
+n_genes_all <- n_genes
+gene_names_all <- gene_names
+
 for (config in configurations) {
   model <- models[[config$model]]
   coef_names <- model$coef_names
+  L <- contrast_matrices[[config$model]]
+  # Inside this loop the contrasts and the genes are those of the
+  # configuration: the last one has its own contrasts and fewer genes.
+  contrast_names <- colnames(L)
   column_names <- c(contrast_names, coef_names)
   column_kind <- c(rep("contrast", length(contrast_names)), rep("coefficient", length(coef_names)))
-  L <- contrast_matrices[[config$model]]
   is_mixed <- !is.na(config$ddf)
+  n_genes <- if (is.null(config$n_genes)) n_genes_all else config$n_genes
+  gene_names <- gene_names_all[seq_len(n_genes)]
   keep_samples <- if (config$small) in_small else rep(TRUE, n_samples)
   md <- metadata[keep_samples, , drop = FALSE]
-  Y <- expression[, keep_samples, drop = FALSE]
-  W <- if (config$weighted) weights[, keep_samples, drop = FALSE] else NULL
+  Y <- expression[gene_names, keep_samples, drop = FALSE]
+  W <- if (config$weighted) weights[gene_names, keep_samples, drop = FALSE] else NULL
   form <- as.formula(config$formula_text)
 
   cat("\n", config$name, ": ", n_genes, " genes, ", ncol(Y), " samples, ",
@@ -666,6 +732,7 @@ for (config in configurations) {
 
   add_scalar(config$name, "formula", config$formula_text)
   add_scalar(config$name, "n_samples", ncol(Y))
+  add_scalar(config$name, "n_genes", n_genes)
   add_scalar(config$name, "weighted", config$weighted)
   add_scalar(config$name, "ddf", if (is_mixed) config$ddf else "none")
   add_scalar(config$name, "s2_prior", num17(s2_prior))
@@ -736,34 +803,46 @@ for (config in configurations) {
       )
 
       if (is_kr) {
-        V_adj <- run_step(paste0(step, ":vcovAdj"),
-                          as.matrix(pbkrtest::vcovAdj(gene_fit, details = 0)), quiet = TRUE)
-        dimnames(V_adj) <- list(coef_names, coef_names)
-        cov_values[[length(cov_values) + 1]] <- data.frame(
-          configuration = config$name, gene = gene_names[g], kind = "vcov_adj",
-          t(setNames(num17(upper_values(V_adj)), upper_names(coef_names))),
-          stringsAsFactors = FALSE, check.names = FALSE
+        # An adjusted matrix that cannot be computed is recorded and is not a
+        # reason to stop: the collinear configuration is there to strain it.
+        V_adj <- tryCatch(
+          as.matrix(pbkrtest::vcovAdj(gene_fit, details = 0)),
+          error = function(e) {
+            record_condition(paste0(step, ":vcovAdj"), "error", conditionMessage(e))
+            NULL
+          }
         )
-        # The rule dream applies to the adjusted matrix (its eval_contrasts):
-        # back to Satterthwaite when kappa() is above 1e6 or an eigenvalue is
-        # not above 1e-8.
-        kr_kappa[g] <- kappa(V_adj)
-        eigenvalues <- eigen(V_adj, only.values = TRUE)$values
-        kr_min_eigenvalue[g] <- min(Re(eigenvalues))
-        kr_fallback[g] <- (kr_kappa[g] > 1e6) || !all(Re(eigenvalues) > 1e-8)
-        # Which matrix gives the standard deviations dream returned for the
-        # coefficients.
-        dream_sd <- stdev_unscaled[g, coef_names] * sigma[g]
-        gap_adjusted <- max(abs(sqrt(diag(V_adj)) - dream_sd) / dream_sd)
-        gap_unadjusted <- max(abs(sqrt(diag(V)) - dream_sd) / dream_sd)
-        kr_used[g] <- if (!is.finite(gap_adjusted) || !is.finite(gap_unadjusted)) {
-          "not_finite"
-        } else if (gap_adjusted <= 1e-4 && gap_adjusted <= gap_unadjusted) {
-          "adjusted"
-        } else if (gap_unadjusted <= 1e-4) {
-          "unadjusted"
+        if (is.null(V_adj)) {
+          kr_used[g] <- "vcov_adj_error"
         } else {
-          "neither"
+          dimnames(V_adj) <- list(coef_names, coef_names)
+          cov_values[[length(cov_values) + 1]] <- data.frame(
+            configuration = config$name, gene = gene_names[g], kind = "vcov_adj",
+            t(setNames(num17(upper_values(V_adj)), upper_names(coef_names))),
+            stringsAsFactors = FALSE, check.names = FALSE
+          )
+          # The rule dream applies to the adjusted matrix (its eval_contrasts):
+          # back to Satterthwaite when kappa() is above 1e6 or an eigenvalue is
+          # not above 1e-8.
+          kr_kappa[g] <- kappa(V_adj)
+          eigenvalues <- Re(eigen(V_adj, only.values = TRUE)$values)
+          kr_min_eigenvalue[g] <- min(eigenvalues)
+          kr_fallback[g] <- isTRUE(kr_kappa[g] > 1e6) || !isTRUE(all(eigenvalues > 1e-8))
+          # Which matrix gives the standard deviations dream returned for the
+          # coefficients.
+          dream_sd <- stdev_unscaled[g, coef_names] * sigma[g]
+          gap_adjusted <- suppressWarnings(max(abs(sqrt(diag(V_adj)) - dream_sd) / dream_sd))
+          gap_unadjusted <- max(abs(sqrt(diag(V)) - dream_sd) / dream_sd)
+          kr_used[g] <- if (!is.finite(gap_unadjusted)) {
+            "not_finite"
+          } else if (is.finite(gap_adjusted) && gap_adjusted <= 1e-4 &&
+                     gap_adjusted <= gap_unadjusted) {
+            "adjusted"
+          } else if (gap_unadjusted <= 1e-4) {
+            "unadjusted"
+          } else {
+            "neither"
+          }
         }
       }
     }
@@ -809,20 +888,32 @@ for (config in configurations) {
       record_condition(paste0(config$name, ":lmer"), "warning", message_text)
     }
     if (is_kr) {
-      used <- table(factor(kr_used, levels = c("adjusted", "unadjusted", "neither", "not_finite")))
-      add_scalar(config$name, "n_kr_fallback_by_rule", sum(kr_fallback))
-      for (level in names(used)) {
+      used_levels <- c("adjusted", "unadjusted", "neither", "not_finite", "vcov_adj_error")
+      used <- vapply(used_levels, function(level) sum(kr_used == level, na.rm = TRUE), numeric(1))
+      n_fallback <- sum(kr_fallback, na.rm = TRUE)
+      finite_kappa <- kr_kappa[is.finite(kr_kappa)]
+      known_eigenvalue <- kr_min_eigenvalue[is.finite(kr_min_eigenvalue)]
+      largest_kappa <- if (length(finite_kappa) > 0) max(finite_kappa) else NA_real_
+      smallest_eigenvalue <- if (length(known_eigenvalue) > 0) min(known_eigenvalue) else NA_real_
+      add_scalar(config$name, "n_kr_fallback_by_rule", n_fallback)
+      for (level in used_levels) {
         add_scalar(config$name, paste0("n_kr_dream_used_", level), used[[level]])
       }
-      add_scalar(config$name, "max_kr_kappa", num17(max(kr_kappa)))
-      add_scalar(config$name, "min_kr_eigenvalue", num17(min(kr_min_eigenvalue)))
-      cat("  Kenward-Roger: back to Satterthwaite by dream's rule for ", sum(kr_fallback),
+      add_scalar(config$name, "n_kr_kappa_not_finite", sum(!is.finite(kr_kappa)))
+      add_scalar(config$name, "max_finite_kr_kappa", num17(largest_kappa))
+      add_scalar(config$name, "min_kr_eigenvalue", num17(smallest_eigenvalue))
+      cat("  Kenward-Roger: back to Satterthwaite by dream's rule for ", n_fallback,
           " genes; dream's standard deviations are those of the adjusted matrix for ",
           used[["adjusted"]], ", of the unadjusted for ", used[["unadjusted"]],
-          ", of neither for ", used[["neither"]], "\n", sep = "")
-      cat("  largest kappa of an adjusted matrix ", num17(max(kr_kappa)),
-          ", smallest eigenvalue ", num17(min(kr_min_eigenvalue)), "\n", sep = "")
-      disagree <- sum((kr_used == "unadjusted") != kr_fallback)
+          ", of neither for ", used[["neither"]], "; no adjusted matrix for ",
+          used[["vcov_adj_error"]], "\n", sep = "")
+      cat("  largest finite kappa of an adjusted matrix ", num17(largest_kappa),
+          " (", sum(!is.finite(kr_kappa)), " not finite), smallest eigenvalue ",
+          num17(smallest_eigenvalue), "\n", sep = "")
+      # Where the rule computed here says one thing and the standard
+      # deviations dream returned say another.
+      known <- !is.na(kr_fallback) & kr_used %in% c("adjusted", "unadjusted")
+      disagree <- sum((kr_used[known] == "unadjusted") != kr_fallback[known])
       add_scalar(config$name, "n_kr_rule_and_dream_disagree", disagree)
       if (disagree > 0) {
         message_text <- paste0(disagree, " genes where the rule computed here and the matrix ",
@@ -836,6 +927,11 @@ for (config in configurations) {
   gene_rows[[length(gene_rows) + 1]] <- gene_df
   kept[[config$name]] <- list(estimate = estimate, stdev_unscaled = stdev_unscaled)
 }
+
+# Outside the loop the names mean what they meant before it.
+n_genes <- n_genes_all
+gene_names <- gene_names_all
+contrast_names <- names(models$intercept$expressions)
 
 # ---------------------------------------------------------------------------
 # Checks across configurations
@@ -923,6 +1019,7 @@ write.csv(matrix_frame(weights), file.path(out_dir, "design_d_weights.csv"),
 metadata_df <- data.frame(
   sample = sample_names, donor = metadata$donor, batch = metadata$batch,
   stage = metadata$stage, age = num17(metadata$age),
+  age_shadow = num17(metadata$age_shadow),
   in_small = as.character(in_small),
   stringsAsFactors = FALSE
 )
@@ -944,7 +1041,7 @@ write.csv(do.call(rbind, contrast_frames), file.path(out_dir, "design_d_contrast
 
 write.csv(do.call(rbind, fit_rows), file.path(out_dir, "design_d_fit.csv"), row.names = FALSE)
 write.csv(do.call(rbind, gene_rows), file.path(out_dir, "design_d_gene.csv"), row.names = FALSE)
-write.csv(do.call(rbind, cov_rows), file.path(out_dir, "design_d_cov.csv"), row.names = FALSE)
+write.csv(rbind_fill(cov_rows), file.path(out_dir, "design_d_cov.csv"), row.names = FALSE)
 write.csv(do.call(rbind, scalar_rows), file.path(out_dir, "design_d_scalars.csv"),
           row.names = FALSE)
 
@@ -961,7 +1058,9 @@ provenance <- data.frame(
   key = c("variancepartition_version", "lme4_version", "lmertest_version",
           "pbkrtest_version", "matrix_version", "limma_version", "r_version",
           "platform", "script", "environment_file", "reml", "seed",
-          "n_genes", "n_samples", "n_samples_small", "reference_stage",
+          "n_genes", "n_samples", "n_samples_small", "n_genes_collinear",
+          "age_shadow_relative_noise", "age_shadow_correlation_with_age_small",
+          "reference_stage",
           "configurations", "contrasts", "direct_fit_second_run",
           "direct_fit_weights_rescaled_to_mean_one"),
   value = c(
@@ -980,6 +1079,9 @@ provenance <- data.frame(
     as.character(n_genes),
     as.character(n_samples),
     as.character(n_samples_small),
+    as.character(n_genes_collinear),
+    sprintf("%.17g", shadow_relative_noise),
+    sprintf("%.17g", shadow_correlation),
     stage_levels[1],
     paste(config_names, collapse = ";"),
     paste(contrast_names, collapse = ";"),

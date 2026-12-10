@@ -22,7 +22,8 @@ validation/
 │   ├── preprocess_wells2025.py
 │   ├── validate_perez2022.py
 │   ├── validate_wells2025.py
-│   └── sensitivity_perez2022.py
+│   ├── sensitivity_perez2022.py
+│   └── limma_contrast_approximation.py
 ├── R/
 │   ├── reference_perez2022.R
 │   └── reference_wells2025.R
@@ -102,6 +103,30 @@ python validation/python/sensitivity_perez2022.py
 ```
 
 Re-runs the full dreampy pipeline excluding the 50 ImmVar control donors, then computes per-celltype concordance metrics (logFC correlation, t-stat correlation, Jaccard overlap of FDR < 0.05 gene sets) against the full-cohort results from Step 4. Produces `sensitivity_concordance_report.csv`.
+
+## Standalone scripts
+
+These need no data and no R, and are not part of the workflow above.
+
+### Contrast standard errors with weights: limma and the exact value
+
+```bash
+python validation/python/limma_contrast_approximation.py
+```
+
+Needs numpy only; it does not import dreampy. For a fixed-effects model with precision weights, limma's `contrasts.fit` (which dream uses for fixed-effects models) gives the standard error of a contrast from each feature's own coefficient standard errors and one correlation matrix shared by all features, that of the design without weights. limma's help page describes the result as approximate when there are weights and the design is not orthogonal. dreampy computes the value from each feature's own weighted design, which is exact. The estimate of a contrast is the same in both; its standard error, and so its t-statistic and p-value, can differ.
+
+The script prints how far limma's value is from the exact one for the design `~ stage + age` (36 samples) and random weights of increasing range. Output with seed 11, 200 features and three contrasts:
+
+| Weights | Median | 95th percentile | Largest |
+|---|---|---|---|
+| equal | 0.00% | 0.00% | 0.0% |
+| uniform, 0.9 to 1.1 | 0.17% | 0.71% | 1.6% |
+| uniform, 0.5 to 2.5 | 1.17% | 4.76% | 15.4% |
+| log-uniform, 0.1 to 10 | 3.78% | 14.50% | 49.1% |
+| log-uniform, 0.01 to 100 | 6.04% | 25.77% | 187.5% |
+
+The script's version of `contrasts.fit` was checked against R once, on weights uniform between 0.5 and 2.5: R gave a median of 1.19% and a largest of 15.1%. The weights are random draws, not voom weights; the size of the difference on real data has not been measured. Without weights the two agree to rounding. Contrasts for mixed models do not go through `contrasts.fit` and are not affected.
 
 ## Validation Strategy
 
