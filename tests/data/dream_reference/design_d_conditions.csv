@@ -1,0 +1,5 @@
+"step","kind","message"
+"makeContrastsDream:intercept","warning","Each contrast should sum to 0.
+  Not satisified for contrasts: disease_vs_control, late_vs_ten_years"
+"makeContrastsDream:no_intercept","warning","Each contrast should sum to 0.
+  Not satisified for contrasts: late_vs_ten_years"
