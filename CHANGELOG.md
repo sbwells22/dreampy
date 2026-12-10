@@ -260,6 +260,31 @@ Mixed-model fits:
 
 ### Added
 
+- `dp.make_contrasts` and `dp.coef_names`: contrasts can be built and
+  checked. Fitting with them is not in this entry and comes next.
+  `dp.coef_names(formula, metadata)` gives the coefficient names of a model
+  before any fit. `dp.make_contrasts(formula, metadata, contrasts=None,
+  pairwise=None)` returns a DataFrame with a row for each coefficient and a
+  column for each contrast; a design can be given in place of the formula and
+  metadata. `contrasts` is a dictionary by contrast name, each value an
+  expression (`"stage_late - stage_early"`, `"(a + b) / 2 - c"`) or a
+  dictionary of weights by coefficient name. An expression is parsed, never
+  evaluated as code: coefficient names, numbers, `+ - * /`, parentheses and a
+  minus sign, linear in the coefficients. A name that is not a valid
+  identifier is written between backticks, as in
+  `` "`stage_late-MS` - `(Intercept)`" ``. `pairwise` names a categorical
+  fixed variable, or a list of them, and generates every level against every
+  earlier level, named `late_vs_early` for late minus early, with or without
+  an intercept in the formula. Refused, each with a message that says what to
+  change: a name that is not a coefficient, a column the design removed, a
+  contrast with every weight zero, and a contrast with the name of a
+  coefficient or of another contrast. A contrast with one non-zero weight,
+  and in a model without an intercept one whose weights do not sum to zero,
+  is built with a `dp.ContrastWarning`. A weight counts as zero below
+  `sqrt(eps) * max(1, largest absolute weight)`, which for weights no larger
+  than one is the tolerance of `variancePartition::makeContrastsDream`.
+- `Design.factor_levels`: the levels of each categorical fixed variable of a
+  design, the reference level included, which has no column.
 - `FeatureFit`, the typed result of fitting one feature, exported from
   `dreampy`.
 - `DEFit` fields: `test_names`, the names of the columns of the per-column

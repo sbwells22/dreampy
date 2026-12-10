@@ -65,6 +65,11 @@ Formula and design:
     Design                   The design: matrices, column names, grouping members
     DesignWarning            Warning category for a rewritten or weak design
 
+Contrasts:
+    coef_names               The coefficient names of a model, before any fit
+    make_contrasts           Build a matrix of contrasts for a model
+    ContrastWarning          Warning category for a contrast that may not be meant
+
 Types:
     DEFit                    Fitted model container
     DEResult                 Fits of several assays, by name
@@ -74,6 +79,7 @@ Types:
 
 __version__ = "0.1.2"
 
+from .contrasts import ContrastWarning, coef_names, make_contrasts
 from .de_types import DEFit, DEResult, FeatureFit, FitStatus
 from .design import Design, DesignWarning, build_design
 from .ebayes import ebayes
@@ -91,6 +97,7 @@ from .pseudobulk import aggregate_pseudobulk
 from .results import get_results, get_results_multi_assay
 
 __all__ = [
+    "ContrastWarning",
     "DEFit",
     "DEResult",
     "Design",
@@ -102,6 +109,7 @@ __all__ = [
     "__version__",
     "aggregate_pseudobulk",
     "build_design",
+    "coef_names",
     "compute_tmm_factors",
     "ebayes",
     "estimate_weights",
@@ -113,6 +121,7 @@ __all__ = [
     "get_results",
     "get_results_multi_assay",
     "log2cpm",
+    "make_contrasts",
     "partial_residuals",
     "residuals",
     "validate_formula",

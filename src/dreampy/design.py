@@ -353,6 +353,14 @@ class Design:
         Whether the design has a random effect.
     on_redundant : str
         The setting the design was built with.
+    factor_levels : mapping of str to tuple
+        For each categorical or text fixed variable with a column in the
+        design, its levels in the order of the coding; the variables are in
+        the order of the formula. Labels keep the type they have in the
+        metadata. Under reference coding the first level is the reference,
+        which has no column, so the variable has one more level than columns.
+        A level whose column was removed as redundant is not listed. Empty
+        when the design has no such variable.
     """
 
     formula: Formula
@@ -372,6 +380,7 @@ class Design:
     dropped: Mapping[str, str]
     is_mixed: bool
     on_redundant: str
+    factor_levels: Mapping[str, tuple]
 
     def __repr__(self) -> str:
         random = "" if not self.is_mixed else f", random effects: {list(self.grouping_names)}"
@@ -759,7 +768,34 @@ def _build(formula, metadata, on_redundant: str) -> Design:
         dropped=MappingProxyType(dict(run.dropped)),
         is_mixed=bool(kept_groups),
         on_redundant=on_redundant,
+        factor_levels=_factor_levels(metadata, kept_fixed, names_written, coef_names),
     )
+
+
+def _factor_levels(
+    metadata: pd.DataFrame, kept_fixed: list[str], names_written: list[str], coef_names: tuple
+) -> Mapping[str, tuple]:
+    """
+    The levels of each categorical fixed variable that has a column in the design.
+
+    A level is listed when it has a column, or when it is the reference: the
+    first level of a variable that was coded without a column for it. A level
+    whose column was removed is not listed.
+    """
+    levels_of: dict[str, tuple] = {}
+    for variable in kept_fixed:
+        column = metadata[variable]
+        if _is_numeric(column):
+            continue
+        levels, _ = _levels_and_codes(column)
+        in_design = []
+        for position, level in enumerate(levels):
+            name = f"{variable}_{level}"
+            is_reference = position == 0 and name not in names_written
+            if is_reference or name in coef_names:
+                in_design.append(level)
+        levels_of[variable] = tuple(in_design)
+    return MappingProxyType(levels_of)
 
 
 # =============================================================================
