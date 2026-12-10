@@ -53,7 +53,12 @@ The rules tested here:
         the order of the coefficients; what is refused. A DataFrame is checked
         for errors only and warns about nothing: what make_contrasts returns
         passes through without a warning.
-    13. The arguments themselves.
+    13. The arguments themselves. Metadata passed with a design is a
+        ValueError, as it is from fit_models and estimate_weights.
+    14. on_redundant, on make_contrasts and coef_names, as on the functions
+        that fit: "raise" makes every removal from the formula an error, with
+        the message the design would have stored; an unknown value is refused;
+        with a design the setting has no effect, because nothing is built.
 
 Not covered here: fitting with contrasts; a contrast that is valid for one
 assay and not for another; interactions; a categorical variable that keeps
@@ -228,7 +233,7 @@ def test_coef_names_needs_metadata_with_a_formula():
 
 
 def test_coef_names_refuses_metadata_with_a_design(with_intercept, metadata):
-    with pytest.raises(TypeError, match="metadata"):
+    with pytest.raises(ValueError, match="metadata"):
         dp.coef_names(with_intercept, metadata)
 
 
@@ -1237,7 +1242,7 @@ def test_a_formula_needs_metadata():
 
 
 def test_a_design_refuses_metadata(with_intercept, metadata):
-    with pytest.raises(TypeError, match="metadata"):
+    with pytest.raises(ValueError, match="metadata"):
         dp.make_contrasts(with_intercept, metadata, contrasts=TWO)
 
 
@@ -1256,3 +1261,76 @@ def test_the_warnings_of_the_design_are_issued_once(metadata):
     with pytest.warns(dp.DesignWarning) as caught:
         dp.make_contrasts("~ stage + age + age_doubled", metadata, contrasts=TWO)
     assert sum("age_doubled" in str(w.message) for w in caught) == 1
+
+
+# =============================================================================
+# 14. on_redundant
+# =============================================================================
+
+REWRITTEN = "~ stage + age + age_doubled"
+
+
+def _builders():
+    return [
+        pytest.param(
+            lambda *a, **k: dp.make_contrasts(*a, contrasts=TWO, **k), id="make_contrasts"
+        ),
+        pytest.param(lambda *a, **k: dp.coef_names(*a, **k), id="coef_names"),
+    ]
+
+
+@pytest.mark.parametrize("build", _builders())
+def test_on_redundant_raise_refuses_a_formula_that_would_be_rewritten(metadata, build):
+    stored = _design(REWRITTEN, metadata).dropped["age_doubled"]
+    with pytest.raises(ValueError) as raised:
+        build(REWRITTEN, metadata, on_redundant="raise")
+    assert stored in str(raised.value)
+
+
+@pytest.mark.parametrize("build", _builders())
+def test_on_redundant_raise_changes_nothing_where_nothing_is_redundant(metadata, build):
+    strict = _strictly(build, WITH_INTERCEPT, metadata, on_redundant="raise")
+    usual = _strictly(build, WITH_INTERCEPT, metadata)
+    if isinstance(usual, pd.DataFrame):
+        pd.testing.assert_frame_equal(strict, usual)
+    else:
+        assert strict == usual
+
+
+@pytest.mark.parametrize("build", _builders())
+def test_on_redundant_drop_is_the_default(metadata, build):
+    named = _quietly(build, REWRITTEN, metadata, on_redundant="drop")
+    usual = _quietly(build, REWRITTEN, metadata)
+    if isinstance(usual, pd.DataFrame):
+        pd.testing.assert_frame_equal(named, usual)
+    else:
+        assert named == usual
+
+
+@pytest.mark.parametrize("build", _builders())
+@pytest.mark.parametrize("value", ["warn", "Drop", "", None, True], ids=repr)
+def test_an_unknown_value_of_on_redundant_is_refused(metadata, build, value):
+    with pytest.raises(ValueError, match="on_redundant"):
+        build(WITH_INTERCEPT, metadata, on_redundant=value)
+
+
+@pytest.mark.parametrize("build", _builders())
+def test_with_a_design_on_redundant_has_no_effect(metadata, build):
+    design = _design(REWRITTEN, metadata)
+    assert "age_doubled" in design.dropped
+    strict = _strictly(build, design, on_redundant="raise")
+    usual = _strictly(build, design)
+    if isinstance(usual, pd.DataFrame):
+        pd.testing.assert_frame_equal(strict, usual)
+    else:
+        assert strict == usual
+
+
+def test_on_redundant_raise_with_pairwise(metadata):
+    with pytest.raises(ValueError, match="age_doubled"):
+        dp.make_contrasts(REWRITTEN, metadata, pairwise="stage", on_redundant="raise")
+
+
+def test_on_redundant_is_given_by_name(metadata):
+    with pytest.raises(TypeError):
+        dp.make_contrasts(WITH_INTERCEPT, metadata, TWO, None, "raise")

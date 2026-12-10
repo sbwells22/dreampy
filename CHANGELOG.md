@@ -266,7 +266,8 @@ Mixed-model fits:
   before any fit. `dp.make_contrasts(formula, metadata, contrasts=None,
   pairwise=None)` returns a DataFrame with a row for each coefficient and a
   column for each contrast; a design can be given in place of the formula and
-  metadata. `contrasts` is a dictionary by contrast name, each value an
+  metadata, and both functions take `on_redundant` as the fitting functions
+  do. `contrasts` is a dictionary by contrast name, each value an
   expression (`"stage_late - stage_early"`, `"(a + b) / 2 - c"`) or a
   dictionary of weights by coefficient name. An expression is parsed, never
   evaluated as code: coefficient names, numbers, `+ - * /`, parentheses and a

@@ -15,7 +15,7 @@
 # cycles through 0, 0.3, 0.6 and 1.0 and the batch standard deviation through
 # 0, 0.4, 0.8, 0 and 0.6, so fits at the boundary are expected.
 #
-# Ten configurations:
+# Eleven configurations:
 #
 #   fixed_unweighted        36 samples  ~ stage + age
 #   fixed_weighted          36 samples  the same, with precision weights
@@ -27,22 +27,48 @@
 #   one_kr_weighted         18 samples  the same, with precision weights
 #   two_kr_unweighted       18 samples  ~ stage + age + (1 | donor) + (1 | batch)
 #   one_kr_collinear        18 samples  ~ age + age_shadow + (1 | donor)
+#   one_kr_months           18 samples  ~ stage + age_months + (1 | donor)
 #
-# The last is there for one purpose: to make dream go back from Kenward-Roger
-# to Satterthwaite. age_shadow is age plus noise of one part in ten thousand
-# of its spread, a different value in every sample, so the two coefficients
-# are almost perfectly correlated and the adjusted covariance matrix is badly
-# conditioned. It is fitted for the 40 first genes only, without weights, with
-# two contrasts of its own: age_sum, age + age_shadow, which the data
-# determine well, and age_difference, age - age_shadow, which they do not.
+# The last two are there to make dream go back from Kenward-Roger to
+# Satterthwaite, each for a different reason.
+#
+# one_kr_collinear: age_shadow is age plus noise of two parts in a thousand of
+# its spread, a different value in every sample, so the two coefficients are
+# almost perfectly correlated. The noise is chosen to fall between two limits.
+# dream refuses a mixed model whose coefficient correlation matrix has a
+# kappa() above 1e8 (its checkModelStatus): with noise of one part in ten
+# thousand that was 7e9 and every gene was refused. dream leaves
+# Kenward-Roger where the adjusted covariance matrix has a kappa() above 1e6.
+# With this noise the correlation matrix is expected between about 2e5 and
+# 2e7, rising with the donor variance, so some genes keep Kenward-Roger and
+# others do not. It is fitted for the 40 first genes only, without weights,
+# with two contrasts of its own: age_sum, age + age_shadow, which the data
+# determine well, and age_difference, age - age_shadow, which they do not. A
+# gene dream refuses is recorded and left out; the script does not stop.
+#
+# one_kr_months: one_kr_unweighted again, the same genes and samples, with age
+# in months (age_months = 12 * age) in place of age in years. The model is the
+# same model and every test statistic of a contrast should be the same. The
+# correlation matrix of the coefficients does not change with the unit; the
+# covariance matrix does, and dream's rule is applied to the covariance
+# matrix. From the adjusted matrices of one_kr_unweighted, rescaled, kappa()
+# is expected between about 2.6e6 and 4.4e6 for every gene, above dream's
+# limit of 1e6, where in years it is between 1.9e4 and 3.2e4. The comparison
+# of the two configurations is printed and recorded.
+#
+# Why months and not days: lme4 warns when a numeric column of the design has
+# a standard deviation above 1e3 or below 1e-3 (its checkScaleX), and dream
+# stops on that warning ("Initial model failed"). Age in days has a standard
+# deviation of about 6,900 here and was refused; in months it is about 226.
 #
 # The mixed models are fitted by REML. Those of 36 samples ask dream for
 # Satterthwaite degrees of freedom and those of 18 for Kenward-Roger; the
 # method is given to dream by name each time and is never left to its
 # "adaptive" rule.
 #
-# Three contrasts for the nine first configurations. With an intercept the coefficients are (Intercept),
-# stageearly, stagelate and age:
+# Three contrasts for the nine first configurations and for one_kr_months. With
+# an intercept the coefficients are (Intercept), stageearly, stagelate and
+# age:
 #
 #   late_vs_early        stagelate - stageearly
 #   disease_vs_control   (stageearly + stagelate) / 2
@@ -54,6 +80,9 @@
 #   late_vs_early        stagelate - stageearly
 #   disease_vs_control   (stageearly + stagelate) / 2 - stagecontrol
 #   late_vs_ten_years    stagelate - stagecontrol - 10 * age
+#
+# In one_kr_months the third is written stagelate - 120 * age_months, which
+# is the same quantity.
 #
 # dream returns the contrasts first and then every coefficient, each with its
 # own estimate, unscaled standard deviation and degrees of freedom.
@@ -71,9 +100,14 @@
 #   - With Kenward-Roger, dream uses the adjusted covariance matrix of
 #     pbkrtest::vcovAdj, and goes back to Satterthwaite for a gene whose
 #     adjusted matrix has kappa() above 1e6 or an eigenvalue at or below 1e-8.
-#     This script computes that rule itself for every gene, and also records
-#     which of the two matrices reproduces the standard deviations dream
-#     returned.
+#     Both are computed on the matrix in the units of the data. This script
+#     computes that rule itself for every gene, and also records which of the
+#     two matrices reproduces the standard deviations dream returned, and the
+#     condition number of the correlation matrix of the adjusted matrix,
+#     which does not depend on units.
+#   - dream refuses a mixed-model fit whose coefficient correlation matrix,
+#     cov2cor(vcov(fit)), has a kappa() above 1e8. That number is recorded for
+#     every gene of a mixed configuration.
 #
 # Each mixed-model gene is also fitted here with lme4::lmer directly, with the
 # settings variancePartition gives it (its vpcontrol; weights divided by their
@@ -85,7 +119,7 @@
 # Files written, in tests/data/dream_reference/:
 #   design_d_expression.csv    genes in rows, the 36 samples in columns
 #   design_d_weights.csv       the same shape: the precision weights as given
-#   design_d_metadata.csv      sample, donor, batch, stage, age, age_shadow,
+#   design_d_metadata.csv      sample, donor, batch, stage, age, age_months, age_shadow,
 #                              in_small
 #   design_d_contrasts.csv     model, contrast, coefficient, weight: the
 #                              contrast matrix of each of the three models, as
@@ -96,7 +130,8 @@
 #                              p_value, lods
 #   design_d_gene.csv          one row per configuration and gene: sigma, rdf,
 #                              s2_post, and for a mixed model the variance
-#                              components, theta, and the Kenward-Roger checks
+#                              components, theta, the number dream's model
+#                              check computes, and the Kenward-Roger checks
 #   design_d_cov.csv           one row per configuration, gene and kind (vcov
 #                              or vcov_adj): the upper triangle of the
 #                              covariance matrix of the coefficients, from the
@@ -386,14 +421,26 @@ weights <- matrix(runif(n_genes * n_samples, min = 0.5, max = 2.5),
                   dimnames = list(gene_names, sample_names))
 stopifnot(all(is.finite(weights)), all(weights > 0))
 
-# A second covariate that is almost age: age plus noise of one part in ten
+# Age in months: the same covariate in another unit. No random number is
+# drawn. lme4 warns, and dream then stops, when a numeric column has a
+# standard deviation above 1e3; checked here so that the reason is plain.
+months_per_year <- 12
+metadata$age_months <- months_per_year * metadata$age
+sd_age_months <- stats::sd(metadata$age_months[in_small])
+if (!(sd_age_months < 1e3 && sd_age_months > 1e-3)) {
+  stop("The standard deviation of age_months in the small dataset is ",
+       sprintf("%.6g", sd_age_months), ": lme4's scale check would refuse it.")
+}
+
+# A second covariate that is almost age: age plus noise of two parts in a
 # thousand of the spread of age, different in every sample. Drawn after
-# everything else, so that the values above do not depend on it.
-shadow_relative_noise <- 1e-4
+# everything else, so that the values above do not depend on it. The header
+# says why this size.
+shadow_relative_noise <- 2e-3
 metadata$age_shadow <- metadata$age +
   shadow_relative_noise * stats::sd(metadata$age) * rnorm(n_samples, mean = 0, sd = 1)
 shadow_correlation <- stats::cor(metadata$age[in_small], metadata$age_shadow[in_small])
-if (!(shadow_correlation > 0.999999 && shadow_correlation < 1)) {
+if (!(shadow_correlation > 0.9999 && shadow_correlation < 1)) {
   stop("age_shadow is meant to be almost, and not exactly, age. Correlation: ",
        sprintf("%.17g", shadow_correlation))
 }
@@ -428,7 +475,9 @@ configurations <- list(
        small = TRUE, weighted = FALSE, ddf = "Kenward-Roger", model = "intercept"),
   list(name = "one_kr_collinear", formula_text = "~ age + age_shadow + (1 | donor)",
        small = TRUE, weighted = FALSE, ddf = "Kenward-Roger", model = "collinear",
-       n_genes = n_genes_collinear)
+       n_genes = n_genes_collinear, may_lose_genes = TRUE),
+  list(name = "one_kr_months", formula_text = "~ stage + age_months + (1 | donor)",
+       small = TRUE, weighted = FALSE, ddf = "Kenward-Roger", model = "intercept_months")
 )
 config_names <- vapply(configurations, function(config) config$name, character(1))
 stopifnot(!anyDuplicated(config_names))
@@ -462,6 +511,20 @@ models <- list(
       late_vs_ten_years = c(-1, 0, 1, -10)
     )
   ),
+  intercept_months = list(
+    formula_text = "~ stage + age_months",
+    coef_names = c("(Intercept)", "stageearly", "stagelate", "age_months"),
+    expressions = c(
+      late_vs_early = "stagelate - stageearly",
+      disease_vs_control = "(stageearly + stagelate) / 2",
+      late_vs_ten_years = "stagelate - 120 * age_months"
+    ),
+    expected = cbind(
+      late_vs_early = c(0, -1, 1, 0),
+      disease_vs_control = c(0, 0.5, 0.5, 0),
+      late_vs_ten_years = c(0, 0, 1, -10 * months_per_year)
+    )
+  ),
   collinear = list(
     formula_text = "~ age + age_shadow",
     coef_names = c("(Intercept)", "age", "age_shadow"),
@@ -478,7 +541,8 @@ models <- list(
 # The contrasts of the nine first configurations, by name.
 contrast_names <- c("late_vs_early", "disease_vs_control", "late_vs_ten_years")
 stopifnot(identical(names(models$intercept$expressions), contrast_names),
-          identical(names(models$no_intercept$expressions), contrast_names))
+          identical(names(models$no_intercept$expressions), contrast_names),
+          identical(names(models$intercept_months$expressions), contrast_names))
 
 # The contrast matrix of each model, made once by makeContrastsDream from the
 # fixed-effects formula of the model and checked against the weights written
@@ -623,10 +687,35 @@ for (config in configurations) {
   }
   fit_eb <- run_step(paste0(config$name, ":eBayes"), eBayes(fit))
 
-  if (!identical(rownames(fit$coefficients), gene_names)) {
-    stop(config$name, ": the fitted genes are not the input genes in the input order: ",
-         length(rownames(fit$coefficients)), " of ", n_genes, " returned.")
+  returned_genes <- rownames(fit$coefficients)
+  if (!identical(returned_genes, gene_names)) {
+    in_order <- identical(returned_genes, gene_names[gene_names %in% returned_genes])
+    if (!isTRUE(config$may_lose_genes) || !in_order || length(returned_genes) == 0) {
+      stop(config$name, ": the fitted genes are not the input genes in the input order: ",
+           length(returned_genes), " of ", n_genes, " returned.")
+    }
+    # dream left genes out: it refuses a fit whose coefficient correlation
+    # matrix has a kappa() above 1e8. They are recorded, and the rest of this
+    # configuration is about the genes that came back.
+    lost <- setdiff(gene_names, returned_genes)
+    dream_errors <- attr(fit, "errors")
+    first_error <- if (length(dream_errors) > 0) {
+      gsub("\\s+", " ", as.character(dream_errors[[1]]))
+    } else {
+      "no message"
+    }
+    message_text <- paste0("dream returned ", length(returned_genes), " of ", n_genes,
+                           " genes. Left out: ", paste(lost, collapse = ", "),
+                           ". Its first message: ", first_error)
+    cat("  dream: WARNING: ", message_text, "\n", sep = "")
+    record_condition(paste0(config$name, ":dream"), "warning", message_text)
+    add_scalar(config$name, "genes_dream_left_out", paste(lost, collapse = ";"))
+    gene_names <- returned_genes
+    n_genes <- length(gene_names)
+    Y <- Y[gene_names, , drop = FALSE]
+    if (!is.null(W)) W <- W[gene_names, , drop = FALSE]
   }
+  add_scalar(config$name, "n_genes_returned", n_genes)
   if (!identical(rownames(fit_eb$coefficients), gene_names)) {
     stop(config$name, ": eBayes did not return the input genes in the input order.")
   }
@@ -723,7 +812,10 @@ for (config in configurations) {
     lmer_sigma = NA_character_,
     lmer_singular = NA_character_,
     lmer_max_coef_diff = NA_character_,
+    dream_check_kappa = NA_character_,
     kr_kappa = NA_character_,
+    kr_kappa_correlation = NA_character_,
+    kr_cond2_correlation = NA_character_,
     kr_min_eigenvalue = NA_character_,
     kr_fallback_by_rule = NA_character_,
     kr_matrix_dream_used = NA_character_,
@@ -763,7 +855,10 @@ for (config in configurations) {
     lmer_sigma <- rep(NA_real_, n_genes)
     lmer_singular <- rep(NA, n_genes)
     coef_diff <- rep(NA_real_, n_genes)
+    check_kappa <- rep(NA_real_, n_genes)
     kr_kappa <- rep(NA_real_, n_genes)
+    kr_kappa_correlation <- rep(NA_real_, n_genes)
+    kr_cond2_correlation <- rep(NA_real_, n_genes)
     kr_min_eigenvalue <- rep(NA_real_, n_genes)
     kr_fallback <- rep(NA, n_genes)
     kr_used <- rep(NA_character_, n_genes)
@@ -801,6 +896,9 @@ for (config in configurations) {
         t(setNames(num17(upper_values(V)), upper_names(coef_names))),
         stringsAsFactors = FALSE, check.names = FALSE
       )
+      # The number dream's own check computes for this fit, and refuses the
+      # fit on above 1e8 (variancePartition, run_model_check_mixed).
+      check_kappa[g] <- tryCatch(kappa(stats::cov2cor(V)), error = function(e) NA_real_)
 
       if (is_kr) {
         # An adjusted matrix that cannot be computed is recorded and is not a
@@ -825,6 +923,15 @@ for (config in configurations) {
           # back to Satterthwaite when kappa() is above 1e6 or an eigenvalue is
           # not above 1e-8.
           kr_kappa[g] <- kappa(V_adj)
+          # The same for the correlation matrix of the adjusted matrix, which
+          # does not change with the units of a covariate: R's estimate, and
+          # the exact ratio of the largest to the smallest singular value.
+          R_adj <- tryCatch(stats::cov2cor(V_adj), warning = function(w) NULL,
+                            error = function(e) NULL)
+          if (!is.null(R_adj) && all(is.finite(R_adj))) {
+            kr_kappa_correlation[g] <- kappa(R_adj)
+            kr_cond2_correlation[g] <- kappa(R_adj, exact = TRUE)
+          }
           eigenvalues <- Re(eigen(V_adj, only.values = TRUE)$values)
           kr_min_eigenvalue[g] <- min(eigenvalues)
           kr_fallback[g] <- isTRUE(kr_kappa[g] > 1e6) || !isTRUE(all(eigenvalues > 1e-8))
@@ -852,8 +959,16 @@ for (config in configurations) {
     gene_df$lmer_sigma <- num17(lmer_sigma)
     gene_df$lmer_singular <- as.character(lmer_singular)
     gene_df$lmer_max_coef_diff <- num17(coef_diff)
+    gene_df$dream_check_kappa <- num17(check_kappa)
+    finite_check <- check_kappa[is.finite(check_kappa)]
+    largest_check <- if (length(finite_check) > 0) max(finite_check) else NA_real_
+    add_scalar(config$name, "max_dream_check_kappa", num17(largest_check))
+    cat("  largest kappa of a coefficient correlation matrix, which dream refuses above 1e8: ",
+        num17(largest_check), "\n", sep = "")
     if (is_kr) {
       gene_df$kr_kappa <- num17(kr_kappa)
+      gene_df$kr_kappa_correlation <- num17(kr_kappa_correlation)
+      gene_df$kr_cond2_correlation <- num17(kr_cond2_correlation)
       gene_df$kr_min_eigenvalue <- num17(kr_min_eigenvalue)
       gene_df$kr_fallback_by_rule <- as.character(kr_fallback)
       gene_df$kr_matrix_dream_used <- kr_used
@@ -907,6 +1022,17 @@ for (config in configurations) {
           used[["adjusted"]], ", of the unadjusted for ", used[["unadjusted"]],
           ", of neither for ", used[["neither"]], "; no adjusted matrix for ",
           used[["vcov_adj_error"]], "\n", sep = "")
+      finite_cond2 <- kr_cond2_correlation[is.finite(kr_cond2_correlation)]
+      n_above <- sum(finite_cond2 > 1e6)
+      add_scalar(config$name, "n_kr_correlation_cond2_above_1e6", n_above)
+      add_scalar(config$name, "min_kr_correlation_cond2",
+                 num17(if (length(finite_cond2) > 0) min(finite_cond2) else NA_real_))
+      add_scalar(config$name, "max_kr_correlation_cond2",
+                 num17(if (length(finite_cond2) > 0) max(finite_cond2) else NA_real_))
+      cat("  correlation matrix of the adjusted matrix: exact condition number above 1e6 for ",
+          n_above, " genes; smallest ",
+          num17(if (length(finite_cond2) > 0) min(finite_cond2) else NA_real_), ", largest ",
+          num17(if (length(finite_cond2) > 0) max(finite_cond2) else NA_real_), "\n", sep = "")
       cat("  largest finite kappa of an adjusted matrix ", num17(largest_kappa),
           " (", sum(!is.finite(kr_kappa)), " not finite), smallest eigenvalue ",
           num17(smallest_eigenvalue), "\n", sep = "")
@@ -925,7 +1051,8 @@ for (config in configurations) {
   }
 
   gene_rows[[length(gene_rows) + 1]] <- gene_df
-  kept[[config$name]] <- list(estimate = estimate, stdev_unscaled = stdev_unscaled)
+  kept[[config$name]] <- list(estimate = estimate, stdev_unscaled = stdev_unscaled,
+                              df_residual = df_residual, sigma = sigma, p_value = p_value)
 }
 
 # Outside the loop the names mean what they meant before it.
@@ -971,6 +1098,48 @@ if (estimate_gap > 1e-8 || stdev_gap > 1e-8) {
   cat("  WARNING: ", message_text, "\n", sep = "")
   record_condition("fixed_no_intercept:check", "warning", message_text)
 }
+
+# Age in months against age in years: the same model, the same genes and
+# samples. The contrasts are the same quantities, so whatever differs here
+# differs because of the unit. The estimates and sigma should agree to the
+# precision of the optimiser. Where dream kept Kenward-Roger for one and went
+# back to Satterthwaite for the other, the standard deviations, the degrees
+# of freedom and the p-values differ. Recorded, and not a reason to stop.
+years <- kept[["one_kr_unweighted"]]
+months <- kept[["one_kr_months"]]
+months_estimate_gap <- max_abs(months$estimate[, contrast_names] - years$estimate[, contrast_names])
+months_sigma_gap <- max_abs(months$sigma - years$sigma)
+months_stdev_relative <- abs(months$stdev_unscaled[, contrast_names] -
+                             years$stdev_unscaled[, contrast_names]) /
+  years$stdev_unscaled[, contrast_names]
+months_df_gap <- abs(months$df_residual[, contrast_names] - years$df_residual[, contrast_names])
+months_p_relative <- abs(months$p_value[, contrast_names] - years$p_value[, contrast_names]) /
+  years$p_value[, contrast_names]
+n_p_moved <- sum(months_p_relative > 0.01, na.rm = TRUE)
+add_scalar("one_kr_months", "max_contrast_estimate_minus_years", num17(months_estimate_gap))
+add_scalar("one_kr_months", "max_sigma_minus_years", num17(months_sigma_gap))
+add_scalar("one_kr_months", "max_relative_contrast_stdev_minus_years",
+           num17(max(months_stdev_relative, na.rm = TRUE)))
+add_scalar("one_kr_months", "median_relative_contrast_stdev_minus_years",
+           num17(stats::median(months_stdev_relative, na.rm = TRUE)))
+add_scalar("one_kr_months", "max_contrast_df_minus_years", num17(max(months_df_gap, na.rm = TRUE)))
+add_scalar("one_kr_months", "median_contrast_df_minus_years",
+           num17(stats::median(months_df_gap, na.rm = TRUE)))
+add_scalar("one_kr_months", "max_relative_contrast_p_minus_years",
+           num17(max(months_p_relative, na.rm = TRUE)))
+add_scalar("one_kr_months", "n_contrast_p_values_moved_by_more_than_one_percent", n_p_moved)
+cat("  age in months against age in years, the three contrasts of ", nrow(months$estimate),
+    " genes:\n", sep = "")
+cat("    largest difference in an estimate ", num17(months_estimate_gap), ", in sigma ",
+    num17(months_sigma_gap), "\n", sep = "")
+cat("    unscaled standard deviation: largest relative difference ",
+    num17(max(months_stdev_relative, na.rm = TRUE)), ", median ",
+    num17(stats::median(months_stdev_relative, na.rm = TRUE)), "\n", sep = "")
+cat("    test degrees of freedom: largest difference ", num17(max(months_df_gap, na.rm = TRUE)),
+    ", median ", num17(stats::median(months_df_gap, na.rm = TRUE)), "\n", sep = "")
+cat("    moderated p-value: largest relative difference ",
+    num17(max(months_p_relative, na.rm = TRUE)), "; ", n_p_moved, " of ",
+    length(months_p_relative), " moved by more than 1%\n", sep = "")
 
 # How far limma's approximation is from the exact value, for the weighted
 # fixed-effects fit: the unscaled standard deviation of each contrast from
@@ -1019,6 +1188,7 @@ write.csv(matrix_frame(weights), file.path(out_dir, "design_d_weights.csv"),
 metadata_df <- data.frame(
   sample = sample_names, donor = metadata$donor, batch = metadata$batch,
   stage = metadata$stage, age = num17(metadata$age),
+  age_months = num17(metadata$age_months),
   age_shadow = num17(metadata$age_shadow),
   in_small = as.character(in_small),
   stringsAsFactors = FALSE
@@ -1060,7 +1230,7 @@ provenance <- data.frame(
           "platform", "script", "environment_file", "reml", "seed",
           "n_genes", "n_samples", "n_samples_small", "n_genes_collinear",
           "age_shadow_relative_noise", "age_shadow_correlation_with_age_small",
-          "reference_stage",
+          "months_per_year", "reference_stage",
           "configurations", "contrasts", "direct_fit_second_run",
           "direct_fit_weights_rescaled_to_mean_one"),
   value = c(
@@ -1082,6 +1252,7 @@ provenance <- data.frame(
     as.character(n_genes_collinear),
     sprintf("%.17g", shadow_relative_noise),
     sprintf("%.17g", shadow_correlation),
+    sprintf("%.17g", months_per_year),
     stage_levels[1],
     paste(config_names, collapse = ";"),
     paste(contrast_names, collapse = ";"),

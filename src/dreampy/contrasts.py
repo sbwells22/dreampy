@@ -53,7 +53,9 @@ class ContrastWarning(UserWarning):
 # =============================================================================
 
 
-def coef_names(formula, metadata: pd.DataFrame | None = None) -> tuple[str, ...]:
+def coef_names(
+    formula, metadata: pd.DataFrame | None = None, *, on_redundant: str = "drop"
+) -> tuple[str, ...]:
     """
     The coefficient names of a model, before any fit.
 
@@ -66,6 +68,10 @@ def coef_names(formula, metadata: pd.DataFrame | None = None) -> tuple[str, ...]
     metadata : pd.DataFrame, optional
         Sample metadata. Needed with a formula; must be left out with a
         design.
+    on_redundant : {"drop", "raise"}
+        As for build_design(): with "raise", a formula from which anything
+        would be removed is an error. It has no effect with a design, which
+        keeps the setting it was built with.
 
     Returns
     -------
@@ -76,16 +82,17 @@ def coef_names(formula, metadata: pd.DataFrame | None = None) -> tuple[str, ...]
     Raises
     ------
     TypeError
-        If a formula is given without metadata, or a design with metadata.
+        If a formula is given without metadata.
     ValueError
-        Whatever build_design() raises for the formula.
+        If metadata is given with a design. Whatever build_design() raises
+        for the formula.
 
     Warns
     -----
     DesignWarning
         Once for each message of a design built here.
     """
-    return _design_of(formula, metadata, "coef_names").coef_names
+    return _design_of(formula, metadata, on_redundant, "coef_names").coef_names
 
 
 def make_contrasts(
@@ -93,6 +100,8 @@ def make_contrasts(
     metadata: pd.DataFrame | None = None,
     contrasts: dict | None = None,
     pairwise=None,
+    *,
+    on_redundant: str = "drop",
 ) -> pd.DataFrame:
     """
     Build a matrix of contrasts for a model.
@@ -125,6 +134,10 @@ def make_contrasts(
         With several variables each name has its variable in front:
         "stage:late_vs_early". The result does not depend on whether the
         formula has an intercept.
+    on_redundant : {"drop", "raise"}
+        As for build_design(): with "raise", a formula from which anything
+        would be removed is an error. It has no effect with a design, which
+        keeps the setting it was built with. Given by name.
 
     At least one of contrasts and pairwise is needed.
 
@@ -139,14 +152,14 @@ def make_contrasts(
     Raises
     ------
     TypeError
-        If a formula is given without metadata, or a design with metadata; if
-        contrasts is not a dictionary; if a contrast name is not text; if a
+        If a formula is given without metadata; if contrasts is not a
+        dictionary; if a contrast name is not text; if a
         contrast is neither an expression nor a dictionary; if a weight is
         not a real number (a boolean is not); if pairwise is not a name or a
         list of names.
     ValueError
-        If neither contrasts nor pairwise is given, or contrasts is empty.
-        For a contrast: a name that is not a coefficient (the message lists
+        If metadata is given with a design. If neither contrasts nor pairwise
+        is given, or contrasts is empty. For a contrast: a name that is not a coefficient (the message lists
         the coefficients, or quotes the design's message when the column was
         removed from the design); an expression that is not linear, holds
         anything but names, numbers and arithmetic, leaves a constant,
@@ -183,7 +196,7 @@ def make_contrasts(
     level has no coefficient, and a comparison with it is the coefficient of
     the other level.
     """
-    design = _design_of(formula, metadata, "make_contrasts")
+    design = _design_of(formula, metadata, on_redundant, "make_contrasts")
     if contrasts is None and pairwise is None:
         raise ValueError("make_contrasts needs contrasts, pairwise or both; neither was given.")
     if contrasts is not None and not isinstance(contrasts, dict):
@@ -279,20 +292,21 @@ def check_contrasts(contrasts, design: Design) -> pd.DataFrame:
 # =============================================================================
 
 
-def _design_of(formula, metadata, function: str) -> Design:
+def _design_of(formula, metadata, on_redundant, function: str) -> Design:
     """
     The design for one call of a public function here.
 
-    A design is used as it is. A formula is built into one and each of its
-    messages is issued once as a DesignWarning, pointing at the caller of the
-    public function.
+    A design is used as it is, whatever on_redundant says. A formula is built
+    into one and each of its messages is issued once as a DesignWarning,
+    pointing at the caller of the public function. Metadata with a design is a
+    ValueError, as it is from fit_models() and estimate_weights().
     """
     if isinstance(formula, Design):
         if metadata is not None:
-            raise TypeError(
+            raise ValueError(
                 f"{function}: metadata was passed together with a design. A design already "
-                "holds what it needs from the metadata it was built with. Pass a formula with "
-                "metadata, or a design alone."
+                "holds what it needs from the metadata it was built with, so metadata here "
+                "would be ignored. Pass a formula with metadata, or a design alone."
             )
         return formula
     if metadata is None:
@@ -300,7 +314,7 @@ def _design_of(formula, metadata, function: str) -> Design:
             f"{function}: metadata is needed with a formula. Pass the sample metadata, or a "
             "design built with build_design()."
         )
-    design = _build(formula, metadata, "drop")
+    design = _build(formula, metadata, on_redundant)
     for message in design.messages:
         warnings.warn(message, DesignWarning, stacklevel=3)
     return design

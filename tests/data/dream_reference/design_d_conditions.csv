@@ -3,3 +3,7 @@
   Not satisified for contrasts: disease_vs_control, late_vs_ten_years"
 "makeContrastsDream:no_intercept","warning","Each contrast should sum to 0.
   Not satisified for contrasts: late_vs_ten_years"
+"makeContrastsDream:intercept_months","warning","Each contrast should sum to 0.
+  Not satisified for contrasts: disease_vs_control, late_vs_ten_years"
+"makeContrastsDream:collinear","warning","Each contrast should sum to 0.
+  Not satisified for contrasts: age_sum"
