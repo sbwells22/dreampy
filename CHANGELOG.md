@@ -260,6 +260,13 @@ Mixed-model fits:
   `None`, where they were counts of a calculation its results did not use. A
   feature that falls back has them as before. A warning that the discarded
   calculation had failed is no longer raised for such a feature.
+- `ebayes` computes its t-statistics, p-values and log-odds for every
+  feature and column at once, where it looped over them, and makes t and p
+  in one routine, `dreampy.ebayes.t_statistic_and_p_value`. No
+  statistic changes, to the last bit where this was compared, with one
+  exception: a standard error that is infinite gives NaN for t, p and
+  `z_std`, as one that is zero, negative or NaN already did. It gave a t of
+  0 and a p of 1.
 - **Kenward-Roger is left for Satterthwaite where the adjusted covariance is
   ill-conditioned, and the test does not depend on units.** A feature falls
   back when the correlation matrix of the adjusted covariance of its
@@ -269,8 +276,8 @@ Mixed-model fits:
   not positive definite. dream tests the matrix itself, in the units of the
   data, so that rescaling a covariate changes the method: in the reference
   used to test this, with age in months in place of years, R leaves
-  Kenward-Roger for every gene and p-values of a contrast move by up to
-  27%. dreampy gives the same method and the same statistics in both units.
+  Kenward-Roger for every gene and its degrees of freedom change with it.
+  dreampy gives the same method and the same statistics in both units.
   With or without contrasts.
 - **A coefficient or contrast whose Kenward-Roger degrees of freedom cannot
   be computed has NaN for them and for its p-value,** in that column only.
@@ -297,12 +304,10 @@ Mixed-model fits:
   the formula is then exactly zero, and the function stopped there and
   returned "no limit" where pbkrtest divides and gets 4. After `ebayes` the
   total degrees of freedom of such a coefficient were the pooled limit, and
-  its p-values too small: on the reference used to test this, 18 samples of
-  6 donors, 42 of 200 genes had p below 0.05 for age where dream has 35, and
-  19 had p below 0.01 where dream has 11. Other coefficients, and fits with
-  Satterthwaite degrees of freedom, are not affected.
-  `dreampy.kenward_roger.lb_ddf` now follows pbkrtest's `Lb_ddf` step for
-  step, and agrees with it to 6e-13 on that reference at R's own estimates.
+  its p-values too small. Other coefficients, and fits with Satterthwaite
+  degrees of freedom, are not affected. `dreampy.kenward_roger.lb_ddf` now
+  follows pbkrtest's `Lb_ddf` step for step, and is tested against it on
+  the Design D reference at R's own estimates.
   - Where the formula has no answer, the degrees of freedom are NaN: a value
     that is not finite or is below zero, or a coefficient whose variance is
     zero. 0.1.2 returned infinity for the first and the last and 1 for a

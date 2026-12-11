@@ -236,6 +236,7 @@ validation/data/**/model_outputs/
 validation/data/**/keep/
 validation/data/**/contrasts/
 validation/data/**/fall_back/
+validation/data/**/ebayes/
 
 validation/data/wells2025/r_ref/cd8_*.csv
 validation/data/wells2025/r_ref/cd3_*.csv

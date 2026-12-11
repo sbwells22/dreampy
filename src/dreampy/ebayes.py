@@ -788,6 +788,69 @@ def tmixture_matrix(
     return v0
 
 
+def t_statistic_and_p_value(
+    estimate: np.ndarray,
+    stdev_unscaled: np.ndarray,
+    variance: np.ndarray,
+    df: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray]:
+    """
+    The t-statistic of each estimate and its two-sided p-value.
+
+    The one place a statistic is made from an estimate: eBayes() calls it
+    with the posterior variances and the total degrees of freedom.
+
+        se = stdev_unscaled * sqrt(variance)
+        t  = estimate / se
+        p  = 2 * P(T_df > |t|)
+
+    Parameters
+    ----------
+    estimate : np.ndarray
+        (n_genes, n_columns) estimates: coefficients or contrasts.
+    stdev_unscaled : np.ndarray
+        (n_genes, n_columns) unscaled standard deviations.
+    variance : np.ndarray
+        (n_genes,) variance of each gene, or any shape that broadcasts
+        against estimate. A posterior variance gives a moderated statistic,
+        a residual variance an ordinary one.
+    df : np.ndarray
+        Degrees of freedom of each test: a scalar, (n_genes,), or
+        (n_genes, n_columns).
+
+    Returns
+    -------
+    t : np.ndarray
+        (n_genes, n_columns). NaN where the standard error is not a positive
+        finite number: zero, whatever the estimate, negative, infinite or
+        NaN. limma would report an infinite t for a standard error of zero.
+    p_value : np.ndarray
+        (n_genes, n_columns). NaN where t is NaN, and where the degrees of
+        freedom are NaN, zero or negative; t is still reported there.
+        Infinite degrees of freedom give the normal distribution. The
+        p-value is not floored: it is zero where it underflows.
+    """
+    estimate = np.asarray(estimate, dtype=np.float64)
+    stdev_unscaled = np.asarray(stdev_unscaled, dtype=np.float64)
+    variance = np.asarray(variance, dtype=np.float64)
+    if estimate.ndim == 2 and variance.ndim == 1:
+        variance = variance[:, np.newaxis]
+    df = np.asarray(df, dtype=np.float64)
+    if estimate.ndim == 2 and df.ndim == 1:
+        df = df[:, np.newaxis]
+    df = np.broadcast_to(df, estimate.shape)
+
+    with np.errstate(divide="ignore", invalid="ignore"):
+        se = np.sqrt(variance) * stdev_unscaled
+        usable = (se > 0) & np.isfinite(se)
+        t = np.where(usable, estimate / np.where(usable, se, 1.0), np.nan)
+
+    # Degrees of freedom must be positive. NaN compares False, so it is excluded too.
+    valid_df = df > 0
+    p_value = 2.0 * t_dist.sf(np.abs(t), df=np.where(valid_df, df, 1.0))
+    return t, np.where(valid_df, p_value, np.nan)
+
+
 @dataclass
 class EBayesResult:
     """
@@ -869,7 +932,7 @@ def eBayes(
 
     Reference: limma/R/ebayes.R::eBayes
     """
-    n_genes, n_coef = coefficients.shape
+    _n_genes, n_coef = coefficients.shape
 
     # Squeeze variances (uses scalar df_resid per gene)
     s2_post, s2_prior, df_prior = squeezeVar(sigma_sq, df_resid, robust=robust)
@@ -887,25 +950,10 @@ def eBayes(
     df_pooled = np.nansum(df_resid)  # Pool uses scalar df for shrinkage
     df_total = np.minimum(df_total, df_pooled)
 
-    # Compute moderated t-statistics
-    # t = beta / (sqrt(s2_post) * stdev_unscaled)
-    # Broadcast: (n_genes,) -> (n_genes, 1) for element-wise ops
-    se = np.sqrt(s2_post[:, np.newaxis]) * stdev_unscaled
-    # No statistic without a usable standard error. This covers failed genes,
-    # whose inputs are NaN. A standard error of exactly zero also gives NaN;
-    # limma would report an infinite t there.
-    with np.errstate(divide="ignore", invalid="ignore"):
-        t = np.where(se > 0, coefficients / se, np.nan)
-
-    # Compute p-values from moderated t
-    # Each gene AND coefficient has its own df_total
-    p_value = np.zeros_like(t)
-    for i in range(n_genes):
-        for j in range(n_coef):
-            if df_total[i, j] > 0:
-                p_value[i, j] = 2 * t_dist.sf(np.abs(t[i, j]), df=df_total[i, j])
-            else:
-                p_value[i, j] = np.nan
+    # Moderated t-statistics and their p-values: each gene AND coefficient
+    # has its own df_total. No statistic without a usable standard error,
+    # which covers failed genes, whose inputs are NaN.
+    t, p_value = t_statistic_and_p_value(coefficients, stdev_unscaled, s2_post, df_total)
 
     # Compute standardized z-scores for cross-assay comparison
     z_std = _compute_z_std(t, df_total)
@@ -1053,8 +1101,9 @@ def _compute_lods(
 
     Reference: limma/R/ebayes.R::.ebayes lines 66-86
     """
-    n_genes, n_coef = t.shape
-    lods = np.zeros_like(t)
+    t = np.asarray(t, dtype=np.float64)
+    stdev_unscaled = np.asarray(stdev_unscaled, dtype=np.float64)
+    df_total = np.asarray(df_total, dtype=np.float64)
 
     # Prior odds
     log_prior_odds = np.log(proportion / (1 - proportion))
@@ -1063,40 +1112,25 @@ def _compute_lods(
     # r = (stdev_unscaled^2 + var_prior) / stdev_unscaled^2
     # var_prior is (n_coef,), broadcast to (n_genes, n_coef)
     stdev_sq = stdev_unscaled**2
-    # Broadcast var_prior: (n_coef,) -> (1, n_coef) -> (n_genes, n_coef)
-    r = (stdev_sq + var_prior[np.newaxis, :]) / stdev_sq
-    # Handle division by zero
-    r = np.where(stdev_sq > 0, r, 1.0)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        r = (stdev_sq + var_prior[np.newaxis, :]) / stdev_sq
+        # Handle division by zero
+        r = np.where(stdev_sq > 0, r, 1.0)
 
-    t2 = t**2
+        t2 = t**2
 
-    # Check if df_prior is essentially infinite
-    Infdf = df_prior > 1e6
+        if df_prior > 1e6:
+            # df.prior essentially infinite: kernel = t^2 * (1 - 1/r) / 2
+            kernel = t2 * (1 - 1 / r) / 2
+        else:
+            # kernel = (1+df.total)/2 * log((t^2+df.total) / (t^2/r+df.total))
+            kernel = (1 + df_total) / 2 * np.log((t2 + df_total) / (t2 / r + df_total))
 
-    for i in range(n_genes):
-        for j in range(n_coef):
-            if df_total[i, j] > 0:
-                if Infdf:
-                    # Simplified kernel for infinite df.prior
-                    # kernel = t^2 * (1 - 1/r) / 2
-                    kernel = t2[i, j] * (1 - 1 / r[i, j]) / 2
-                else:
-                    # Full kernel formula
-                    # kernel = (1+df.total)/2 * log((t^2+df.total) / (t^2/r+df.total))
-                    kernel = (
-                        (1 + df_total[i, j])
-                        / 2
-                        * np.log(
-                            (t2[i, j] + df_total[i, j]) / (t2[i, j] / r[i, j] + df_total[i, j])
-                        )
-                    )
+        # lods = log(p/(1-p)) - log(r)/2 + kernel
+        lods = log_prior_odds - np.log(r) / 2 + kernel
 
-                # lods = log(p/(1-p)) - log(r)/2 + kernel
-                lods[i, j] = log_prior_odds - np.log(r[i, j]) / 2 + kernel
-            else:
-                lods[i, j] = np.nan
-
-    return lods
+    # Degrees of freedom must be positive. NaN compares False, so it is excluded too.
+    return np.where(df_total > 0, lods, np.nan)
 
 
 # =============================================================================
