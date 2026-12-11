@@ -473,9 +473,11 @@ def test_no_count_where_the_hessian_is_not_finite(monkeypatch, name):
 
 
 @pytest.mark.parametrize("name", COUNTS)
-def test_feature_fitted_with_kenward_roger_has_the_counts(name):
+def test_feature_fitted_with_kenward_roger_has_no_counts(name):
+    # The calculation is not made for a feature the Kenward-Roger adjustment
+    # is applied to.
     fit = _fit(ddf="adaptive", n_donors=DONORS_KENWARD_ROGER)
-    assert _count_of(fit, name) == [0] * N_FEATURES
+    assert _count_of(fit, name) == [None] * N_FEATURES
 
 
 # -----------------------------------------------------------------------------

@@ -1762,6 +1762,10 @@ _GRADIENT_STEP_FRACTION = 1e-4
 # A parameter smaller than this has `eps` added to its first step, so that a
 # parameter of zero still gets one. numDeriv's zero.tol, about 1.78e-5.
 _STEP_ZERO_TOL = float(np.sqrt(np.finfo(np.float64).eps / 7e-7))
+# numDeriv's eps: what is added to the first step of a parameter at or near
+# zero. The default of fit_lmm(satterthwaite_eps=), and what fit_gene() uses
+# for a Satterthwaite fall-back when no other value was passed through it.
+_SATTERTHWAITE_EPS = 1e-4
 
 
 def _richardson_first_steps(varpar: np.ndarray, fraction: float, eps: float) -> np.ndarray:
@@ -2758,7 +2762,7 @@ def fit_lmm(
     surface_n_points: int = 100,
     surface_theta_range: tuple[float, float] = (0.0, 5.0),
     compute_satterthwaite: bool = False,
-    satterthwaite_eps: float = 1e-4,
+    satterthwaite_eps: float = _SATTERTHWAITE_EPS,
     restart: bool = True,
     boundary_check: str = "step",
     theta_upper: float = np.inf,
@@ -3720,9 +3724,10 @@ def fit_gene(
 
     effective_ddf = _resolve_ddf(ddf, n)
 
-    # Determine whether to compute Satterthwaite in fit_lmm
-    # (needed as fallback for KR or as primary method)
-    compute_satt = effective_ddf in ("Satterthwaite", "Kenward-Roger")
+    # fit_lmm computes the Satterthwaite degrees of freedom only where they
+    # are the method. Under Kenward-Roger they are the fall-back, and are
+    # computed below for a feature that needs them and for no other.
+    compute_satt = effective_ddf == "Satterthwaite"
 
     # Fit the mixed model. No fallback to fit_lm — if fit_lmm converges
     # to θ=0, compute_rdf and compute_stdev_unscaled_lmm both gracefully
@@ -3760,6 +3765,8 @@ def fit_gene(
     cov_unscaled = result.cov_unscaled
     df_satterthwaite = result.df_satterthwaite if usable else None
     ddf_method_used = effective_ddf if usable else None
+    diagnostics = result.diagnostics
+    fell_back = False
 
     # Apply Kenward-Roger adjustment if requested and available
     if usable and effective_ddf == "Kenward-Roger" and KENWARD_ROGER_AVAILABLE:
@@ -3806,13 +3813,29 @@ def fit_gene(
             else:
                 # KR failed, fall back to Satterthwaite
                 ddf_method_used = f"Satterthwaite (KR fallback: {kr_result.fallback_reason})"
+                fell_back = True
 
         except Exception as e:
-            # KR computation failed, keep Satterthwaite values
+            # KR computation failed, fall back to Satterthwaite
             ddf_method_used = f"Satterthwaite (KR error: {str(e)[:50]})"
+            fell_back = True
 
     elif usable and effective_ddf == "Kenward-Roger" and not KENWARD_ROGER_AVAILABLE:
         ddf_method_used = "Satterthwaite (KR unavailable)"
+        fell_back = True
+
+    if fell_back:
+        df_satterthwaite, diagnostics = _satterthwaite_after_the_fit(
+            y=y,
+            X=X,
+            Z=Z,
+            weights=w,
+            block_sizes=block_sizes,
+            result=result,
+            reml=reml,
+            eps=kwargs.get("satterthwaite_eps", _SATTERTHWAITE_EPS),
+            contrasts=contrasts,
+        )
 
     names = list(result.re_names)
     return FeatureFit(
@@ -3832,8 +3855,72 @@ def fit_gene(
         ddf_method=ddf_method_used,
         cov_unscaled=cov_unscaled,
         fitted_values=result.fitted_values,
-        diagnostics=result.diagnostics,
+        diagnostics=diagnostics,
     )
+
+
+def _satterthwaite_after_the_fit(
+    y: np.ndarray,
+    X: np.ndarray,
+    Z: np.ndarray,
+    weights: np.ndarray,
+    block_sizes: list[int],
+    result: LMMResult,
+    reml: bool,
+    eps: float,
+    contrasts: np.ndarray | None,
+) -> tuple[np.ndarray, OptimizationDiagnostics | None]:
+    """
+    The Satterthwaite degrees of freedom of a finished fit, and its
+    diagnostics with the four counts of that calculation filled in.
+
+    For a feature that Kenward-Roger was asked for and not applied to. It is
+    the calculation fit_lmm() makes with compute_satterthwaite=True, from the
+    same data, weights, theta and sigma, and gives the same numbers to the
+    last bit; under Kenward-Roger fit_lmm() is not asked for it, so that a
+    feature the adjustment is applied to does not pay for a calculation
+    whose result it would not use.
+
+    Returns
+    -------
+    df : np.ndarray
+        One value for each coefficient, or with contrasts for each contrast
+        and then each coefficient. NaN in every entry, with a warning, if
+        the calculation raises.
+    diagnostics : OptimizationDiagnostics
+        A copy of the fit's, with hessian_negative, hessian_near_zero,
+        df_not_computed and df_at_lower_limit from this calculation.
+    """
+    p = X.shape[1]
+    hypotheses = None if contrasts is None else np.vstack([contrasts.T, np.eye(p)])
+    counts: tuple[int | None, int | None, int | None, int | None] = (None, None, None, None)
+    try:
+        df, *found = _satterthwaite_df_and_hessian_counts(
+            y=y,
+            X=X,
+            Z=Z,
+            weights=weights,
+            block_sizes=block_sizes,
+            theta=result.theta,
+            sigma=result.sigma_e,
+            reml=reml,
+            eps=eps,
+            hypotheses=hypotheses,
+        )
+        counts = tuple(found)
+    except Exception as e:
+        warnings.warn(f"Satterthwaite df computation failed: {e}", stacklevel=2)
+        df = np.full(p if contrasts is None else p + contrasts.shape[1], np.nan)
+    if result.diagnostics is None:
+        return df, None
+    diagnostics = replace(
+        result.diagnostics,
+        hessian_negative=counts[0],
+        hessian_near_zero=counts[1],
+        df_not_computed=counts[2],
+        df_at_lower_limit=counts[3],
+    )
+    return df, diagnostics
 
 
 def _resolve_ddf(ddf: str | None, n_samples: int) -> str | None:

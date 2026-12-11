@@ -248,6 +248,18 @@ Mixed-model fits:
   are unchanged, to the last bit where this was compared. The private
   functions `_compute_var_beta_at_varpar`, `_compute_gradient_var_beta` and
   `_compute_varpar_vcov` of `dreampy.fitting` are removed.
+- With Kenward-Roger as the method, the Satterthwaite degrees of freedom are
+  computed only for a feature that falls back to them. They used to be
+  computed for every feature and discarded wherever the adjustment was
+  applied. Fits by REML with `ddf="Kenward-Roger"`, or with the default
+  `"adaptive"` below 20 samples, are faster. No estimate, standard error, degree of freedom, p-value or
+  `ddf_method_used` label changes, for a feature the adjustment is applied to
+  or for one that falls back. What changes is a feature's diagnostics: for a
+  feature the adjustment is applied to, `hessian_negative`,
+  `hessian_near_zero`, `df_not_computed` and `df_at_lower_limit` are now
+  `None`, where they were counts of a calculation its results did not use. A
+  feature that falls back has them as before. A warning that the discarded
+  calculation had failed is no longer raised for such a feature.
 
 ### Fixed
 

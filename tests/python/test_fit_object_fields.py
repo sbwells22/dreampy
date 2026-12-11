@@ -626,9 +626,11 @@ def test_no_count_when_the_hessian_was_not_computed(name):
 
 
 @pytest.mark.parametrize("name", ["hessian_negative", "hessian_near_zero"])
-def test_feature_fitted_with_kenward_roger_has_the_counts(name):
+def test_feature_fitted_with_kenward_roger_has_no_counts(name):
+    # The Satterthwaite calculation is not made for a feature the
+    # Kenward-Roger adjustment is applied to, so its Hessian was not computed.
     fit = _fit(ddf="Kenward-Roger", n_donors=8)
-    assert [getattr(fit.diagnostics[gene], name) for gene in _names()] == [0] * N_FEATURES
+    assert [getattr(fit.diagnostics[gene], name) for gene in _names()] == [None] * N_FEATURES
 
 
 def test_counting_does_not_change_the_degrees_of_freedom(monkeypatch):
