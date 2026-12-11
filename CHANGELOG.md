@@ -269,6 +269,25 @@ Mixed-model fits:
   fixed-effect columns is now tested on columns scaled to unit length.
 - `estimate_weights` with AnnData input and fewer than three usable fits
   returns uniform weights, as array input does. 0.1.2 raised `KeyError`.
+- **Kenward-Roger degrees of freedom of exactly 4 are reported as 4.** 0.1.2
+  reported them as infinite. The value is exactly 4 for a coefficient that
+  varies between the levels of a random effect and not within them, in a
+  balanced design without weights where the levels less the coefficients
+  between them leave 4: an age or a group across 6 donors, say. One term of
+  the formula is then exactly zero, and the function stopped there and
+  returned "no limit" where pbkrtest divides and gets 4. After `ebayes` the
+  total degrees of freedom of such a coefficient were the pooled limit, and
+  its p-values too small: on the reference used to test this, 18 samples of
+  6 donors, 42 of 200 genes had p below 0.05 for age where dream has 35, and
+  19 had p below 0.01 where dream has 11. Other coefficients, and fits with
+  Satterthwaite degrees of freedom, are not affected.
+  `dreampy.kenward_roger.lb_ddf` now follows pbkrtest's `Lb_ddf` step for
+  step, and agrees with it to 6e-13 on that reference at R's own estimates.
+  - Where the formula has no answer, the degrees of freedom are NaN: a value
+    that is not finite or is below zero, or a coefficient whose variance is
+    zero. 0.1.2 returned infinity for the first and the last and 1 for a
+    value below zero. A value from 0 to 1 is reported as 1, as before, and
+    there is no upper limit, as before.
 
 ### Added
 

@@ -337,6 +337,17 @@ def vcov_adj(
     return PhiA, PP, WW, success
 
 
+def _ratio_of_two_small_numbers(x: float, y: float, tol: float = 1e-14) -> float:
+    """
+    x / y, taken as 1 where both are below tol in absolute value.
+
+    pbkrtest's .divZero (R/KR_utils.R).
+    """
+    if abs(x) < tol and abs(y) < tol:
+        return 1.0
+    return float(np.float64(x) / np.float64(y))
+
+
 def lb_ddf(
     L: np.ndarray,
     V0: np.ndarray,
@@ -347,7 +358,16 @@ def lb_ddf(
     """
     Compute Kenward-Roger adjusted degrees of freedom for testing Lβ = 0.
 
-    Implements pbkrtest's Lb_ddf function (R/get_info_functions.R).
+    Follows pbkrtest's Lb_ddf (R/get_info_functions.R, version 0.5.6) step
+    for step, with two rules of dreampy's own on what is returned:
+
+    - a value that is not finite or is below zero, or an L @ V0 @ L.T that
+      cannot be inverted, gives NaN: the degrees of freedom could not be
+      computed;
+    - a value from 0 to 1 gives 1.
+
+    There is no upper limit, as in pbkrtest: with precision weights the
+    value can exceed n - p.
 
     Parameters
     ----------
@@ -357,7 +377,9 @@ def lb_ddf(
     V0 : (p, p) array
         Unadjusted covariance matrix (raw vcov(β))
     Vadj : (p, p) array
-        Adjusted covariance matrix from vcov_adj
+        Adjusted covariance matrix from vcov_adj. Not used in the
+        calculation, which needs P and W only; kept so that the arguments
+        are those of pbkrtest's function.
     P : list of M arrays, each (p, p)
         P matrices from vcov_adj
     W : (M, M) array
@@ -366,7 +388,7 @@ def lb_ddf(
     Returns
     -------
     df : float
-        Adjusted denominator degrees of freedom
+        Adjusted denominator degrees of freedom, or NaN.
 
     Algorithm (from pbkrtest Lb_ddf)
     --------------------------------
@@ -378,17 +400,24 @@ def lb_ddf(
        A2 += e * W[r,s] * trace(ui @ uj.T)
        where e = 1 if r==s else 2
     3. Moment matching to F distribution:
-       q = rank(L) (or nrow(L))
+       q = nrow(L)
        B = (1/(2q)) * (A1 + 6*A2)
        g = ((q+1)*A1 - (q+4)*A2) / ((q+2)*A2)
-       ... series of intermediate calculations ...
+       c1, c2, c3 from g; V0 = 1 + c1*B, V1 = 1 - c2*B, V2 = 1 - c3*B
+       V0 is set to 0 where it is within 1e-10 of 0
+       rho = (1/q) * ((1 - A2/q) / V1)^2 * V0 / V2, the ratio in brackets
+       taken as 1 where both of its terms are below 1e-14
        df = 4 + (q+2)/(q*rho - 1)
+
+    V2 is exactly zero where the answer is exactly 4 (a term between the
+    levels of a random effect, in a balanced design with six levels and
+    two such coefficients, say): rho is then infinite and df is 4.
     """
-    # Ensure L is 2D
+    L = np.asarray(L, dtype=np.float64)
     if L.ndim == 1:
         L = L.reshape(1, -1)
 
-    q = L.shape[0]  # Number of contrasts (rank of L)
+    q = L.shape[0]  # Number of contrasts, as pbkrtest: nrow(L), not its rank
     M = len(P)  # Number of variance parameters
 
     # Step 1: Theta = L.T @ inv(L @ V0 @ L.T) @ L
@@ -396,8 +425,7 @@ def lb_ddf(
     try:
         LV0Lt_inv = np.linalg.inv(LV0Lt)
     except LinAlgError:
-        # Singular - return large df (approaches infinity)
-        return np.inf
+        return float("nan")
 
     Theta = L.T @ LV0Lt_inv @ L  # (p, p)
 
@@ -412,65 +440,44 @@ def lb_ddf(
             # e = 1 if diagonal, 2 if off-diagonal (to avoid double counting)
             e = 1.0 if ii == jj else 2.0
 
-            # ui = ThetaV0 @ P[ii] @ V0
-            # uj = ThetaV0 @ P[jj] @ V0
             ui = ThetaV0 @ P[ii] @ V0  # (p, p)
             uj = ThetaV0 @ P[jj] @ V0  # (p, p)
 
-            # A1 += e * W[ii,jj] * trace(ui) * trace(uj)
             # trace = .spur in R
             trace_ui = np.trace(ui)
             trace_uj = np.trace(uj)
             A1 += e * W[ii, jj] * trace_ui * trace_uj
 
-            # A2 += e * W[ii,jj] * sum(ui * t(uj))
-            # sum(ui * t(uj)) = trace(ui @ uj.T) = sum(ui * uj.T)
+            # sum(ui * t(uj)) = trace(ui @ uj)
             A2 += e * W[ii, jj] * np.sum(ui * uj.T)
 
-    # Step 3: Moment matching formulas from KR paper
-    # Guard against division by zero
-    if abs(A2) < 1e-15:
-        # A2 ≈ 0 means very little variance in the variance estimate
-        # df → ∞
-        return np.inf
+    # Step 3: Moment matching. Divisions by zero give inf or NaN, as they do
+    # in R, and are sorted out at the end.
+    A1 = np.float64(A1)
+    A2 = np.float64(A2)
+    with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+        B = (1.0 / (2 * q)) * (A1 + 6 * A2)
+        g = ((q + 1) * A1 - (q + 4) * A2) / ((q + 2) * A2)
 
-    B = (1.0 / (2 * q)) * (A1 + 6 * A2)
-    g = ((q + 1) * A1 - (q + 4) * A2) / ((q + 2) * A2)
+        c1 = g / (3 * q + 2 * (1 - g))
+        c2 = (q - g) / (3 * q + 2 * (1 - g))
+        c3 = (q + 2 - g) / (3 * q + 2 * (1 - g))
 
-    c1 = g / (3 * q + 2 * (1 - g))
-    c2 = (q - g) / (3 * q + 2 * (1 - g))
-    c3 = (q + 2 - g) / (3 * q + 2 * (1 - g))
+        V0_val = 1 + c1 * B
+        V1 = 1 - c2 * B
+        V2 = 1 - c3 * B
 
-    # These are intermediate values (EE, VV, EEstar, VVstar not directly used for df)
-    # EE = 1 + (A2 / q)
-    # VV = (2.0 / q) * (1 + B)
-    # EEstar = 1.0 / (1 - A2 / q)
-    # VVstar = (2.0 / q) * ((1 + c1 * B) / ((1 - c2 * B)**2 * (1 - c3 * B)))
+        if abs(V0_val) < 1e-10:
+            V0_val = np.float64(0.0)
 
-    V0_val = 1 + c1 * B
-    V1 = 1 - c2 * B
-    V2 = 1 - c3 * B
+        ratio = _ratio_of_two_small_numbers(1 - A2 / q, V1)
+        rho = (1.0 / q) * (ratio**2) * V0_val / V2
 
-    # Guard against small V0_val
-    if abs(V0_val) < 1e-10:
-        V0_val = 0.0
+        df = float(4 + (q + 2) / (q * rho - 1))
 
-    # Guard against division by zero in rho
-    if abs(V1) < 1e-10 or abs(V2) < 1e-10:
-        return np.inf
-
-    # rho = (1/q) * ((1 - A2/q) / V1)^2 * V0_val / V2
-    # This is .divZero(1 - A2/q, V1) in R, which returns 0 if V1 ≈ 0
-    ratio = (1 - A2 / q) / V1
-    rho = (1.0 / q) * (ratio**2) * V0_val / V2
-
-    # df = 4 + (q + 2) / (q * rho - 1)
-    denom = q * rho - 1
-    if abs(denom) < 1e-10:
-        # Would give negative or infinite df
-        return np.inf
-
-    df = 4 + (q + 2) / denom
+    # Not finite, or below zero: the approximation has no answer here
+    if not np.isfinite(df) or df < 0:
+        return float("nan")
 
     # Ensure df is at least 1
     return max(df, 1.0)
