@@ -10,8 +10,8 @@ a patch release (0.x.y) contains fixes only.
 ## [Unreleased]
 
 Work towards 0.2.0, the release in which the public API changes. The entries
-below cover what is built so far on the branch `release/0.2.0`; contrasts
-with Kenward-Roger, the reworked `get_results` and the `verbose` flag are
+below cover what is built so far on the branch `release/0.2.0`; the
+reworked `get_results` and the `verbose` flag are
 still to come and are not listed. Several changes alter results. Read "Breaking changes" and "Behaviour
 changes" before upgrading.
 
@@ -260,6 +260,26 @@ Mixed-model fits:
   `None`, where they were counts of a calculation its results did not use. A
   feature that falls back has them as before. A warning that the discarded
   calculation had failed is no longer raised for such a feature.
+- **Kenward-Roger is left for Satterthwaite where the adjusted covariance is
+  ill-conditioned, and the test does not depend on units.** A feature falls
+  back when the correlation matrix of the adjusted covariance of its
+  coefficients has a condition number above 1e6, and is labelled
+  `Satterthwaite (KR fallback: ill-conditioned adjusted covariance)` in
+  `fit.ddf_method_used`. 0.1.2 fell back only where the adjusted matrix was
+  not positive definite. dream tests the matrix itself, in the units of the
+  data, so that rescaling a covariate changes the method: in the reference
+  used to test this, with age in months in place of years, R leaves
+  Kenward-Roger for every gene and p-values of a contrast move by up to
+  27%. dreampy gives the same method and the same statistics in both units.
+  With or without contrasts.
+- **A coefficient or contrast whose Kenward-Roger degrees of freedom cannot
+  be computed has NaN for them and for its p-value,** in that column only.
+  The feature keeps its adjusted standard errors, its other columns and its
+  status, and is labelled `Kenward-Roger (df not computed: <reasons>)`, with
+  each reason once, in the order of the columns: `zero variance`,
+  `not finite` or `below zero`. `fit_models` counts such a feature in the
+  one warning it gives for coefficients without test degrees of freedom,
+  whose text now covers both methods.
 
 ### Fixed
 
@@ -331,9 +351,12 @@ Mixed-model fits:
     skipped the fit is the fit without contrasts. Any other fault raises,
     and a DataFrame is always checked strictly.
   - A feature with no fit, failed or `LOW_DF`, is NaN in every column.
-  - Contrasts for a mixed model whose degrees of freedom would be
-    Kenward-Roger, which includes `ddf="adaptive"` with fewer than 20
-    samples, raise `NotImplementedError` for now; pass `ddf="Satterthwaite"`.
+  - With Kenward-Roger degrees of freedom, which includes `ddf="adaptive"`
+    with fewer than 20 samples, a contrast has its standard deviation from
+    the adjusted covariance of the feature and the Kenward-Roger degrees of
+    freedom of its own row, as pbkrtest computes them. A feature that falls
+    back to Satterthwaite has the Satterthwaite values of its contrasts and
+    the unadjusted standard deviations.
   - `fit_gene`, `fit_genes_parallel`, `fit_lm` and `fit_lmm` take `contrasts`
     as a (p, k) array, used as given, and
     `compute_satterthwaite_df_from_matrices` takes `hypotheses`, rows of

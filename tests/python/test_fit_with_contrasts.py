@@ -47,15 +47,15 @@ The rules tested here:
         model does not have stops the call, or with "skip" is left out with a
         warning. With every contrast skipped the fit is the fit without
         contrasts.
-    10. Contrasts with Kenward-Roger are refused for now, before anything is
-        fitted.
+    10. Contrasts with Kenward-Roger are fitted; what they hold is tested in
+        test_kenward_roger_contrasts.py.
     11. fitted_values, residuals and keep on a fit with contrasts.
     12. The low-level functions take a (p, k) array as it is given.
     13. Where a cross-product cannot be factorised, the standard deviation of
         a contrast comes from the pseudoinverse those of the coefficients
         come from.
 
-Not covered here: Kenward-Roger contrasts; a Satterthwaite calculation that
+Not covered here: a Satterthwaite calculation that
 fails for one column and not another, which no input here produces;
 get_results on a fit without ebayes, whose degrees of freedom are wrong for a
 mixed model until get_results is reworked.
@@ -982,16 +982,10 @@ def _small(model, contrasts, ddf):
 
 
 @pytest.mark.parametrize("ddf", ["Kenward-Roger", "adaptive"])
-def test_contrasts_with_kenward_roger_are_refused_for_now(monkeypatch, ddf):
+def test_contrasts_with_kenward_roger_are_fitted(ddf):
     # adaptive chooses Kenward-Roger for fewer than 20 samples
-    _no_fit_may_start(monkeypatch)
-    with pytest.raises(NotImplementedError, match="Kenward-Roger"):
-        _quietly(_small, "one", CONTRASTS, ddf)
-
-
-def test_the_refusal_says_what_to_pass():
-    with pytest.raises(NotImplementedError, match="Satterthwaite"):
-        _quietly(_small, "one", CONTRASTS, "adaptive")
+    fit = _quietly(_small, "one", CONTRASTS, ddf)
+    assert list(fit.test_names) == NAMES + COEFS
 
 
 @pytest.mark.parametrize("ddf", ["Kenward-Roger", "adaptive"])
@@ -1179,25 +1173,6 @@ def test_contrasts_of_the_wrong_shape_are_refused(function, shape):
         else:
             fitting.fit_genes_parallel(
                 expression[:2], X, None, None, n_jobs=1, verbose=False, contrasts=np.ones(shape)
-            )
-
-
-@pytest.mark.parametrize("function", ["fit_gene", "fit_genes_parallel"])
-def test_the_low_level_functions_refuse_contrasts_with_kenward_roger(function):
-    expression, _weights, X, Z, blocks, L = _matrices("one")
-    with pytest.raises(NotImplementedError, match="Kenward-Roger"):
-        if function == "fit_gene":
-            fitting.fit_gene(expression[0], X, Z, blocks, ddf="Kenward-Roger", contrasts=L)
-        else:
-            fitting.fit_genes_parallel(
-                expression[:2],
-                X,
-                Z,
-                blocks,
-                n_jobs=1,
-                verbose=False,
-                ddf="Kenward-Roger",
-                contrasts=L,
             )
 
 

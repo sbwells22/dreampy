@@ -378,9 +378,11 @@ class DEFit:
 
     ddf_method_used: np.ndarray | None = None
     # (n_genes,) text: what produced each gene's test degrees of freedom.
-    # "Satterthwaite", "Kenward-Roger", or "Satterthwaite (KR ...: reason)"
-    # where Kenward-Roger was asked for and not used. None for a gene with no
-    # fit. The whole field is None where ddf_method is None
+    # "Satterthwaite", "Kenward-Roger", "Satterthwaite (KR ...: reason)"
+    # where Kenward-Roger was asked for and not used, or "Kenward-Roger (df
+    # not computed: reasons)" where it was used and a tested column has NaN
+    # for its degrees of freedom. None for a gene with no fit. The whole
+    # field is None where ddf_method is None
 
     # === The design ===
     col_to_term: tuple | None = None

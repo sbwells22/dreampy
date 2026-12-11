@@ -61,7 +61,9 @@ class KRResult:
     stdev_unscaled_adj : np.ndarray
         (p,) adjusted unscaled standard errors (sqrt(diag(vcov_adj))/sigma)
     df : np.ndarray
-        (p,) adjusted degrees of freedom per coefficient
+        Adjusted degrees of freedom: one for each row of `hypotheses` given
+        to compute_kr_adjustment, and for each coefficient, (p,), when none
+        were given. NaN where they could not be computed.
     P : List[np.ndarray]
         List of P matrices (needed for df computation)
     W : np.ndarray
@@ -72,6 +74,9 @@ class KRResult:
         "Kenward-Roger" if successful, "Satterthwaite" if fallback
     fallback_reason : str, optional
         Reason for fallback if method_used != "Kenward-Roger"
+    df_reasons : tuple of str or None
+        For each entry of df, why it is NaN, and None where it is a number.
+        Empty where no degrees of freedom were computed.
     """
 
     vcov_adj: np.ndarray
@@ -82,6 +87,7 @@ class KRResult:
     success: bool
     method_used: str
     fallback_reason: str | None = None
+    df_reasons: tuple[str | None, ...] = ()
 
 
 class SigmaGResult(NamedTuple):
@@ -337,6 +343,38 @@ def vcov_adj(
     return PhiA, PP, WW, success
 
 
+# The adjusted covariance is not used where the condition number of its
+# correlation matrix is above this. dream tests the matrix itself, in the
+# units of the data (kappa above 1e6, or an eigenvalue at or below 1e-8), so
+# that rescaling a covariate changes the method; the correlation matrix does
+# not change with the units.
+KR_CONDITION_LIMIT = 1e6
+ILL_CONDITIONED = "ill-conditioned adjusted covariance"
+
+# Why the degrees of freedom of a row are NaN
+ZERO_VARIANCE = "zero variance"
+NOT_FINITE = "not finite"
+BELOW_ZERO = "below zero"
+
+
+def condition_of_correlation(covariance: np.ndarray) -> float:
+    """
+    The 2-norm condition number of the correlation matrix of a covariance
+    matrix. Infinite where the matrix has a variance that is not positive
+    and finite, or the number cannot be computed.
+    """
+    variances = np.diag(covariance)
+    if not np.all(np.isfinite(covariance)) or np.any(variances <= 0):
+        return float("inf")
+    scale = np.sqrt(variances)
+    correlation = covariance / np.outer(scale, scale)
+    try:
+        condition = float(np.linalg.cond(correlation))
+    except LinAlgError:
+        return float("inf")
+    return condition if np.isfinite(condition) else float("inf")
+
+
 def _ratio_of_two_small_numbers(x: float, y: float, tol: float = 1e-14) -> float:
     """
     x / y, taken as 1 where both are below tol in absolute value.
@@ -348,15 +386,15 @@ def _ratio_of_two_small_numbers(x: float, y: float, tol: float = 1e-14) -> float
     return float(np.float64(x) / np.float64(y))
 
 
-def lb_ddf(
+def lb_ddf_and_reason(
     L: np.ndarray,
     V0: np.ndarray,
     Vadj: np.ndarray,
     P: list[np.ndarray],
     W: np.ndarray,
-) -> float:
+) -> tuple[float, str | None]:
     """
-    Compute Kenward-Roger adjusted degrees of freedom for testing Lβ = 0.
+    Kenward-Roger adjusted degrees of freedom for testing Lβ = 0, and why not.
 
     Follows pbkrtest's Lb_ddf (R/get_info_functions.R, version 0.5.6) step
     for step, with two rules of dreampy's own on what is returned:
@@ -389,6 +427,10 @@ def lb_ddf(
     -------
     df : float
         Adjusted denominator degrees of freedom, or NaN.
+    reason : str or None
+        Why df is NaN: ZERO_VARIANCE where L @ V0 @ L.T cannot be inverted,
+        NOT_FINITE where the formula has no finite value, BELOW_ZERO where
+        its value is negative. None where df is a number.
 
     Algorithm (from pbkrtest Lb_ddf)
     --------------------------------
@@ -425,7 +467,7 @@ def lb_ddf(
     try:
         LV0Lt_inv = np.linalg.inv(LV0Lt)
     except LinAlgError:
-        return float("nan")
+        return float("nan"), ZERO_VARIANCE
 
     Theta = L.T @ LV0Lt_inv @ L  # (p, p)
 
@@ -476,11 +518,29 @@ def lb_ddf(
         df = float(4 + (q + 2) / (q * rho - 1))
 
     # Not finite, or below zero: the approximation has no answer here
-    if not np.isfinite(df) or df < 0:
-        return float("nan")
+    if not np.isfinite(df):
+        return float("nan"), NOT_FINITE
+    if df < 0:
+        return float("nan"), BELOW_ZERO
 
     # Ensure df is at least 1
-    return max(df, 1.0)
+    return max(df, 1.0), None
+
+
+def lb_ddf(
+    L: np.ndarray,
+    V0: np.ndarray,
+    Vadj: np.ndarray,
+    P: list[np.ndarray],
+    W: np.ndarray,
+) -> float:
+    """
+    Kenward-Roger adjusted degrees of freedom for testing Lβ = 0.
+
+    pbkrtest's Lb_ddf: see lb_ddf_and_reason, whose first value this is.
+    NaN where the degrees of freedom could not be computed.
+    """
+    return lb_ddf_and_reason(L, V0, Vadj, P, W)[0]
 
 
 def compute_kr_ddf_for_all_coefficients(
@@ -533,6 +593,7 @@ def compute_kr_adjustment(
     Z_blocks: list[np.ndarray],
     weights: np.ndarray,
     reml: bool,
+    hypotheses: np.ndarray | None = None,
 ) -> KRResult:
     """
     Compute full Kenward-Roger adjustment for a single gene.
@@ -541,8 +602,17 @@ def compute_kr_adjustment(
     - REML validation
     - Sigma/G computation
     - vcov adjustment
+    - the condition of the adjusted matrix
     - df computation
     - Fallback to raw vcov on failure
+
+    The adjustment is not used (success is False, with the reason
+    ILL_CONDITIONED) where the correlation matrix of the adjusted
+    covariance has a condition number above KR_CONDITION_LIMIT.
+
+    Where the adjustment is used and the degrees of freedom of a row cannot
+    be computed, success is True, that entry of df is NaN and the same
+    entry of df_reasons says why; the other rows are not affected.
 
     Parameters
     ----------
@@ -561,11 +631,16 @@ def compute_kr_adjustment(
         Precision weights
     reml : bool
         Whether REML estimation was used
+    hypotheses : (m, p) array, optional
+        Rows of weights on the coefficients, each tested on its own: df has
+        one entry for each. None for the coefficients themselves, which is
+        the identity matrix.
 
     Returns
     -------
     KRResult
-        Contains adjusted vcov, stdev_unscaled, df, and metadata
+        Contains adjusted vcov, stdev_unscaled, df, and metadata.
+        stdev_unscaled_adj is always that of the p coefficients.
     """
     p = X.shape[1]
     _n = X.shape[0]
@@ -614,24 +689,33 @@ def compute_kr_adjustment(
             fallback_reason="vcov adjustment failed (non-PD result or singular IE2)",
         )
 
+    # The adjusted matrix is not used where it is ill-conditioned, judged on
+    # its correlation matrix so that the units of a covariate do not matter
+    if condition_of_correlation(Vadj) > KR_CONDITION_LIMIT:
+        return KRResult(
+            vcov_adj=vcov_beta,
+            stdev_unscaled_adj=np.sqrt(np.maximum(np.diag(vcov_beta), 0)) / sigma_e,
+            df=np.full(p, np.nan),
+            P=None,
+            W=None,
+            success=False,
+            method_used="Satterthwaite",
+            fallback_reason=ILL_CONDITIONED,
+        )
+
     # Compute adjusted stdev_unscaled
     stdev_unscaled_adj = np.sqrt(np.maximum(np.diag(Vadj), 0)) / sigma_e
 
-    # Compute KR degrees of freedom
-    try:
-        df = compute_kr_ddf_for_all_coefficients(vcov_beta, Vadj, P, W)
-    except Exception as e:
-        # df computation failed - use adjusted vcov but return NaN df
-        return KRResult(
-            vcov_adj=Vadj,
-            stdev_unscaled_adj=stdev_unscaled_adj,
-            df=np.full(p, np.nan),
-            P=P,
-            W=W,
-            success=True,  # vcov adjustment succeeded
-            method_used="Kenward-Roger",
-            fallback_reason=f"df computation failed: {e}",
-        )
+    # Compute KR degrees of freedom, row by row: a row that has none leaves
+    # the others as they are
+    rows = np.eye(p) if hypotheses is None else np.atleast_2d(np.asarray(hypotheses, float))
+    df = np.full(len(rows), np.nan)
+    reasons: list[str | None] = [None] * len(rows)
+    for i, row in enumerate(rows):
+        try:
+            df[i], reasons[i] = lb_ddf_and_reason(row, vcov_beta, Vadj, P, W)
+        except Exception as e:
+            reasons[i] = f"error: {str(e)[:50]}"
 
     return KRResult(
         vcov_adj=Vadj,
@@ -642,6 +726,7 @@ def compute_kr_adjustment(
         success=True,
         method_used="Kenward-Roger",
         fallback_reason=None,
+        df_reasons=tuple(reasons),
     )
 
 

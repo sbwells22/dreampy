@@ -2509,19 +2509,15 @@ def _validate_theta_upper(theta_upper) -> None:
         )
 
 
-def _warn_of_missing_satterthwaite_df(results) -> None:
+def _warn_of_missing_test_df(results) -> None:
     """
     One warning for a call of fit_models(), if any fitted feature has a
-    coefficient or contrast whose Satterthwaite degrees of freedom are NaN.
-
-    A feature whose degrees of freedom are the Kenward-Roger ones is not
-    counted: its Satterthwaite values are not what is reported.
+    coefficient or contrast whose test degrees of freedom are NaN, by
+    Satterthwaite or by Kenward-Roger.
     """
     affected = 0
     for result in results:
         if result.error is not None or result.low_df or result.df_test is None:
-            continue
-        if result.ddf_method == "Kenward-Roger":
             continue
         if np.any(np.isnan(np.asarray(result.df_test, dtype=np.float64))):
             affected += 1
@@ -2530,12 +2526,13 @@ def _warn_of_missing_satterthwaite_df(results) -> None:
     verb = "has" if affected == 1 else "have"
     warnings.warn(
         f"fit_models: {affected} of {_count(len(results), 'feature')} {verb} a coefficient "
-        "or contrast whose Satterthwaite degrees of freedom could not be computed. It has "
+        "or contrast whose test degrees of freedom could not be computed. It has "
         "NaN for its degrees of freedom and its p-value; the estimate, its standard "
         "error and the rest of the feature are reported, and the feature's status is "
-        "unchanged. 'df_not_computed' in fit.diagnostics counts the coefficients and "
-        "contrasts of a feature whose variance of the variance was not finite or was "
-        "negative.",
+        "unchanged. For a feature with Satterthwaite degrees of freedom, "
+        "'df_not_computed' in fit.diagnostics counts the coefficients and contrasts "
+        "whose variance of the variance was not finite or was negative. For a feature "
+        "with Kenward-Roger degrees of freedom, fit.ddf_method_used says why.",
         stacklevel=3,
     )
 
@@ -3591,8 +3588,15 @@ def fit_gene(
     coefficients, stdev_unscaled and df_test of the result have k + p
     entries: the contrasts, then the coefficients. cov_unscaled stays (p, p).
     The array is used as given; fit_models() is where contrasts are checked.
-    Contrasts with Kenward-Roger are not yet available and raise
-    NotImplementedError.
+    Under Kenward-Roger a contrast has its standard deviation from the
+    adjusted covariance and the Kenward-Roger degrees of freedom of its row.
+
+    ddf_method of the result says what produced the test degrees of freedom:
+    "Satterthwaite"; "Kenward-Roger"; "Kenward-Roger (df not computed:
+    <reasons>)" where the adjustment is applied and a tested column has no
+    degrees of freedom, which is NaN in that column only; or "Satterthwaite
+    (KR ...: <reason>)" where Kenward-Roger was asked for and the feature
+    fell back, one reason being an ill-conditioned adjusted covariance.
 
     This is the interface used by parallel fitting. It handles:
     - Dispatch: Z determines LMM vs LM path
@@ -3684,8 +3688,6 @@ def fit_gene(
 
     contrasts = _contrast_array(contrasts, p, "fit_gene")
     n_contrasts = 0 if contrasts is None else contrasts.shape[1]
-    if is_lmm and n_contrasts and _resolve_ddf(ddf, n) == "Kenward-Roger":
-        raise NotImplementedError(_KR_CONTRASTS_MESSAGE)
 
     # Handle weights: copy to avoid mutating caller's array
     if weights is None:
@@ -3801,15 +3803,25 @@ def fit_gene(
                 Z_blocks=Z_blocks,
                 weights=w,
                 reml=reml,
+                hypotheses=(np.vstack([contrasts.T, np.eye(p)]) if n_contrasts else None),
             )
 
             if kr_result.success:
                 # The adjusted standard errors, and the adjusted matrix they
-                # are the diagonal of, divided by sigma squared as they are
-                stdev_unscaled = kr_result.stdev_unscaled_adj
+                # are the diagonal of, divided by sigma squared as they are.
+                # A contrast's comes from the same adjusted matrix, with the
+                # arithmetic of a coefficient's: the square root first, then
+                # sigma, so that one weight of one repeats the coefficient
+                # to the last bit.
                 cov_unscaled = kr_result.vcov_adj / result.sigma_e**2
-                df_satterthwaite = kr_result.df
-                ddf_method_used = "Kenward-Roger"
+                stdev_unscaled = kr_result.stdev_unscaled_adj
+                if n_contrasts:
+                    of_contrasts = _contrast_stdev_unscaled(
+                        contrasts, kr_result.vcov_adj, kr_result.vcov_adj
+                    )
+                    stdev_unscaled = _contrasts_then(of_contrasts / result.sigma_e, stdev_unscaled)
+                df_satterthwaite = np.asarray(kr_result.df, dtype=np.float64)
+                ddf_method_used = _kenward_roger_label(df_satterthwaite, kr_result.df_reasons)
             else:
                 # KR failed, fall back to Satterthwaite
                 ddf_method_used = f"Satterthwaite (KR fallback: {kr_result.fallback_reason})"
@@ -3936,11 +3948,21 @@ def _resolve_ddf(ddf: str | None, n_samples: int) -> str | None:
     return ddf
 
 
-_KR_CONTRASTS_MESSAGE = (
-    "Contrasts with Kenward-Roger degrees of freedom are not yet available. Pass "
-    "ddf='Satterthwaite' to fit contrasts for a mixed model; ddf='adaptive' chooses "
-    "Kenward-Roger when there are fewer than 20 samples."
-)
+def _kenward_roger_label(df: np.ndarray, reasons) -> str:
+    """
+    The method label of a feature the Kenward-Roger adjustment is applied to.
+
+    "Kenward-Roger" where every tested column has degrees of freedom.
+    Otherwise "Kenward-Roger (df not computed: <reasons>)", with the reason
+    of each column that has none, each reason once, in the order of the
+    columns.
+    """
+    missing = np.flatnonzero(np.isnan(df))
+    if missing.size == 0:
+        return "Kenward-Roger"
+    given = list(reasons) if reasons is not None else []
+    named = [given[i] if i < len(given) and given[i] else "no reason given" for i in missing]
+    return f"Kenward-Roger (df not computed: {'; '.join(dict.fromkeys(named))})"
 
 
 def _contrasts_then(of_contrasts: np.ndarray | None, of_coefficients: np.ndarray) -> np.ndarray:
@@ -4067,13 +4089,6 @@ def fit_genes_parallel(
     _validate_boundary_check(boundary_check)
     _validate_theta_upper(theta_upper)
     contrasts = _contrast_array(contrasts, X.shape[1], "fit_genes_parallel")
-    if (
-        contrasts is not None
-        and contrasts.shape[1]
-        and Z is not None
-        and _resolve_ddf(ddf, Y.shape[1]) == "Kenward-Roger"
-    ):
-        raise NotImplementedError(_KR_CONTRASTS_MESSAGE)
 
     if not JOBLIB_AVAILABLE:
         raise ImportError(
@@ -4347,10 +4362,6 @@ def fit_models(
         Before any gene is fitted: whatever dreampy.contrasts.check_contrasts
         raises for the contrasts, and a ValueError if on_invalid is not
         "raise" or "skip".
-    NotImplementedError
-        Before any gene is fitted: if contrasts are given for a mixed model
-        whose degrees of freedom would be Kenward-Roger, which includes
-        ddf="adaptive" with fewer than 20 samples. Pass ddf="Satterthwaite".
     ValueError
         Before any gene is fitted, and the same for a formula with and
         without a random effect: if Y is not two-dimensional or has a value
@@ -4532,12 +4543,6 @@ def fit_models(
         from .contrasts import check_contrasts
 
         contrast_frame = check_contrasts(contrasts, design, on_invalid=on_invalid, stacklevel=3)
-    if (
-        contrast_frame is not None
-        and design.is_mixed
-        and _resolve_ddf(ddf, n_samples) == "Kenward-Roger"
-    ):
-        raise NotImplementedError(_KR_CONTRASTS_MESSAGE)
     contrast_matrix = None if contrast_frame is None else contrast_frame.to_numpy(dtype=float)
     contrast_names = None if contrast_frame is None else list(contrast_frame.columns)
     n_contrasts = 0 if contrast_matrix is None else contrast_matrix.shape[1]
@@ -4623,7 +4628,7 @@ def fit_models(
             n_samples, X.shape[1], Y[i], error=reason, mixed=Z is not None, n_contrasts=n_contrasts
         )
 
-    _warn_of_missing_satterthwaite_df(results)
+    _warn_of_missing_test_df(results)
 
     # Convert to DEFit if available
     if DEFit is not None:

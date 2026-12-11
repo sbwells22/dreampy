@@ -137,9 +137,15 @@ These notes describe the development branch, `release/0.2.0`.
 - The contrasts come first in `fit.test_names` and in the columns of
   `coefficients`, `stdev_unscaled`, `t` and the rest; the coefficients follow,
   with the numbers they have without contrasts.
-- For a mixed model, contrasts need `ddf="Satterthwaite"` in this version.
-  The default, `"adaptive"`, chooses Kenward-Roger below 20 samples, and
-  contrasts with Kenward-Roger raise an error.
+- For a mixed model a contrast is tested with the method of the fit:
+  Satterthwaite, or Kenward-Roger, which the default `"adaptive"` chooses
+  below 20 samples. `fit.ddf_method_used` says what each feature got.
+- dreampy leaves Kenward-Roger for Satterthwaite, for a feature, when the
+  correlation matrix of the adjusted covariance of its coefficients has a
+  condition number above 1e6. dream tests the covariance matrix itself, so
+  that there the choice depends on the units of a covariate: age in months
+  in place of years can change the method, the degrees of freedom and the
+  p-values of every gene. In dreampy it cannot.
 - With precision weights, the standard error of a contrast in a
   fixed-effects model is computed exactly, from each gene's own weights.
   limma, and dream through it, uses an approximation there, so dreampy's
