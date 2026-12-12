@@ -24,7 +24,7 @@ The rules tested here:
        gives the dictionary it gave before, and cannot be assigned.
     5. test_space and design_warnings are gone. FitStatus has no SINGULAR and
        no NO_VARIANCE, and the other members keep their numbers. DEControl is
-       no longer exported from dreampy; DEResult is.
+       no longer exported from dreampy, and DEResult is gone.
     6. A fit object whose names do not match its arrays is refused.
     7. Fields that later work fills exist now.
     8. ebayes() carries every field through.
@@ -420,9 +420,10 @@ def test_control_class_still_exists_in_its_module():
     assert hasattr(de_types, "DEControl")
 
 
-def test_multi_assay_container_is_exported():
-    assert "DEResult" in dp.__all__
-    assert dp.DEResult is de_types.DEResult
+def test_multi_assay_container_is_gone():
+    assert "DEResult" not in dp.__all__
+    assert not hasattr(dp, "DEResult")
+    assert not hasattr(de_types, "DEResult")
 
 
 # -----------------------------------------------------------------------------

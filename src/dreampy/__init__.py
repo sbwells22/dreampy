@@ -56,6 +56,7 @@ Model outputs:
 Results:
     get_results              Results table for one fit
     get_results_multi_assay  Combined results across assays, study-wide adjustment
+    summarize_fits           One row for each assay of a dictionary of fits
 
 Formula and design:
     Formula                  A parsed formula
@@ -72,7 +73,6 @@ Contrasts:
 
 Types:
     DEFit                    Fitted model container
-    DEResult                 Fits of several assays, by name
     FeatureFit               The result of fitting one feature
     FitStatus                Per-gene fit status codes
 """
@@ -80,7 +80,7 @@ Types:
 __version__ = "0.1.2"
 
 from .contrasts import ContrastWarning, coef_names, make_contrasts
-from .de_types import DEFit, DEResult, FeatureFit, FitStatus
+from .de_types import DEFit, FeatureFit, FitStatus
 from .design import Design, DesignWarning, build_design
 from .ebayes import ebayes
 from .fitting import fit_genes_parallel, fit_models
@@ -94,12 +94,11 @@ from .preprocessing import (
     log2cpm,
 )
 from .pseudobulk import aggregate_pseudobulk
-from .results import get_results, get_results_multi_assay
+from .results import get_results, get_results_multi_assay, summarize_fits
 
 __all__ = [
     "ContrastWarning",
     "DEFit",
-    "DEResult",
     "Design",
     "DesignWarning",
     "FeatureFit",
@@ -124,5 +123,6 @@ __all__ = [
     "make_contrasts",
     "partial_residuals",
     "residuals",
+    "summarize_fits",
     "validate_formula",
 ]

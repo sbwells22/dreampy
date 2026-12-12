@@ -7,6 +7,7 @@ dream/dreamlet models.
 Key functions:
 - get_results(): Extract differentially expressed genes from a single fit
 - get_results_multi_assay(): Combine results across cell types with global FDR
+- summarize_fits(): One row for each assay of a dictionary of fits
 
 References:
 - limma::topTable()
@@ -17,21 +18,18 @@ References:
 from __future__ import annotations
 
 import warnings
-from typing import TYPE_CHECKING
+from collections.abc import Mapping
 
 import numpy as np
 import pandas as pd
 
-from .de_types import FitStatus
+from .de_types import DEFit, FitStatus, _is_failed
 from .ebayes import t_statistic_and_p_value
-
-# Import DEFit for type hints
-if TYPE_CHECKING:
-    from .de_types import DEFit
 
 __all__ = [
     "get_results",
     "get_results_multi_assay",
+    "summarize_fits",
 ]
 
 
@@ -136,9 +134,9 @@ def get_results_multi_assay(
 
     Parameters
     ----------
-    fits : dict of str to DEFit, or DEResult
+    fits : dict of str to DEFit
         The fit of each assay, by assay name. A fit's own ``assay_name``, if
-        set, is used in place of its key.
+        set, is used in place of its key. There is one fit to an assay name.
     coef : str
         The name of the column to test, in every assay. Required.
     adjust_method : str
@@ -165,16 +163,14 @@ def get_results_multi_assay(
     ValueError
         If an assay lacks the column and on_missing is "raise"; if no assay
         has it; if some fits have had ebayes() and others not, which are not
-        put in one table and are for the caller to split; if there is no
-        assay; and whatever get_results() raises for an assay.
+        put in one table and are for the caller to split; if two fits come
+        to the same assay name; if there is no assay; and whatever
+        get_results() raises for an assay.
     """
     if on_missing not in ("raise", "skip"):
         raise ValueError(f"on_missing must be 'raise' or 'skip', got {on_missing!r}")
 
-    named = []
-    for key, fit in fits.items():
-        name = fit.assay_name if getattr(fit, "assay_name", None) is not None else key
-        named.append((name, fit))
+    named = _fits_by_assay_name(fits)
 
     if not isinstance(coef, str):
         available = "; ".join(
@@ -232,9 +228,102 @@ def get_results_multi_assay(
     return _adjust_sort_and_order(combined, adjust_method, sort_by)
 
 
+def summarize_fits(fits: dict[str, DEFit]) -> pd.DataFrame:
+    """
+    One row for each assay of a dictionary of fits: how many features were
+    fitted, and how the fits went.
+
+    Parameters
+    ----------
+    fits : dict of str to DEFit
+        The fit of each assay, by assay name. A fit's own ``assay_name``, if
+        set, is used in place of its key. There is one fit to an assay name.
+
+    Returns
+    -------
+    pd.DataFrame
+        One row for each assay, in the order of the dictionary, with the
+        columns assay, n_genes, n_samples, n_success, n_failed, eb_applied
+        and n_boundary.
+
+        n_success counts the features with a usable fit, boundary fits
+        included. n_failed counts the features with no usable fit, so
+        n_success + n_failed equals n_genes. It includes mixed-model fits
+        with fewer than one residual degree of freedom (status LOW_DF),
+        which DEFit.summary() and fit_status tell apart from fits that
+        failed. n_boundary says how many of the successes have a variance
+        component estimated at zero. eb_applied says whether ebayes() was
+        run on the fit.
+
+    Raises
+    ------
+    TypeError
+        If fits is not a dictionary, or one of its values is not a DEFit.
+    ValueError
+        If fits is empty, or two fits come to the same assay name.
+
+    Examples
+    --------
+    >>> fits = {"CD4_T": fit_cd4, "CD8_T": fit_cd8}
+    >>> dp.summarize_fits(fits)
+    """
+    if not isinstance(fits, Mapping):
+        raise TypeError(
+            f"fits must be a dictionary of fits by assay name, got {type(fits).__name__}."
+        )
+    if len(fits) == 0:
+        raise ValueError("No assays were given: fits is empty.")
+    for key, fit in fits.items():
+        if not isinstance(fit, DEFit):
+            raise TypeError(
+                f"The value of fits for assay {key!r} is not a DEFit: got {type(fit).__name__}."
+            )
+
+    rows = []
+    for name, fit in _fits_by_assay_name(fits):
+        failed = _is_failed(fit.fit_status)
+        rows.append(
+            {
+                "assay": name,
+                "n_genes": int(fit.n_genes),
+                "n_samples": int(fit.n_samples),
+                "n_success": int(np.sum(~failed)),
+                "n_failed": int(np.sum(failed)),
+                "eb_applied": bool(fit.eb_applied),
+                "n_boundary": int(np.sum(np.asarray(fit.fit_status) == FitStatus.BOUNDARY)),
+            }
+        )
+    return pd.DataFrame(rows)
+
+
 # =============================================================================
 # Helper Functions
 # =============================================================================
+
+
+def _fits_by_assay_name(fits) -> list[tuple[str, DEFit]]:
+    """
+    The fits with the name of each one's assay, in the order of the dictionary.
+
+    The name is the fit's own assay_name where it has one, and its key
+    otherwise. Two fits that come to the same name raise ValueError.
+    """
+    named = []
+    keys_of_name: dict = {}
+    for key, fit in fits.items():
+        name = fit.assay_name if getattr(fit, "assay_name", None) is not None else key
+        named.append((name, fit))
+        keys_of_name.setdefault(name, []).append(key)
+
+    repeated = {name: keys for name, keys in keys_of_name.items() if len(keys) > 1}
+    if repeated:
+        detail = "; ".join(f"{name!r} for the keys {keys}" for name, keys in repeated.items())
+        raise ValueError(
+            "There must be one fit to an assay name. A fit's own assay_name is used "
+            f"in place of its key. More than one fit has the name {detail}."
+        )
+    return named
+
 
 _INTERCEPT_NAMES = ("intercept", "(intercept)")
 

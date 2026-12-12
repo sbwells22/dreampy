@@ -3,7 +3,6 @@ Data structures for differential expression analysis in dreampy.
 
 This module defines the core containers for:
 - DEFit: Fitted model results for one assay (analogous to limma's MArrayLM)
-- DEResult: Multi-assay container (ordered mapping from assay name → DEFit)
 - FitStatus: Enum for gene-level fit outcomes
 - DEControl: Configuration for fitting
 
@@ -11,13 +10,11 @@ These structures bridge the gap between single-gene LMM fitting (fitting.py)
 and the downstream eBayes/testing pipeline.
 """
 
-from collections.abc import Iterator
 from dataclasses import dataclass, field
 from enum import IntEnum
 from typing import Any, Literal
 
 import numpy as np
-import pandas as pd
 
 # =============================================================================
 # Fit Status Enum
@@ -673,121 +670,6 @@ class DEFit:
 
 
 # =============================================================================
-# DEResult: Multi-Assay Container
-# =============================================================================
-
-
-@dataclass
-class DEResult:
-    """
-    Container for DE results across multiple assays/cell types.
-
-    Provides ordered, dict-like access to DEFit objects while preserving
-    insertion order (typically alphabetical by assay name).
-
-    Example
-    -------
-    >>> result = DEResult(fits={"CD4_T": fit_cd4, "CD8_T": fit_cd8})
-    >>> result['CD4_T']  # Access by name
-    >>> for assay, fit in result:  # Iterate
-    ...     print(assay, fit.n_genes)
-    >>> result.summary()  # Per-assay stats
-    """
-
-    fits: dict[str, DEFit] = field(default_factory=dict)
-    # Assay name -> DEFit mapping
-
-    assay_order: list[str] = field(default_factory=list)
-    # Ordered list of assay names (for reproducible iteration)
-
-    errors_initial: dict[str, str] = field(default_factory=dict)
-    # Assay name -> error message for assays that failed entirely
-
-    def __getitem__(self, key: str) -> DEFit:
-        """Access DEFit by assay name."""
-        return self.fits[key]
-
-    def __setitem__(self, key: str, value: DEFit) -> None:
-        """Add/update DEFit for an assay."""
-        if key not in self.fits:
-            self.assay_order.append(key)
-        self.fits[key] = value
-
-    def __contains__(self, key: str) -> bool:
-        """Check if assay exists."""
-        return key in self.fits
-
-    def __len__(self) -> int:
-        """Number of successful assays."""
-        return len(self.fits)
-
-    def __iter__(self) -> Iterator[str]:
-        """Iterate over assay names in order."""
-        return iter(self.assay_order)
-
-    def items(self) -> Iterator[tuple]:
-        """Iterate over (assay_name, DEFit) pairs."""
-        for assay in self.assay_order:
-            yield assay, self.fits[assay]
-
-    def keys(self) -> list[str]:
-        """Return assay names in order."""
-        return self.assay_order.copy()
-
-    def values(self) -> list[DEFit]:
-        """Return DEFit objects in order."""
-        return [self.fits[a] for a in self.assay_order]
-
-    def summary(self) -> pd.DataFrame:
-        """
-        Return summary DataFrame with per-assay statistics.
-
-        Returns
-        -------
-        df : pd.DataFrame
-            Columns: assay, n_genes, n_samples, n_success, n_failed,
-            eb_applied, n_boundary.
-
-            n_success counts genes with a usable fit, boundary fits included.
-            n_failed counts genes with no usable fit, so n_success + n_failed
-            equals n_genes. It includes mixed-model fits with fewer than one
-            residual degree of freedom (status LOW_DF), which DEFit.summary()
-            and fit_status tell apart from fits that failed. n_boundary says
-            how many of the successes have a variance component estimated at
-            zero.
-        """
-        rows = []
-        for assay in self.assay_order:
-            fit = self.fits[assay]
-            rows.append(
-                {
-                    "assay": assay,
-                    "n_genes": fit.n_genes,
-                    "n_samples": fit.n_samples,
-                    "n_success": int(np.sum(~_is_failed(fit.fit_status))),
-                    "n_failed": int(np.sum(_is_failed(fit.fit_status))),
-                    "eb_applied": fit.eb_applied,
-                    "n_boundary": int(np.sum(fit.fit_status == FitStatus.BOUNDARY)),
-                }
-            )
-
-        return pd.DataFrame(rows)
-
-    def __repr__(self) -> str:
-        n_assays = len(self.fits)
-        n_errors = len(self.errors_initial)
-        assays_str = ", ".join(self.assay_order[:5])
-        if n_assays > 5:
-            assays_str += f", ... ({n_assays - 5} more)"
-
-        return (
-            f"DEResult: {n_assays} assays\n"
-            f"  Assays: {assays_str}\n"
-            f"  Initial errors: {n_errors} assays failed"
-        )
-
-
-# =============================================================================
 # The result of fitting one feature
 # =============================================================================
 
@@ -1228,7 +1110,6 @@ def _copied(mapping) -> dict[str, np.ndarray] | None:
 __all__ = [
     "DEControl",
     "DEFit",
-    "DEResult",
     "FeatureFit",
     "FitStatus",
     "create_de_fit_from_results",

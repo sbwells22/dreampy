@@ -45,6 +45,15 @@ To reproduce the fitting of 0.1.2, pass `restart=False`,
     table: the call raises and names the assays of each kind.
   - Any other error of an assay is raised. 0.1.2 turned every error into a
     warning, left the assay out, and could return an empty table.
+  - There is one fit to an assay name. A fit's own `assay_name` is used in
+    place of its key, and two fits that come to the same name raise
+    `ValueError`, which gives the name and the keys. 0.1.2 put the rows of
+    both under the one name.
+- **`DEResult` is removed.** Nothing in the package returned one. Several
+  assays are a dictionary of fits by assay name, which is what
+  `get_results_multi_assay` takes, and `summarize_fits` gives the table that
+  `DEResult.summary()` gave. 0.1.2 had the class in `dreampy.de_types` and
+  did not export it from `dreampy`.
 - **`DEFit` loses three fields.** `test_space` and `design_warnings`, which
   nothing filled, are removed. The stored `df_satterthwaite` dictionary is
   removed too; `fit.df_satterthwaite` still reads, as a property that returns
@@ -364,6 +373,13 @@ Mixed-model fits:
 
 ### Added
 
+- **`summarize_fits(fits)` gives one row for each assay of a dictionary of
+  fits,** with the columns `assay`, `n_genes`, `n_samples`, `n_success`,
+  `n_failed`, `eb_applied` and `n_boundary`, as `DEResult.summary()` had
+  them. The name of an assay is the fit's own `assay_name` where it has
+  one, and its key otherwise. An empty dictionary and two fits that come to
+  the same name raise `ValueError`; something that is not a dictionary, or
+  a value that is not a fit object, raises `TypeError`.
 - **`get_results` says what each row holds,** in new columns after the
   statistics.
   - `status`: `success`, `boundary`, `failed` or `low_df`. The last two are
@@ -530,7 +546,6 @@ Mixed-model fits:
   how many had a ratio below 1 and are held at 1 (`df_at_lower_limit`). Both
   are `None` when no test degrees of freedom were asked for, or the Hessian
   could not be used.
-- `DEResult` is exported from `dreampy`.
 - `create_de_fit_from_results` takes `design` and `ddf_method`.
 - `build_design(formula, metadata)` builds the design of a model once: the
   matrices, the coefficient names, the term of each column, and the members

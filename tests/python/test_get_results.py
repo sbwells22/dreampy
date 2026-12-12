@@ -43,6 +43,9 @@ adjusts across all of them.
    12. Fits with ebayes and fits without, together, raise, naming the assays.
    13. Any other error of an assay is raised, not turned into a warning.
    14. The columns of fixed-effects and mixed-model assays together.
+   15. The name of an assay is the fit's own assay_name where it has one and
+       its key otherwise, and there is one fit to a name: two fits that come
+       to the same name raise ValueError, which gives the name and the keys.
 
 Not covered here: the statistics themselves, which the tests of ebayes and of
 the fitting hold; a table for several columns at once.
@@ -866,16 +869,58 @@ def test_the_assay_column_comes_first():
     assert _multi(_assays()).columns[0] == "assay"
 
 
-def test_a_result_object_of_several_assays_is_taken():
+def test_the_key_is_the_name_of_an_assay_whose_fit_has_none():
     fits = _assays()
 
-    result = dp.DEResult()
-    for name, fit in fits.items():
-        result[name] = fit
+    assert set(_multi(fits)["assay"]) == set(fits)
 
-    table = _multi(result)
 
-    assert set(table["assay"]) == set(fits)
+def test_the_name_of_the_fit_comes_before_its_key():
+    fits = {"first": _fit(ebayes=True, assay_name="B cells"), "T cells": _fit(ebayes=True)}
+
+    assert set(_multi(fits)["assay"]) == {"B cells", "T cells"}
+
+
+def test_two_fits_with_the_same_assay_name_raise():
+    fits = {
+        "batch_1": _fit(ebayes=True, assay_name="B cells"),
+        "batch_2": _fit(ebayes=True, assay_name="B cells"),
+    }
+
+    with pytest.raises(ValueError, match="B cells"):
+        dp.get_results_multi_assay(fits, coef=TESTED)
+
+
+@pytest.mark.parametrize("key", ["batch_1", "batch_2"])
+def test_the_error_for_a_repeated_assay_name_gives_the_keys(key):
+    fits = {
+        "batch_1": _fit(ebayes=True, assay_name="B cells"),
+        "batch_2": _fit(ebayes=True, assay_name="B cells"),
+        "T cells": _fit(ebayes=True),
+    }
+
+    with pytest.raises(ValueError, match=key):
+        dp.get_results_multi_assay(fits, coef=TESTED)
+
+
+def test_a_fit_named_as_the_key_of_another_raises():
+    fits = {
+        "B cells": _fit(ebayes=True),
+        "other": _fit(ebayes=True, assay_name="B cells"),
+    }
+
+    with pytest.raises(ValueError, match="B cells"):
+        dp.get_results_multi_assay(fits, coef=TESTED)
+
+
+def test_a_repeated_assay_name_raises_before_a_missing_column_is_skipped():
+    fits = {
+        "batch_1": _fit(ebayes=True, assay_name="B cells"),
+        "batch_2": _fit(ebayes=True, assay_name="B cells", coef_names=["Intercept", "age"]),
+    }
+
+    with pytest.raises(ValueError, match="batch_1"):
+        dp.get_results_multi_assay(fits, coef=TESTED, on_missing="skip")
 
 
 # =============================================================================
