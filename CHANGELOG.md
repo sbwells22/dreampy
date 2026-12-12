@@ -287,6 +287,20 @@ Mixed-model fits:
   `not finite` or `below zero`. `fit_models` counts such a feature in the
   one warning it gives for coefficients without test degrees of freedom,
   whose text now covers both methods.
+- **`squeezeVar`, and `ebayes` through it, raise where the prior cannot be
+  estimated.** With three or more features of which fewer than two are
+  usable, the error is `ValueError("Could not estimate prior df ...")`. A
+  feature is usable when its residual degrees of freedom are finite and above
+  zero and its variance is finite and not negative. They returned the
+  variances unshrunk, with a prior variance that was a median or 1. This is
+  stricter than limma 3.66.0 on purpose: limma raises with no usable
+  feature and returns the variances unshrunk with exactly one. The same
+  error is raised, as in limma, where the degrees of freedom are unequal and
+  fewer than two variances are positive. One or two features in total are
+  still returned unshrunk with `df_prior` of 0 and no error; their prior
+  variance is now the median over the usable features, and NaN where there
+  is none, and a feature with missing degrees of freedom gets NaN for its
+  posterior variance there as it does everywhere else.
 
 ### Fixed
 
