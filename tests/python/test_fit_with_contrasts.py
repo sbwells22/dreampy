@@ -682,18 +682,17 @@ def test_the_table_of_a_contrast_is_its_column_of_the_fit(model, weighted, name,
 
 @pytest.mark.parametrize("name", NAMES)
 @pytest.mark.parametrize("model", ["fixed", "one"])
-def test_the_table_has_a_row_for_every_feature_and_names_the_contrast(model, name):
+def test_the_table_has_a_row_for_every_feature_and_no_coef_column(model, name):
     table = dp.get_results(_stored_ebayes(model, True), coef=name)
     assert len(table) == N_GENES
-    assert set(table["coef"]) == {name}
+    assert "coef" not in table.columns
 
 
 @pytest.mark.parametrize("model", ["fixed", "one"])
-def test_a_contrast_can_be_asked_for_by_position(model):
+def test_a_contrast_cannot_be_asked_for_by_position(model):
     fit = _stored_ebayes(model, True)
-    pd.testing.assert_frame_equal(
-        dp.get_results(fit, coef=1), dp.get_results(fit, coef="disease_vs_control")
-    )
+    with pytest.raises(TypeError, match="disease_vs_control"):
+        dp.get_results(fit, coef=1)
 
 
 @pytest.mark.parametrize("model", ["fixed", "one"])
@@ -706,8 +705,8 @@ def test_a_coefficient_is_still_asked_for_by_its_name(model):
 @pytest.mark.parametrize("model", ["fixed", "one"])
 def test_the_table_of_a_repeated_coefficient_is_the_table_of_the_coefficient(model):
     fit = _quietly(dp.ebayes, _fit(model, {"again": {"stage_late": 1}}))
-    again = dp.get_results(fit, coef="again").drop(columns="coef")
-    coefficient = dp.get_results(fit, coef="stage_late").drop(columns="coef")
+    again = dp.get_results(fit, coef="again")
+    coefficient = dp.get_results(fit, coef="stage_late")
     pd.testing.assert_frame_equal(again, coefficient)
 
 

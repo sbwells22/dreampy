@@ -16,11 +16,14 @@ References:
 
 from __future__ import annotations
 
+import warnings
 from typing import TYPE_CHECKING
 
 import numpy as np
 import pandas as pd
-from scipy import stats
+
+from .de_types import FitStatus
+from .ebayes import t_statistic_and_p_value
 
 # Import DEFit for type hints
 if TYPE_CHECKING:
@@ -34,657 +37,370 @@ __all__ = [
 
 def get_results(
     fit: DEFit,
-    coef: int | str | list | None = None,
+    coef: str | None = None,
     assay_name: str | None = None,
-    number: float = np.inf,
     adjust_method: str = "BH",
     sort_by: str = "p",
-    p_value: float = 1.0,
-    lfc: float = 0.0,
 ) -> pd.DataFrame:
     """
-    Extract differentially expressed genes from a fitted model.
-
-    High-level wrapper that accepts a DEFit object and extracts the
-    necessary arrays to compute results.
+    The results table of one tested column of a fit: a row for every feature.
 
     Parameters
     ----------
     fit : DEFit
-        Fitted model from fit_models(), optionally with ebayes() applied.
-        Required fields: coefficients, stdev_unscaled, sigma, df_resid_eb,
-        gene_names, coef_names.
-        Optional fields (from eBayes): s2_post, df_total, lods, z_std.
-    coef : int, str, or list, optional
-        Which coefficient(s) to extract. Can be:
-        - int: coefficient index
-        - str: coefficient name (e.g., "treatment", "diagnosis_dcm")
-        - list: multiple coefficients
-        Default: all non-intercept coefficients.
-        On a fit with contrasts a name is a contrast or a coefficient, any
-        name in fit.test_names, and an index is a position in
-        fit.test_names, where the contrasts come first. The default then
-        returns every contrast as well as every non-intercept coefficient;
-        name the contrast you want.
+        A fit from fit_models(), before or after ebayes().
+    coef : str, optional
+        The name of the column to test: a contrast or a coefficient, any
+        name in ``fit.test_names``. One name; a position or a list is not
+        accepted. It may be left out only on a fit without contrasts that
+        has exactly one column to test, which is its one column other than
+        the intercept, or its only column.
     assay_name : str, optional
-        Assay name to include in results. If None and fit.assay_name is set,
-        uses fit.assay_name. If both are None, assay column is omitted.
-    number : float
-        Maximum number of genes to return. Default: np.inf (all genes).
+        Adds an ``assay`` column with this name. If None and
+        ``fit.assay_name`` is set, that name is used.
     adjust_method : str
-        Multiple testing correction method:
-        - "BH": Benjamini-Hochberg FDR control (default)
-        - "bonferroni": Bonferroni FWER control
-        - "holm": Holm step-down FWER control
-        - "none": No correction
+        "BH" (default), "bonferroni", "holm" or "none". The adjustment is
+        made within the column, over the rows whose p-value is finite.
     sort_by : str
-        Sort results by:
-        - "p": p-value (default)
-        - "adj_p": adjusted p-value
-        - "logfc": log-fold-change (absolute value)
-        - "t": t-statistic (absolute value)
-        - "b": B statistic / log-odds
-        - "none": no sorting
-    p_value : float
-        P-value cutoff (on adjusted p-values). Default 1.0 (no filter).
-    lfc : float
-        Log-fold-change cutoff (absolute value). Default 0.0 (no filter).
+        "p" (default), "adj_p", "logfc" or "t" (by absolute value), "b", or
+        "none" for the order of the fit. Missing values come last.
 
     Returns
     -------
-    results : pd.DataFrame
-        DataFrame with columns (conditional on availability):
-        - assay: assay name (if provided)
-        - coef: coefficient name
-        - gene: gene identifier
-        - logfc: log-fold-change (coefficient estimate)
-        - ave_expr: average expression (if available)
-        - t: (moderated) t-statistic
-        - p_value: raw p-value
-        - adj_p_val: adjusted p-value
-        - b: log-odds of DE (if eBayes applied)
-        - z_std: standardized z-score (if eBayes applied)
+    pd.DataFrame
+        One row for each feature, with the columns, in this order:
+
+        - assay: the assay name, if there is one
+        - id: the feature
+        - logfc: the estimate of the column
+        - ave_expr: average expression, if the fit has it
+        - t, p_value, adj_p_val
+        - b, z_std: the log-odds and the standardised z-score, if ebayes()
+          was run
+        - status: "success", "boundary", "failed" or "low_df". The last two
+          are features without a usable fit; their statistics are NaN
+        - statistics: which statistics the row holds. "moderated": ebayes()
+          was run and its prior degrees of freedom are above zero.
+          "ordinary": ebayes() was not run, or was run on fewer than three
+          features and shrank nothing. "unavailable": the feature has a fit
+          and this column has no test degrees of freedom, so there is an
+          estimate and a t and no p-value. A feature without a fit carries
+          the word of the rest of the table
+        - ddf_method: for a mixed model, what produced the feature's test
+          degrees of freedom (``fit.ddf_method_used``)
 
     Raises
     ------
+    TypeError
+        If coef is not a name.
     ValueError
-        If fit has no genes or required fields are missing/empty.
+        If coef is not a tested column of the fit, if it is left out where
+        there is more than one column to test, or if the fit is empty.
+
+    Notes
+    -----
+    After ebayes() the table holds the fit's own t, p, log-odds and z_std.
+    Without it, t is the estimate over sigma times the unscaled standard
+    deviation and p uses the test degrees of freedom of the column
+    (``fit.df_resid_test``), which for a mixed model are its Satterthwaite or
+    Kenward-Roger degrees of freedom. A standard error that is not a positive
+    finite number gives NaN for t and p.
+
+    A row is left out of the adjustment when its p-value is not finite,
+    whatever its ``statistics`` says.
+
+    After ebayes() with a prior of zero degrees of freedom the statistics are
+    called ordinary. Their degrees of freedom are still limited to the pooled
+    residual degrees of freedom, as limma limits them, so a p-value can
+    differ slightly from that of the same fit without ebayes().
 
     Examples
     --------
-    >>> # Basic usage after eBayes
-    >>> fit = fit_models(Y, formula, metadata, gene_names=genes)
-    >>> fit = ebayes(fit)
-    >>> results = get_results(fit, coef="treatment", number=20)
-
-    >>> # Get all genes for a specific coefficient
-    >>> all_results = get_results(fit, coef="diagnosis_dcm")
-
-    >>> # Filter by FDR and fold-change
-    >>> sig_results = get_results(fit, coef="treatment", p_value=0.05, lfc=1.0)
-
-    >>> # Include assay name in results
-    >>> results = get_results(fit, coef="treatment", assay_name="myeloid")
-
-    Notes
-    -----
-    If eBayes has been applied to the fit, moderated t-statistics are computed
-    using the posterior variance estimates (s2_post) and total degrees of
-    freedom (df_total). Otherwise, ordinary t-statistics are used.
-
-    The b (log-odds) and z_std columns are only included if eBayes has been
-    applied to the fit.
+    >>> fit = ebayes(fit_models(adata, "~ treatment + (1|donor)"))
+    >>> table = get_results(fit, coef="treatment")
+    >>> significant = table[table["adj_p_val"] < 0.05]
     """
-    # Import DEFit here to avoid circular imports at module load time
-    try:  # noqa: SIM105
-        from .de_types import DEFit  # noqa: F401
-    except ImportError:
-        pass
-
-    # =================================================================
-    # Step 1: Validate input DEFit
-    # =================================================================
-
-    n_genes = len(fit.gene_names)
-
-    if n_genes == 0:
-        raise ValueError("DEFit has no genes. Cannot extract results from empty fit.")
-
-    # Check required fields
-    if fit.coefficients.size == 0:
-        raise ValueError("DEFit.coefficients is empty. Fit may have failed.")
-
-    if fit.stdev_unscaled.size == 0:
-        raise ValueError(
-            "DEFit.stdev_unscaled is empty. "
-            "Ensure fitting computed stdev_unscaled (Bug #12 fix required)."
-        )
-
-    if fit.sigma.size == 0:
-        raise ValueError("DEFit.sigma is empty. Fit may have failed.")
-
-    if fit.df_resid_eb.size == 0:
-        raise ValueError(
-            "DEFit.df_resid_eb is empty. Ensure fitting computed df_resid (Bug #12 fix required)."
-        )
-
-    if len(fit.coef_names) == 0:
-        raise ValueError("DEFit.coef_names is empty.")
-
-    # =================================================================
-    # Step 2: Extract arrays from DEFit
-    # =================================================================
-
-    coefficients = fit.coefficients
-    stdev_unscaled = fit.stdev_unscaled
-    sigma = fit.sigma
-    df_residual = fit.df_resid_eb  # Base df (may be overridden by df_total)
-    gene_names = fit.gene_names
-    # The tested columns: the contrasts, if the fit has any, then the
-    # coefficients. `coef` selects among them by name or by position.
-    coef_names = list(fit.test_names) if fit.test_names is not None else list(fit.coef_names)
-    n_contrasts = len(coef_names) - len(fit.coef_names)
-
-    # Optional fields - may be None if eBayes not applied or weights not estimated
-    ave_expr = fit.ave_expr if fit.ave_expr is not None and fit.ave_expr.size > 0 else None
-    s2_post = fit.s2_post  # None if eBayes not applied
-    df_total = fit.df_total  # None if eBayes not applied
-    lods = fit.lods  # None if eBayes not applied
-    z_std = fit.z_std  # None if eBayes not applied
-
-    # =================================================================
-    # Step 3: Resolve assay name
-    # =================================================================
-
-    # Use fit.assay_name if assay_name param not provided
-    if assay_name is None and hasattr(fit, "assay_name") and fit.assay_name is not None:
-        assay_name = fit.assay_name
-
-    # =================================================================
-    # Step 4: Call low-level implementation
-    # =================================================================
-
-    return _get_results_arrays(
-        coefficients=coefficients,
-        stdev_unscaled=stdev_unscaled,
-        sigma=sigma,
-        df_residual=df_residual,
-        gene_names=gene_names,
-        coef_names=coef_names,
-        ave_expr=ave_expr,
-        s2_post=s2_post,
-        df_total=df_total,
-        lods=lods,
-        z_std=z_std,
-        coef=coef,
-        n_contrasts=n_contrasts,
-        assay_name=assay_name,
-        number=number,
-        adjust_method=adjust_method,
-        sort_by=sort_by,
-        p_value=p_value,
-        lfc=lfc,
-    )
-
-
-def _get_results_arrays(
-    coefficients: np.ndarray,
-    stdev_unscaled: np.ndarray,
-    sigma: np.ndarray,
-    df_residual: np.ndarray,
-    gene_names: np.ndarray,
-    coef_names: list[str],
-    ave_expr: np.ndarray | None = None,
-    s2_post: np.ndarray | None = None,
-    df_total: np.ndarray | None = None,
-    lods: np.ndarray | None = None,
-    z_std: np.ndarray | None = None,
-    coef: int | str | list | None = None,
-    assay_name: str | None = None,
-    number: float = np.inf,
-    adjust_method: str = "BH",
-    sort_by: str = "p",
-    p_value: float = 1.0,
-    lfc: float = 0.0,
-    n_contrasts: int = 0,
-) -> pd.DataFrame:
-    """
-    Extract differentially expressed genes (low-level array interface).
-
-    This is the low-level implementation that accepts raw numpy arrays.
-    Most users should use get_results(fit, ...) instead.
-
-    Parameters
-    ----------
-    coefficients : np.ndarray (n_genes, n_coef)
-        Coefficient estimates (log-fold-changes)
-    stdev_unscaled : np.ndarray (n_genes, n_coef)
-        Unscaled standard errors (SE/sigma)
-    sigma : np.ndarray (n_genes,)
-        Residual standard deviations (before eBayes)
-    df_residual : np.ndarray
-        Residual degrees of freedom. Can be:
-        - (n_genes,) scalar per gene (for eBayes df)
-        - (n_genes, n_coef) per gene and coefficient (for Satterthwaite)
-    gene_names : np.ndarray (n_genes,)
-        Gene identifiers
-    coef_names : List[str]
-        Names of coefficients
-    ave_expr : np.ndarray (n_genes,), optional
-        Average expression values
-    s2_post : np.ndarray (n_genes,), optional
-        Posterior variance estimates from eBayes
-    df_total : np.ndarray (n_genes,) or (n_genes, n_coef), optional
-        Total df (df_prior + df_resid) from eBayes
-    lods : np.ndarray (n_genes, n_coef), optional
-        Log-odds of differential expression (B statistic)
-    z_std : np.ndarray (n_genes, n_coef), optional
-        Standardized z-scores from eBayes
-    coef : int, str, or list, optional
-        Which coefficient(s) to extract. Default: all non-intercept.
-    assay_name : str, optional
-        Assay name to include in results. If None, column omitted.
-    number : float
-        Maximum number of genes to return. Use np.inf for all.
-    adjust_method : str
-        Multiple testing correction: "BH", "bonferroni", "holm", "none"
-    sort_by : str
-        Sort by: "p", "adj_p", "logfc", "t", "b", "none"
-    p_value : float
-        P-value cutoff (after adjustment). Default 1.0 (no filter).
-    lfc : float
-        Log-fold-change cutoff (absolute value). Default 0.0.
-
-    Returns
-    -------
-    results : pd.DataFrame
-        Columns (conditional): assay, coef, gene, logfc, ave_expr, t,
-        p_value, adj_p_val, b, z_std
-
-    Notes
-    -----
-    The function computes moderated t-statistics if s2_post is provided,
-    otherwise uses ordinary t-statistics.
-
-    Multiple testing correction methods:
-    - "BH": Benjamini-Hochberg FDR control (default)
-    - "bonferroni": Bonferroni FWER control
-    - "holm": Holm step-down FWER control
-    - "none": No correction
-    """
-    n_genes, n_coef = coefficients.shape
-
-    # Resolve coefficient selection
-    coef_indices = _resolve_coef(coef, coef_names, n_coef, n_contrasts)
-
-    # Handle df_residual shape
-    # Can be (n_genes,) or (n_genes, n_coef)
-    df_residual = np.atleast_1d(df_residual)
-    if df_residual.ndim == 1:
-        # Broadcast to (n_genes, n_coef)
-        df_residual_2d = np.broadcast_to(df_residual[:, np.newaxis], (n_genes, n_coef))
-    else:
-        df_residual_2d = df_residual
-
-    # Check if eBayes was applied
-    ebayes_applied = lods is not None and z_std is not None
-
-    # Compute statistics for each selected coefficient
-    results_list = []
-
-    for coef_idx in coef_indices:
-        coef_name = coef_names[coef_idx]
-
-        # Extract per-coefficient data
-        logfc = coefficients[:, coef_idx]
-        se_unscaled = stdev_unscaled[:, coef_idx]
-        df = df_residual_2d[:, coef_idx] if df_residual_2d.ndim == 2 else df_residual
-
-        # Use df_total for t-test df if provided (eBayes case)
-        if df_total is not None:
-            # df_total may be (n_genes,) or (n_genes, n_coef)
-            if df_total.ndim == 2:
-                df_for_t = df_total[:, coef_idx]
-            else:
-                df_for_t = df_total
-        else:
-            df_for_t = df
-
-        # Compute standard error
-        if s2_post is not None:
-            # Moderated: use posterior variance
-            se = se_unscaled * np.sqrt(s2_post)
-        else:
-            # Ordinary: use sigma directly
-            se = se_unscaled * sigma
-
-        # Compute t-statistics
-        with np.errstate(divide="ignore", invalid="ignore"):
-            t_stat = logfc / se
-
-        # Compute p-values
-        # Two-tailed t-test
-        with np.errstate(invalid="ignore"):
-            p_val = 2 * stats.t.sf(np.abs(t_stat), df_for_t)
-
-        # Handle edge cases
-        p_val = np.clip(p_val, 0, 1)
-        p_val = np.where(np.isfinite(t_stat), p_val, np.nan)
-
-        # Build results dataframe for this coefficient
-        df_result = pd.DataFrame(
-            {
-                "coef": coef_name,
-                "id": gene_names,
-                "logfc": logfc,
-                "t": t_stat,
-                "p_value": p_val,
-            }
-        )
-
-        # Add assay if provided
-        if assay_name is not None:
-            df_result["assay"] = assay_name
-
-        # Add average expression if available
-        if ave_expr is not None:
-            df_result["ave_expr"] = ave_expr
-
-        # Add eBayes columns if available
-        if ebayes_applied:
-            df_result["b"] = lods[:, coef_idx]
-            df_result["z_std"] = z_std[:, coef_idx]
-
-        results_list.append(df_result)
-
-    # Combine results from all coefficients
-    if len(results_list) == 0:
-        return pd.DataFrame()
-
-    results = pd.concat(results_list, ignore_index=True)
-
-    # Apply multiple testing correction
-    valid_mask = np.isfinite(results["p_value"].values)
-    adj_p = np.full(len(results), np.nan)
-
-    if valid_mask.sum() > 0:
-        valid_pvals = results.loc[valid_mask, "p_value"].values
-        adj_p[valid_mask] = _adjust_pvalues(valid_pvals, method=adjust_method)
-
-    results["adj_p_val"] = adj_p
-
-    # Apply filters
-    # LFC filter
-    if lfc > 0:
-        results = results[np.abs(results["logfc"]) >= lfc]
-
-    # P-value filter (on adjusted p-values)
-    if p_value < 1.0:
-        results = results[results["adj_p_val"] <= p_value]
-
-    # Sort
-    if sort_by.lower() != "none" and len(results) > 0:
-        sort_col, ascending = _get_sort_params(sort_by)
-        if sort_col in results.columns:
-            # For logfc and t, sort by absolute value
-            if sort_col in ("logfc", "t"):
-                results = results.iloc[np.argsort(-np.abs(results[sort_col].values))]
-            else:
-                results = results.sort_values(sort_col, ascending=ascending, na_position="last")
-
-    # Limit number of results
-    if number < len(results):
-        results = results.head(int(number))
-
-    # Reorder columns
-    # Order: [assay], coef, gene, logfc, [ave_expr], t, p_value, adj_p_val, [b], [z_std]
-    col_order = []
-    if "assay" in results.columns:
-        col_order.append("assay")
-    col_order.extend(["coef", "id", "logfc"])
-    if "ave_expr" in results.columns:
-        col_order.append("ave_expr")
-    col_order.extend(["t", "p_value", "adj_p_val"])
-    if "b" in results.columns:
-        col_order.append("b")
-    if "z_std" in results.columns:
-        col_order.append("z_std")
-
-    # Only include columns that exist
-    col_order = [c for c in col_order if c in results.columns]
-    results = results[col_order]
-
-    # Reset index
-    results = results.reset_index(drop=True)
-
-    return results
+    table = _table_of_one_fit(fit, coef, assay_name)
+    return _adjust_sort_and_order(table, adjust_method, sort_by)
 
 
 def get_results_multi_assay(
     fits: dict[str, DEFit],
-    coef: str | list[str] | None = None,
-    number: float = np.inf,
+    coef: str,
     adjust_method: str = "BH",
     sort_by: str = "p",
-    p_value: float = 1.0,
-    lfc: float = 0.0,
+    on_missing: str = "raise",
 ) -> pd.DataFrame:
     """
-    Extract results from multiple assays with global FDR correction.
-
-    This combines results from multiple cell types/assays and applies
-    a study-wide multiple testing correction across all tests.
+    The results tables of several assays, one under another, adjusted together.
 
     Parameters
     ----------
-    fits : Dict[str, DEFit]
-        Dictionary mapping assay names to DEFit objects.
-    coef : str or List[str], optional
-        Which coefficient(s) to extract
-    number : float
-        Maximum number of genes per assay to include before combining.
-        Default: np.inf (all genes).
+    fits : dict of str to DEFit, or DEResult
+        The fit of each assay, by assay name. A fit's own ``assay_name``, if
+        set, is used in place of its key.
+    coef : str
+        The name of the column to test, in every assay. Required.
     adjust_method : str
-        Multiple testing correction method
+        As for get_results(). The adjustment is across all the assays.
     sort_by : str
-        Sort criterion
-    p_value : float
-        Adjusted p-value cutoff
-    lfc : float
-        Log-fold-change cutoff
+        As for get_results().
+    on_missing : str
+        What to do with an assay whose fit does not have the column, as
+        happens when a contrast was skipped for an assay. "raise" (default)
+        raises, naming the column and the assay. "skip" leaves the assay
+        out, with a warning; if no assay is left it raises.
 
     Returns
     -------
-    results : pd.DataFrame
-        Combined results with columns: assay, coef, gene, logfc,
-        ave_expr, t, p_value, adj_p_val, b, z_std
-        (conditional columns included based on availability)
+    pd.DataFrame
+        The columns of get_results(), with ``assay`` first. ``ddf_method`` is
+        there if any assay is a mixed model, and is None for the rows of a
+        fixed-effects assay.
 
-    Notes
-    -----
-    The global FDR procedure:
-    1. Extract all results from each assay (without FDR correction)
-    2. Combine into single table
-    3. Apply BH/other correction across ALL tests
-
-    This ensures that adj_p_val controls the FDR across the entire study,
-    not just within each cell type.
+    Raises
+    ------
+    TypeError
+        If coef is not a name.
+    ValueError
+        If an assay lacks the column and on_missing is "raise"; if no assay
+        has it; if some fits have had ebayes() and others not, which are not
+        put in one table and are for the caller to split; if there is no
+        assay; and whatever get_results() raises for an assay.
     """
-    all_results = []
+    if on_missing not in ("raise", "skip"):
+        raise ValueError(f"on_missing must be 'raise' or 'skip', got {on_missing!r}")
 
-    for dict_key, fit in fits.items():
-        # Prefer fit.assay_name if set, else use dict key
-        assay_name = (
-            fit.assay_name
-            if hasattr(fit, "assay_name") and fit.assay_name is not None
-            else dict_key
+    named = []
+    for key, fit in fits.items():
+        name = fit.assay_name if getattr(fit, "assay_name", None) is not None else key
+        named.append((name, fit))
+
+    if not isinstance(coef, str):
+        available = "; ".join(
+            f"{name}: {_what_can_be_asked_for(*_tested_columns(fit))}" for name, fit in named
+        )
+        raise TypeError(
+            f"coef must be the name of one tested column, got {coef!r}. "
+            f"{available or 'No assays were given.'}"
+        )
+    if not named:
+        raise ValueError("No assays were given.")
+
+    for _, fit in named:
+        _check_fit(fit)
+
+    with_ebayes = [name for name, fit in named if _ebayes_was_run(fit)]
+    without = [name for name, fit in named if not _ebayes_was_run(fit)]
+    if with_ebayes and without:
+        raise ValueError(
+            "Some assays have had ebayes() and others have not, and their statistics "
+            "are not put in one table. Call get_results_multi_assay on each group. "
+            f"With ebayes(): {with_ebayes}. Without: {without}."
         )
 
-        # Extract results for this assay WITHOUT adjustment
-        # We'll do global adjustment later
-        try:
-            df = get_results(
-                fit=fit,
-                coef=coef,
-                assay_name=assay_name,
-                number=np.inf,  # Get all genes
-                adjust_method="none",  # No adjustment yet
-                sort_by="none",  # Don't sort yet
-                p_value=1.0,  # No p-value filter yet
-                lfc=0.0,  # No LFC filter yet
-            )
-
-            if len(df) > 0:
-                all_results.append(df)
-        except Exception as e:
-            # Skip failed assays with warning
-            import warnings
-
-            warnings.warn(f"Failed to extract results for assay {assay_name}: {e}", stacklevel=2)
+    tables = []
+    skipped = []
+    for name, fit in named:
+        names, n_contrasts = _tested_columns(fit)
+        if coef not in names:
+            if on_missing == "raise":
+                raise ValueError(
+                    f"The fit of assay '{name}' has no tested column '{coef}'. "
+                    f"{_what_can_be_asked_for(names, n_contrasts)}. "
+                    "Pass on_missing='skip' to leave such an assay out."
+                )
+            skipped.append(name)
             continue
+        tables.append(_table_of_one_fit(fit, coef, name))
 
-    if len(all_results) == 0:
-        return pd.DataFrame()
+    if not tables:
+        raise ValueError(f"No assay has a tested column '{coef}'. Assays: {skipped}.")
+    if skipped:
+        warnings.warn(
+            f"{len(skipped)} of {len(named)} assays have no tested column '{coef}' "
+            f"and are left out: {skipped}.",
+            UserWarning,
+            stacklevel=2,
+        )
 
-    # Combine all results
-    results = pd.concat(all_results, ignore_index=True)
-
-    # Apply global FDR correction
-    valid_mask = np.isfinite(results["p_value"].values)
-    adj_p = np.full(len(results), np.nan)
-
-    if valid_mask.sum() > 0:
-        valid_pvals = results.loc[valid_mask, "p_value"].values
-        adj_p[valid_mask] = _adjust_pvalues(valid_pvals, method=adjust_method)
-
-    results["adj_p_val"] = adj_p
-
-    # Apply filters
-    if lfc > 0:
-        results = results[np.abs(results["logfc"]) >= lfc]
-
-    if p_value < 1.0:
-        results = results[results["adj_p_val"] <= p_value]
-
-    # Sort
-    if sort_by.lower() != "none" and len(results) > 0:
-        sort_col, ascending = _get_sort_params(sort_by)
-        if sort_col in results.columns:
-            # For logfc and t, sort by absolute value
-            if sort_col in ("logfc", "t"):
-                results = results.iloc[np.argsort(-np.abs(results[sort_col].values))]
-            else:
-                results = results.sort_values(sort_col, ascending=ascending, na_position="last")
-
-    # Limit results
-    if number < len(results):
-        results = results.head(int(number))
-
-    # Reorder columns
-    col_order = []
-    if "assay" in results.columns:
-        col_order.append("assay")
-    col_order.extend(["coef", "id", "logfc"])
-    if "ave_expr" in results.columns:
-        col_order.append("ave_expr")
-    col_order.extend(["t", "p_value", "adj_p_val"])
-    if "b" in results.columns:
-        col_order.append("b")
-    if "z_std" in results.columns:
-        col_order.append("z_std")
-
-    col_order = [c for c in col_order if c in results.columns]
-    results = results[col_order]
-
-    return results.reset_index(drop=True)
+    if any("ddf_method" in table.columns for table in tables):
+        for table in tables:
+            if "ddf_method" not in table.columns:
+                table["ddf_method"] = None
+    combined = pd.concat(tables, ignore_index=True)
+    return _adjust_sort_and_order(combined, adjust_method, sort_by)
 
 
 # =============================================================================
 # Helper Functions
 # =============================================================================
 
+_INTERCEPT_NAMES = ("intercept", "(intercept)")
 
-def _not_a_tested_column(name: str, coef_names: list[str], n_contrasts: int) -> ValueError:
-    """The error for a name that is neither a contrast nor a coefficient of the fit."""
-    if n_contrasts:
-        return ValueError(
-            f"Coefficient '{name}' not found. Contrasts: {list(coef_names[:n_contrasts])}. "
-            f"Coefficients: {list(coef_names[n_contrasts:])}"
+_COLUMN_ORDER = (
+    "assay",
+    "id",
+    "logfc",
+    "ave_expr",
+    "t",
+    "p_value",
+    "adj_p_val",
+    "b",
+    "z_std",
+    "status",
+    "statistics",
+    "ddf_method",
+)
+
+
+def _check_fit(fit: DEFit) -> None:
+    """Raise if the fit cannot give a table."""
+    if len(fit.gene_names) == 0:
+        raise ValueError("DEFit has no genes. Cannot extract results from empty fit.")
+    if fit.coefficients.size == 0:
+        raise ValueError("DEFit.coefficients is empty. Fit may have failed.")
+    if fit.stdev_unscaled.size == 0:
+        raise ValueError("DEFit.stdev_unscaled is empty. Fit may have failed.")
+    if fit.sigma.size == 0:
+        raise ValueError("DEFit.sigma is empty. Fit may have failed.")
+    if len(fit.coef_names) == 0:
+        raise ValueError("DEFit.coef_names is empty.")
+    if np.size(fit.fit_status) != len(fit.gene_names):
+        raise ValueError(
+            "DEFit.fit_status does not have one entry for each feature, so the "
+            "status column cannot be filled."
         )
-    return ValueError(f"Coefficient '{name}' not found. Available: {coef_names}")
 
 
-def _resolve_coef(
-    coef: int | str | list | None,
-    coef_names: list[str],
-    n_coef: int,
-    n_contrasts: int = 0,
-) -> list[int]:
-    """
-    Resolve coefficient specification to list of indices.
+def _ebayes_was_run(fit: DEFit) -> bool:
+    """Whether the fit holds the statistics ebayes() computes."""
+    return all(getattr(fit, name) is not None for name in ("t", "p_value", "lods", "z_std"))
 
-    Parameters
-    ----------
-    coef : int, str, list, or None
-        Coefficient specification:
-        - None: all non-intercept coefficients
-        - int: single index
-        - str: single name
-        - list: multiple indices or names
-    coef_names : List[str]
-        Names of all coefficients
-    n_coef : int
-        Total number of coefficients
 
-    Returns
-    -------
-    indices : List[int]
-        List of coefficient indices to extract
+def _tested_columns(fit: DEFit) -> tuple[list[str], int]:
+    """The names of the tested columns, contrasts first, and how many are contrasts."""
+    names = list(fit.test_names) if fit.test_names is not None else list(fit.coef_names)
+    return names, len(names) - len(fit.coef_names)
 
-    Raises
-    ------
-    ValueError
-        If coefficient name not found or index out of range
-    """
+
+def _what_can_be_asked_for(names: list[str], n_contrasts: int) -> str:
+    """The names a table can be asked for, contrasts and coefficients apart."""
+    if n_contrasts:
+        return f"Contrasts: {names[:n_contrasts]}. Coefficients: {names[n_contrasts:]}"
+    return f"Coefficients: {names}"
+
+
+def _resolve_coef(coef: str | None, names: list[str], n_contrasts: int) -> int:
+    """The position of the one column asked for."""
+    available = _what_can_be_asked_for(names, n_contrasts)
     if coef is None:
-        # Default: all non-intercept coefficients
-        # Skip any coefficient named "Intercept" or "(Intercept)"
-        indices = []
-        for i, name in enumerate(coef_names):
-            if name.lower() not in ("intercept", "(intercept)"):
-                indices.append(i)
-        # If all are intercepts (unusual), return all
-        if len(indices) == 0:
-            indices = list(range(n_coef))
-        return indices
+        if n_contrasts:
+            raise ValueError(
+                f"The fit has contrasts: name the column to test with coef. {available}"
+            )
+        to_test = [i for i, name in enumerate(names) if name.lower() not in _INTERCEPT_NAMES]
+        if len(names) == 1:
+            return 0
+        if len(to_test) == 1:
+            return to_test[0]
+        raise ValueError(
+            f"The fit has more than one column to test: name one with coef. {available}"
+        )
+    if not isinstance(coef, str):
+        raise TypeError(
+            f"coef must be the name of one tested column, got {coef!r}. A position or a "
+            f"list is not accepted. {available}"
+        )
+    if coef not in names:
+        raise ValueError(f"'{coef}' is not a tested column of the fit. {available}")
+    return names.index(coef)
 
-    if isinstance(coef, (int, np.integer)):
-        if coef < 0 or coef >= n_coef:
-            raise ValueError(f"Coefficient index {coef} out of range [0, {n_coef})")
-        return [int(coef)]
 
-    if isinstance(coef, str):
-        if coef in coef_names:
-            return [coef_names.index(coef)]
-        raise _not_a_tested_column(coef, coef_names, n_contrasts)
+def _table_of_one_fit(fit: DEFit, coef: str | None, assay_name: str | None) -> pd.DataFrame:
+    """The rows of one fit for one column, in the order of the fit, not yet adjusted."""
+    _check_fit(fit)
+    names, n_contrasts = _tested_columns(fit)
+    j = _resolve_coef(coef, names, n_contrasts)
+    n_features = len(fit.gene_names)
 
-    if isinstance(coef, (list, tuple)):
-        indices = []
-        for c in coef:
-            if isinstance(c, (int, np.integer)):
-                if c < 0 or c >= n_coef:
-                    raise ValueError(f"Coefficient index {c} out of range [0, {n_coef})")
-                indices.append(int(c))
-            elif isinstance(c, str):
-                if c in coef_names:
-                    indices.append(coef_names.index(c))
-                else:
-                    raise _not_a_tested_column(c, coef_names, n_contrasts)
+    estimate = np.asarray(fit.coefficients[:, j], dtype=float)
+    ebayes_was_run = _ebayes_was_run(fit)
+    if ebayes_was_run:
+        t = np.asarray(fit.t[:, j], dtype=float)
+        p = np.asarray(fit.p_value[:, j], dtype=float)
+        df = np.asarray(fit.df_total, dtype=float)
+        moderated = fit.df_prior is not None and fit.df_prior > 0
+    else:
+        df = np.asarray(fit.df_resid_test, dtype=float)
+        if df.size == 0:
+            df = np.asarray(fit.df_resid_eb, dtype=float)
+        t, p = t_statistic_and_p_value(
+            estimate,
+            np.asarray(fit.stdev_unscaled[:, j], dtype=float),
+            np.asarray(fit.sigma, dtype=float) ** 2,
+            df[:, j] if df.ndim == 2 else df,
+        )
+        moderated = False
+    df_of_column = df[:, j] if df.ndim == 2 else np.broadcast_to(df, (n_features,))
+
+    status = np.asarray(fit.fit_status).astype(int)
+    has_fit = (status == int(FitStatus.SUCCESS)) | (status == int(FitStatus.BOUNDARY))
+    statistics = np.full(n_features, "moderated" if moderated else "ordinary", dtype=object)
+    # NaN compares False, so a missing value is not usable either.
+    statistics[has_fit & ~(df_of_column > 0)] = "unavailable"
+
+    columns = {}
+    if assay_name is None and getattr(fit, "assay_name", None) is not None:
+        assay_name = fit.assay_name
+    if assay_name is not None:
+        columns["assay"] = assay_name
+    columns["id"] = np.asarray(fit.gene_names)
+    columns["logfc"] = estimate
+    if fit.ave_expr is not None and np.size(fit.ave_expr) == n_features:
+        columns["ave_expr"] = np.asarray(fit.ave_expr)
+    columns["t"] = t
+    columns["p_value"] = p
+    if ebayes_was_run:
+        columns["b"] = np.asarray(fit.lods[:, j], dtype=float)
+        columns["z_std"] = np.asarray(fit.z_std[:, j], dtype=float)
+    columns["status"] = [FitStatus(code).name.lower() for code in status]
+    columns["statistics"] = statistics
+    if fit.ddf_method_used is not None:
+        columns["ddf_method"] = np.asarray(fit.ddf_method_used, dtype=object)
+    return pd.DataFrame(columns)
+
+
+def _adjust_sort_and_order(table: pd.DataFrame, adjust_method: str, sort_by: str) -> pd.DataFrame:
+    """
+    Adjust the p-values of a table, sort its rows and put its columns in order.
+
+    The adjustment is over the rows whose p-value is finite; the others get
+    NaN. Used by get_results() for one fit and by get_results_multi_assay()
+    for the rows of all the assays.
+    """
+    p = table["p_value"].to_numpy(dtype=float)
+    finite = np.isfinite(p)
+    adjusted = np.full(len(table), np.nan)
+    if finite.any():
+        adjusted[finite] = _adjust_pvalues(p[finite], method=adjust_method)
+    table = table.assign(adj_p_val=adjusted)
+
+    if sort_by.lower() != "none":
+        column, ascending = _get_sort_params(sort_by)
+        if column in table.columns:
+            if column in ("logfc", "t"):
+                table = table.assign(_size=table[column].abs()).sort_values(
+                    "_size", ascending=False, na_position="last", kind="stable"
+                )
+                table = table.drop(columns="_size")
             else:
-                raise ValueError(f"Invalid coefficient type: {type(c)}")
-        return indices
+                table = table.sort_values(
+                    column, ascending=ascending, na_position="last", kind="stable"
+                )
 
-    raise ValueError(f"Invalid coef specification: {coef}")
+    table = table[[name for name in _COLUMN_ORDER if name in table.columns]]
+    return table.reset_index(drop=True)
 
 
 def _adjust_pvalues(pvalues: np.ndarray, method: str = "BH") -> np.ndarray:

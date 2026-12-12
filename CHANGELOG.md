@@ -11,8 +11,7 @@ a patch release (0.x.y) contains fixes only.
 
 Work towards 0.2.0, the release in which the public API changes. The entries
 below cover what is built so far on the branch `release/0.2.0`; the
-reworked `get_results` and the `verbose` flag are
-still to come and are not listed. Several changes alter results. Read "Breaking changes" and "Behaviour
+`verbose` flag is still to come and is not listed. Several changes alter results. Read "Breaking changes" and "Behaviour
 changes" before upgrading.
 
 To reproduce the fitting of 0.1.2, pass `restart=False`,
@@ -21,6 +20,31 @@ To reproduce the fitting of 0.1.2, pass `restart=False`,
 
 ### Breaking changes
 
+- **`get_results` returns the table of one tested column, with a row for
+  every feature.**
+  - `coef` is one name, of a contrast or of a coefficient. A position, a
+    boolean or a list raises `TypeError`, and a name the fit does not have
+    raises `ValueError`; both messages list what can be asked for. 0.1.2
+    took an index or a list, stacked the rows of several coefficients and
+    adjusted them together.
+  - `coef` may be left out only on a fit without contrasts that has exactly
+    one column to test: its one column other than the intercept, or its
+    only column. Otherwise leaving it out raises. 0.1.2 returned every
+    coefficient but the intercept.
+  - The arguments `p_value`, `lfc` and `number` are removed. Filter the
+    table that is returned.
+  - The column `coef` is gone, since a table is one column. The adjusted
+    p-values are within that column, over the rows whose p-value is finite.
+- **`get_results_multi_assay` takes one `coef`, by name, and requires it.**
+  `p_value`, `lfc` and `number` are removed here too.
+  - An assay whose fit does not have the column raises, naming the column
+    and the assay. `on_missing="skip"` leaves such an assay out with a
+    warning, and raises if no assay is left. A contrast skipped for one
+    assay at fit time is such a case.
+  - Fits that have had `ebayes` and fits that have not are not put in one
+    table: the call raises and names the assays of each kind.
+  - Any other error of an assay is raised. 0.1.2 turned every error into a
+    warning, left the assay out, and could return an empty table.
 - **`DEFit` loses three fields.** `test_space` and `design_warnings`, which
   nothing filled, are removed. The stored `df_satterthwaite` dictionary is
   removed too; `fit.df_satterthwaite` still reads, as a property that returns
@@ -70,6 +94,16 @@ To reproduce the fitting of 0.1.2, pass `restart=False`,
 
 ### Behaviour changes
 
+- **Without `ebayes`, the p-values of `get_results` for a mixed model use
+  the test degrees of freedom of the column** (`fit.df_resid_test`: its
+  Satterthwaite or Kenward-Roger degrees of freedom). 0.1.2 used the
+  residual degrees of freedom of the feature, so such p-values change. With
+  `ebayes`, and for a fixed-effects model, nothing changes: the table holds
+  the fit's own t, p, log-odds and `z_std`.
+- **Without `ebayes`, a standard error that is not a positive finite number
+  gives NaN for t and p in `get_results`,** as it does after `ebayes`. An
+  estimate over a standard error of zero gave an infinite t, and a negative
+  standard error gave a t and a p-value that entered the adjustment.
 Formula and design:
 
 - **A random effect is no longer dropped because one level of its grouping
@@ -330,6 +364,23 @@ Mixed-model fits:
 
 ### Added
 
+- **`get_results` says what each row holds,** in new columns after the
+  statistics.
+  - `status`: `success`, `boundary`, `failed` or `low_df`. The last two are
+    features without a usable fit, and their statistics are NaN.
+  - `statistics`: `moderated` where `ebayes` was run and its prior degrees
+    of freedom are above zero; `ordinary` where it was not run, or was run
+    on fewer than three features and shrank nothing; `unavailable`, for a
+    row alone, where the feature has a fit and the column has no test
+    degrees of freedom, so that there is an estimate and a t and no
+    p-value. A feature without a fit carries the word of the rest of the
+    table. A row is left out of the adjustment when its p-value is not
+    finite, whatever this column says.
+  - `ddf_method`, for a mixed model: what produced the feature's test
+    degrees of freedom, from `fit.ddf_method_used`. A fixed-effects table
+    does not have the column; in a multi-assay table with both kinds of
+    fit it is missing for the rows of a fixed-effects assay.
+  - `b` and `z_std` are there whenever `ebayes` was run.
 - `fit_models(..., contrasts=, on_invalid="raise")`: contrasts are fitted
   with the model, for fixed-effects models and for mixed models with
   Satterthwaite degrees of freedom.
@@ -345,8 +396,7 @@ Mixed-model fits:
   `design_matrix`, `cov_unscaled` and `model_coefficients` are unchanged,
   and the coefficient columns, the prior and `s2_post` are the same numbers
   as without contrasts. `dp.get_results(fit, coef="late_vs_early")` returns
-  the table of a contrast; a contrast is asked for by name or by its
-  position in `test_names`.
+  the table of a contrast; a contrast is asked for by name.
   - For each feature a contrast with weights l has the estimate l'β, the
     unscaled standard deviation sqrt(l'Cl) from that feature's
     `cov_unscaled`, and test degrees of freedom of n − p for a fixed-effects
