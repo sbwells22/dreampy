@@ -27,7 +27,7 @@ The fields:
     error              the text of an error the fitter raised; None otherwise
     low_df             set by fit_models() for a fit it sets aside
 
-    cov_unscaled, random_effects, residuals, random_effect_variances
+    cov_unscaled, random_effects, random_effect_variances
                        reserved; filled by later work
 
 The rules tested here:
@@ -84,7 +84,7 @@ KIND_IDS = ["fixed", "mixed"]
 RTOL = 1e-10
 ERROR_TEXT = "singular matrix"
 
-RESERVED = ["cov_unscaled", "random_effects", "residuals", "random_effect_variances"]
+RESERVED = ["cov_unscaled", "random_effects", "random_effect_variances"]
 
 
 # -----------------------------------------------------------------------------
@@ -486,7 +486,6 @@ def _dictionary(index, **overrides):
         "u": rng.normal(0.0, 1.0, size=N_DONORS),
         "hit_lower_bound": False,
         "hit_lower_bound_per_re": {"donor": False},
-        "restart_edge_triggered": False,
         "diagnostics": None,
         "re_names": ["donor"],
         "n_groups": [N_DONORS],

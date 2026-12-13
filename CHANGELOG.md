@@ -66,15 +66,22 @@ To reproduce the fitting of 0.1.2, pass `restart=False`,
   `TypeError`. What is kept is stored where it was, in `gene_diagnostics`.
 - **`FitStatus.SINGULAR` and `FitStatus.NO_VARIANCE` are removed.** Nothing
   assigned them. The other members keep their numbers.
-- **`DEControl` is no longer exported from `dreampy`.** No function reads it.
-  The class is still in `dreampy.de_types`.
+- **`DEControl` is removed.** No function read it. The settings it listed are
+  arguments of the fitting functions.
+- **`fit_lmm` has no `restart_edge` argument,** and passing it is a
+  `TypeError`. It acted only when the caller gave `theta_init` and the run
+  ended with a variance parameter at zero: the fit was then run again from
+  `fit_lmm`'s own start. A caller's start is now the only start of the first
+  run; `restart` and `boundary_check` are what act on a fit after it. The
+  field `restart_edge_triggered` is gone from `LMMResult` and from
+  `OptimizationDiagnostics`.
 - **`fit_genes_parallel` and `fit_gene` return a `FeatureFit` for each
   feature, not a dictionary.** A result is read by attribute, and
   `result["sigma"]` raises. Renamed on the way: `beta` is `coefficients`,
   `Amean` is `ave_expr`, `df_satterthwaite` is `df_test`,
   `hit_lower_bound_per_re` is `hit_boundary` and `hit_lower_bound` is
   `at_boundary`. The keys `u`, `re_names`, `n_groups` and
-  `restart_edge_triggered` have no field; the last is in `diagnostics`.
+  `restart_edge_triggered` have no field.
   `FeatureFit.from_dict()` converts a result in the old form, and
   `create_de_fit_from_results` accepts either. `fit_models` and
   `estimate_weights` return what they returned before.

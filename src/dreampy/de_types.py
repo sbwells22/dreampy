@@ -4,7 +4,6 @@ Data structures for differential expression analysis in dreampy.
 This module defines the core containers for:
 - DEFit: Fitted model results for one assay (analogous to limma's MArrayLM)
 - FitStatus: Enum for gene-level fit outcomes
-- DEControl: Configuration for fitting
 
 These structures bridge the gap between single-gene LMM fitting (fitting.py)
 and the downstream eBayes/testing pipeline.
@@ -12,7 +11,7 @@ and the downstream eBayes/testing pipeline.
 
 from dataclasses import dataclass, field
 from enum import IntEnum
-from typing import Any, Literal
+from typing import Any
 
 import numpy as np
 
@@ -45,133 +44,6 @@ class FitStatus(IntEnum):
         if hit_boundary:
             return cls.BOUNDARY
         return cls.SUCCESS
-
-
-# =============================================================================
-# DEControl: Configuration
-# =============================================================================
-
-
-@dataclass
-class DEControl:
-    """
-    Control parameters for differential expression fitting.
-
-    Analogous to lme4::lmerControl, provides configuration for
-    optimization, convergence checking, and input validation.
-
-    No function reads it yet, and it is not exported from dreampy. The
-    fitting functions take their settings as arguments.
-    """
-
-    # === Optimizer settings ===
-    optimizer: str = "auto"
-    # Supported: "auto" (BOBYQA if available, else L-BFGS-B), "bobyqa", "lbfgsb"
-
-    maxiter: int = 100
-    # Maximum optimizer iterations
-
-    tol: float = 1e-8
-    # Convergence tolerance (rhoend for BOBYQA, ftol/gtol for L-BFGS-B)
-
-    # === Theta bounds (natural space) ===
-    theta_lower: float = 0.0
-    theta_upper: float = 100.0
-    # Box constraints for θ = σ_u / σ_e
-
-    # === Convergence checks ===
-    boundary_tol: float = 1e-5
-    # Theta values below this are considered "at boundary"
-
-    # === BOBYQA-specific ===
-    rhobeg: float | None = None
-    # Initial trust region radius. None = auto (0.5 * theta_init)
-
-    rhobeg_scale: float = 0.5
-    # Scale factor for automatic rhobeg computation
-
-    # === Input validation ===
-    check_rank: str = "warn+drop"
-    # How to handle rank-deficient designs: "ignore", "warn+drop", "stop"
-
-    check_scale: str = "warning"
-    # How to handle poorly scaled data: "ignore", "warning", "stop"
-
-    check_formula: str = "warn+drop"
-    # How to handle problematic formula terms: "ignore", "warn+drop", "stop"
-
-    # === Parallel fitting ===
-    n_jobs: int = -1
-    # Number of parallel jobs (-1 = all cores)
-
-    backend: str = "loky"
-    # Joblib backend: "loky", "threading", "multiprocessing"
-
-    blas_threads: int = 1
-    # BLAS threads per worker. MUST be 1 for parallel to avoid oversubscription.
-
-    # === Degrees of freedom ===
-    df_eb_method: str = "trace"
-    # Method for df_resid_eb: "trace" (LMM), "classical" (n-p for LM)
-
-    ddf: Literal["Satterthwaite", "Kenward-Roger", "adaptive"] | None = "adaptive"
-    # Denominator degrees of freedom method for hypothesis tests:
-    # - None: Classical df (n - p), no adjustment
-    # - "Satterthwaite": df adjustment only
-    # - "Kenward-Roger": vcov AND df adjustment (small-sample correction)
-    # - "adaptive": KR if n_samples < 20, else Satterthwaite (matches dreamlet, default)
-
-    z_df_threshold: float = 30.0
-    # df threshold above which t ≈ z for z_std computation
-
-    # === Diagnostics ===
-    diagnostics: bool = False
-    # Enable all diagnostics (convenience flag)
-
-    diagnostics_surface: bool = False
-    # Evaluate deviance surface (expensive, for debugging)
-
-    diagnostics_path: bool = False
-    # Track optimization path (cheap)
-
-    # === Reproducibility ===
-    random_seed: int | None = None
-    # Seed for deterministic optimizer initialization
-
-    def to_fit_kwargs(self) -> dict[str, Any]:
-        """
-        Convert to kwargs dict for fit_lmm().
-
-        Returns
-        -------
-        kwargs : dict
-            Parameters compatible with fit_lmm signature
-        """
-        return {
-            "theta_bounds": (self.theta_lower, self.theta_upper),
-            "maxiter": self.maxiter,
-            "tol": self.tol,
-            "optimizer": self.optimizer,
-            "diagnostics_surface": self.diagnostics_surface or self.diagnostics,
-            "diagnostics_path": self.diagnostics_path or self.diagnostics,
-        }
-
-    def to_parallel_kwargs(self) -> dict[str, Any]:
-        """
-        Convert to kwargs dict for fit_models().
-
-        Returns
-        -------
-        kwargs : dict
-            Parameters for parallel fitting
-        """
-        return {
-            "n_jobs": self.n_jobs,
-            "backend": self.backend,
-            "diagnostics_surface": self.diagnostics_surface or self.diagnostics,
-            "diagnostics_path": self.diagnostics_path or self.diagnostics,
-            "ddf": self.ddf,
-        }
 
 
 # =============================================================================
@@ -350,7 +222,7 @@ class DEFit:
     # gene_name -> OptimizationDiagnostics for mixed-model genes whose fit ran,
     # a fit that did not converge included; not for a fit that raised an error.
     # None for FE-only models. Minimal fields (theta_init_used, theta_optimal,
-    # convergence_reason, n_feval, hit_lower_bound, restart_edge_triggered,
+    # convergence_reason, n_feval, hit_lower_bound,
     # time_elapsed) are always populated. The path and the surface are there
     # when fit_models(keep=...) named "diagnostics_path" or "diagnostics_surface".
 
@@ -735,7 +607,7 @@ class FeatureFit:
         For each grouping variable, the effect of each of its members, in
         the order of the members' columns of Z. None for a model without a
         random effect, and for a fit that raised an error.
-    residuals, random_effect_variances
+    random_effect_variances
         Reserved. None.
     """
 
@@ -758,7 +630,6 @@ class FeatureFit:
     low_df: bool = False
     cov_unscaled: np.ndarray | None = None
     random_effects: dict[str, np.ndarray] | None = None
-    residuals: np.ndarray | None = None
     random_effect_variances: dict[str, np.ndarray] | None = None
 
     @classmethod
@@ -1108,7 +979,6 @@ def _copied(mapping) -> dict[str, np.ndarray] | None:
 # =============================================================================
 
 __all__ = [
-    "DEControl",
     "DEFit",
     "FeatureFit",
     "FitStatus",

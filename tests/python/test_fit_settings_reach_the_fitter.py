@@ -35,8 +35,7 @@ come back. restart has no effect to read there without a fit that exits
 uncleanly, so restart in worker processes is not covered.
 
 Not covered here: what the settings do, which is tested where fit_lmm is
-tested; DEControl, which no function in the chain reads; the type of restart,
-which is not checked by the package.
+tested; the type of restart, which is not checked by the package.
 """
 
 import inspect

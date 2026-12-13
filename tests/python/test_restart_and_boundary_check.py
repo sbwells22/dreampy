@@ -51,9 +51,9 @@ Wells 2025 and Perez 2022 validation data, 24 exited uncleanly and 5 boundary
 fits failed the step test.
 
 Not covered here: the L-BFGS-B path, which has no exit flag of this kind; a
-caller-supplied starting theta, where the older restart_edge argument also
-acts; precision weights, which do not enter these rules; two runs whose
-criteria tie at different points.
+caller-supplied starting theta, which test_unused_parts_are_removed.py covers;
+precision weights, which do not enter these rules; two runs whose criteria tie
+at different points.
 """
 
 from dataclasses import dataclass

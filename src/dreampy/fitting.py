@@ -231,8 +231,6 @@ class OptimizationDiagnostics:
         Time taken for optimization in seconds. Always populated.
     hit_lower_bound : np.ndarray
         Boolean mask: True where theta_optimal < boundary_tol. Always populated.
-    restart_edge_triggered : bool
-        True if restart_edge recovery logic was invoked. Always populated.
     converged_to_grid_min : bool, optional
         True if theta_optimal is close to surface_grid_min.
         Only meaningful if surface was evaluated (k=1).
@@ -273,7 +271,6 @@ class OptimizationDiagnostics:
 
     # Boundary behavior flags — always populated for every LMM gene fit
     hit_lower_bound: np.ndarray | None = None  # Per-component boolean array
-    restart_edge_triggered: bool = False
 
     # Convergence check (only if surface evaluated)
     converged_to_grid_min: bool | None = None
@@ -419,8 +416,6 @@ class LMMResult:
         Convergence message
     hit_lower_bound : np.ndarray
         (k,) Boolean mask for boundary theta
-    restart_edge_triggered : bool
-        True if restart_edge was invoked
     re_names : List[str]
         Names of random effect terms
     block_sizes : List[int]
@@ -464,7 +459,6 @@ class LMMResult:
 
     # Boundary flags (array for k>=1)
     hit_lower_bound: np.ndarray = field(default_factory=lambda: np.array([False]))
-    restart_edge_triggered: bool = False
 
     # RE metadata
     re_names: list[str] = field(default_factory=list)
@@ -2748,7 +2742,6 @@ def fit_lmm(
     theta_bounds: tuple[float, float] = (0.0, np.inf),
     maxiter: int = 100,
     tol: float = 1e-8,
-    restart_edge: bool = True,
     boundary_tol: float = _BOUNDARY_TOL_DEFAULT,
     rhobeg: float | None = None,
     rhobeg_scale: float = 0.5,
@@ -2808,8 +2801,6 @@ def fit_lmm(
         Maximum iterations for optimizer. Default 100.
     tol : float
         Convergence tolerance (rhoend for BOBYQA). Default 1e-8.
-    restart_edge : bool
-        If True, restart when theta hits boundary. Default True.
     boundary_tol : float
         Tolerance for detecting boundary. Default _BOUNDARY_TOL_DEFAULT.
     rhobeg : float, optional
@@ -2922,9 +2913,6 @@ def fit_lmm(
     # Precompute weighted products
     precomputed = precompute_weighted_products(y, X, Z, weights)
 
-    # Track whether we used a provided theta_init (warm-start)
-    used_warm_start = theta_init is not None
-
     # Compute starting theta if not provided
     if theta_init is None:
         theta_init = compute_starting_theta(y, Z, block_sizes, X)
@@ -2961,7 +2949,6 @@ def fit_lmm(
 
     # Track diagnostics
     total_nfeval = 0
-    restart_edge_was_triggered = False
     run_flags = []  # exit flag of each run: int for Py-BOBYQA, None for L-BFGS-B
     run_nfevals = []  # function evaluations of each run
 
@@ -3088,31 +3075,6 @@ def fit_lmm(
 
     # Run optimization
     theta_opt, converged, n_iter, message, clean_exit = run_optimization(theta_init, _rhobeg)
-
-    # restart_edge logic: if we used warm-start and any theta hit boundary, restart fresh
-    any_at_boundary = np.any(theta_opt < boundary_tol)
-    if restart_edge and used_warm_start and any_at_boundary:
-        fresh_theta = compute_starting_theta(y, Z, block_sizes, X)
-
-        if np.any(fresh_theta > boundary_tol):
-            fresh_rhobeg = (
-                max(np.mean(fresh_theta) * rhobeg_scale, 0.1) if rhobeg is None else rhobeg
-            )
-            theta_opt2, converged2, n_iter2, msg2, clean_exit2 = run_optimization(
-                fresh_theta, fresh_rhobeg
-            )
-
-            # Use fresh result if it has fewer boundary components
-            n_boundary_old = np.sum(theta_opt < boundary_tol)
-            n_boundary_new = np.sum(theta_opt2 < boundary_tol)
-
-            if n_boundary_new < n_boundary_old or (converged2 and not converged):
-                theta_opt = theta_opt2
-                converged = converged2
-                clean_exit = clean_exit2
-                n_iter = n_iter2
-                message = f"restart_edge triggered; {msg2}"
-                restart_edge_was_triggered = True
 
     # Clean up boundary cases
     theta_opt = snap_to_zero(theta_opt)
@@ -3351,7 +3313,6 @@ def fit_lmm(
         n_feval=total_nfeval,
         time_elapsed=elapsed,
         hit_lower_bound=hit_lower_bound,
-        restart_edge_triggered=restart_edge_was_triggered,
         n_runs=len(run_flags),
         exit_flags=tuple(run_flags),
         n_feval_runs=tuple(run_nfevals),
@@ -3384,7 +3345,6 @@ def fit_lmm(
         n_iter=n_iter,
         message=message,
         hit_lower_bound=hit_lower_bound,
-        restart_edge_triggered=restart_edge_was_triggered,
         re_names=re_names,
         block_sizes=block_sizes,
         diagnostics=diag_obj,
@@ -3548,7 +3508,6 @@ def fit_lm(
         n_iter=0,
         message="WLS fit (no random effects)",
         hit_lower_bound=np.array([], dtype=bool),
-        restart_edge_triggered=False,
         re_names=[],
         block_sizes=[],
         diagnostics=None,
