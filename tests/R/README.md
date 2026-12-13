@@ -447,3 +447,66 @@ Written to `tests/data/lme4_reference/`:
 | `member_effects_session_info.txt` | `sessionInfo()`, with the environment's folder replaced by a placeholder |
 
 Read by `tests/python/test_member_effects.py`.
+
+## dream reference values for REML weights: `generate_reml_weights_refs.R`
+
+This script is separate from the others and needs no input files. It
+simulates counts (8 donors with 4 samples each, 4 batches crossed with donor,
+200 genes) and runs `variancePartition::voomWithDreamWeights` with
+`REML = TRUE` and with `REML = FALSE`, for `~ condition + (1 | donor)` and for
+`~ condition + (1 | donor) + (1 | batch)`.
+
+It exists because dreampy's `estimate_weights` makes its first fit by REML
+unless `reml=False` is passed, and dreamlet makes it by maximum likelihood,
+so every other reference for the weights was made with maximum likelihood.
+
+The steps are those of dreamlet's `processOneAssay` without its gene filter:
+TMM factors from edgeR, then `voomWithDreamWeights` on the `DGEList`, with
+unit input weights and `span = 0.5`. dreamlet itself is not called; the
+recorded environment for 0.2.0 does not hold it.
+
+`voomWithDreamWeights` passes `REML` on to `fitVarPartModel` and so to
+`lmer`. The script checks that and stops otherwise: it makes the first fits
+again through `fitVarPartModel`, asks `lme4::isREML()` of each, and requires
+the weights of the two estimators to differ.
+
+### Environment
+
+The recorded environment for 0.2.0, as for `generate_d14_refs.R` above. The
+script stops unless variancePartition is 1.40.2 and lme4 is 2.0-6. In the run
+that produced the committed files, `reml_weights_provenance.csv` records
+edgeR 4.8.2, limma 3.66.0 and Matrix 1.7.5, and R reported that edgeR,
+variancePartition, lme4 and Matrix were built under R 4.5.3.
+
+### Usage
+
+```bash
+# from the repository root, with the R environment active
+Rscript tests/R/generate_reml_weights_refs.R
+```
+
+The run that produced the committed files printed no warning from any step.
+The weights under REML differ from those under maximum likelihood by 4.6% at
+the median for the first model and 4.3% for the second. lme4 calls 51 and 55
+of the 200 first fits singular for the first model, under REML and under
+maximum likelihood, and 85 and 90 for the second. The seed is fixed and no
+date is written, so a rerun in the same environment should leave the files
+unchanged.
+
+### Output
+
+Written to `tests/data/dream_reference/`:
+
+| File | Holds |
+|---|---|
+| `reml_weights_counts.csv` | The simulated counts: genes in rows, samples in columns |
+| `reml_weights_metadata.csv` | `sample`, `donor`, `batch`, `condition`, `lib_size`, `norm_factors`, `effective_lib_size` |
+| `reml_weights_log2cpm.csv` | The response `voomWithDreamWeights` fitted: genes in rows, samples in columns, with 17 significant digits |
+| `reml_weights_weights.csv` | `config`, `estimator`, `gene`, then one column per sample: the precision weights |
+| `reml_weights_first_fit.csv` | One row per configuration, estimator and gene: `amean`, `sigma`, `theta_donor`, `theta_batch` (`NA` with one random intercept), `is_reml`, `is_singular`, from the first fits made again through `fitVarPartModel` |
+| `reml_weights_scalars.csv` | `key`, `value`: counts, how far the weights of the two estimators are apart, and the number of singular first fits |
+| `reml_weights_conditions.csv` | One row per warning: `step`, `kind`, `message` |
+| `reml_weights_provenance.csv` | `key`, `value`: package versions, R version, platform, the script, the environment file, the formulas, the span and the seed |
+| `reml_weights_session_info.txt` | `sessionInfo()`, with the environment's folder replaced by a placeholder |
+
+Read by `tests/python/test_reml_weights_reference.py`.

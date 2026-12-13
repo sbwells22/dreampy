@@ -157,9 +157,12 @@ These notes describe the development branch, `release/0.2.0`.
 
 **Reproducing dreamlet**
 
-- `estimate_weights` and `fit_models` use REML by default. dreamlet fits the
-  weights by maximum likelihood, so pass `reml=False` to `estimate_weights`
-  to reproduce it.
+- dreamlet estimates the weights by maximum likelihood and fits the model
+  by REML. To reproduce it, pass `reml=False` to `estimate_weights` and
+  leave `fit_models` at its default, `reml=True`.
+- Every dreampy function uses REML unless `reml=False` is passed:
+  `estimate_weights`, `fit_models` and the low-level fitting functions.
+  Left at the defaults, the weights therefore differ from dreamlet's.
 
 ## Validation
 
