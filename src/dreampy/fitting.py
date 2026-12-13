@@ -146,6 +146,28 @@ _BOUNDARY_TOL_DEFAULT = 1e-5
 # Values of the boundary_check setting of fit_lmm.
 _BOUNDARY_CHECKS = ("step", "two_start", "none")
 
+# The optimisers of fit_lmm. "bobyqa" is Py-BOBYQA and is the default;
+# "lbfgsb" is scipy's L-BFGS-B and runs only when asked for.
+_OPTIMIZERS = ("bobyqa", "lbfgsb")
+
+# The arguments of fit_lmm that fit_gene and fit_genes_parallel have no name
+# for and pass on as given.
+_FIT_LMM_KEYWORDS = frozenset(
+    {
+        "theta_init",
+        "theta_bounds",
+        "boundary_tol",
+        "rhobeg",
+        "rhobeg_scale",
+        "maxfun",
+        "diagnostics_surface",
+        "diagnostics_path",
+        "surface_n_points",
+        "surface_theta_range",
+        "satterthwaite_eps",
+    }
+)
+
 # Restart after an unclean exit: two unclean runs count as a converged fit
 # when their criteria agree to within this.
 _RESTART_AGREEMENT_TOL = 1e-8
@@ -2363,6 +2385,62 @@ def _validate_boundary_check(boundary_check) -> None:
         )
 
 
+def _validate_optimizer_settings(optimizer, maxiter, tol) -> None:
+    """
+    Raise unless the three optimiser settings can be used.
+
+    optimizer is "bobyqa" or "lbfgsb" (ValueError). maxiter is a whole
+    number (TypeError) of at least 1 (ValueError). tol is a real number
+    (TypeError) that is finite and above zero (ValueError). A boolean is
+    neither a whole number nor a real number here.
+    """
+    if not isinstance(optimizer, str) or optimizer not in _OPTIMIZERS:
+        raise ValueError(f"Unknown optimizer: {optimizer!r}. Use 'bobyqa' or 'lbfgsb'")
+
+    if isinstance(maxiter, bool) or not isinstance(maxiter, (int, np.integer)):
+        raise TypeError(f"maxiter must be a whole number, got {type(maxiter).__name__}")
+    if maxiter < 1:
+        raise ValueError(f"maxiter must be at least 1, got {maxiter}")
+
+    if isinstance(tol, (bool, np.bool_)) or not isinstance(
+        tol, (int, float, np.integer, np.floating)
+    ):
+        raise TypeError(f"tol must be a number, got {type(tol).__name__}")
+    if not np.isfinite(tol) or tol <= 0:
+        raise ValueError(f"tol must be a finite number above zero, got {tol}")
+
+
+def _require_optimizer(optimizer: str) -> None:
+    """
+    Raise ImportError if a mixed model is to be fitted with Py-BOBYQA and it
+    is not installed. Nothing falls back to L-BFGS-B. The flag is read when
+    this is called, not when the module is imported.
+    """
+    if optimizer == "bobyqa" and not PYBOBYQA_AVAILABLE:
+        raise ImportError(
+            "A mixed model is fitted with Py-BOBYQA, which is not installed. Install it "
+            "with: pip install Py-BOBYQA. L-BFGS-B is used only when asked for, with "
+            "optimizer='lbfgsb'; it can stop at a variance of zero that is not the "
+            "optimum."
+        )
+
+
+def _validate_fit_lmm_keywords(kwargs: dict, function: str) -> None:
+    """
+    Raise TypeError for a keyword argument that fit_lmm does not take, or
+    that the calling function sets itself. Checked before any fit, on a
+    model with no random effect too: inside a fit the error would be turned
+    into a failed feature.
+    """
+    unknown = sorted(set(kwargs) - _FIT_LMM_KEYWORDS)
+    if unknown:
+        raise TypeError(
+            f"{function}() got an unexpected keyword argument: "
+            f"{', '.join(repr(name) for name in unknown)}. The keyword arguments passed "
+            f"on to fit_lmm() are: {', '.join(sorted(_FIT_LMM_KEYWORDS))}"
+        )
+
+
 # =============================================================================
 # keep: the optional outputs of fit_models and estimate_weights
 # =============================================================================
@@ -2746,7 +2824,7 @@ def fit_lmm(
     rhobeg: float | None = None,
     rhobeg_scale: float = 0.5,
     maxfun: int | None = None,
-    optimizer: str = "auto",
+    optimizer: str = "bobyqa",
     diagnostics_surface: bool = False,
     diagnostics_path: bool = False,
     surface_n_points: int = 100,
@@ -2798,9 +2876,19 @@ def fit_lmm(
         upper bound used is the smaller of this one and theta_upper, so
         either argument can set it.
     maxiter : int
-        Maximum iterations for optimizer. Default 100.
+        The budget of one run of the optimiser. Default 100. It does not
+        mean the same thing for the two optimisers: Py-BOBYQA is given ten
+        times this as its limit on evaluations of the criterion (unless
+        maxfun is given), and L-BFGS-B is given it as its limit on
+        iterations, each of which takes several evaluations. A restart or
+        a run of the boundary check has the same budget again. Not a whole
+        number raises TypeError, and below 1 ValueError.
     tol : float
-        Convergence tolerance (rhoend for BOBYQA). Default 1e-8.
+        When a run stops. Default 1e-8. For Py-BOBYQA it is the final
+        trust-region radius (rhoend), a distance in theta; for L-BFGS-B it
+        is both ftol and gtol, which are on the criterion and its gradient.
+        Not a number raises TypeError, and not finite or not above zero
+        ValueError.
     boundary_tol : float
         Tolerance for detecting boundary. Default _BOUNDARY_TOL_DEFAULT.
     rhobeg : float, optional
@@ -2808,9 +2896,19 @@ def fit_lmm(
     rhobeg_scale : float
         Scale factor for automatic rhobeg. Default 0.5.
     maxfun : int, optional
-        Maximum function evaluations. None = maxiter * 10.
+        Py-BOBYQA's limit on evaluations of the criterion in one run.
+        None = maxiter * 10. Not used by L-BFGS-B.
     optimizer : str
-        'auto' (default), 'bobyqa', or 'lbfgsb'.
+        "bobyqa" (default) or "lbfgsb". Any other value raises ValueError.
+        - "bobyqa": Py-BOBYQA, a derivative-free trust-region method, the
+          method of lme4's default optimiser. It has to be installed: if it
+          is not, ImportError is raised and nothing falls back to "lbfgsb".
+        - "lbfgsb": scipy's L-BFGS-B, with a finite-difference gradient. It
+          runs only when asked for by this name. It can stop at a variance
+          parameter of zero that is not the optimum, so its boundary fits
+          are less reliable.
+        The optimiser is the same for every run of a fit. If it raises, the
+        fit raises: no other optimiser is tried.
     diagnostics_surface : bool
         Evaluate deviance surface over a 1D theta grid (k=1 only;
         silently skipped for k>1). Default False.
@@ -2893,6 +2991,8 @@ def fit_lmm(
 
     _validate_boundary_check(boundary_check)
     _validate_theta_upper(theta_upper)
+    _validate_optimizer_settings(optimizer, maxiter, tol)
+    _require_optimizer(optimizer)
 
     # The bounds on theta. Either argument can set the upper one; the smaller
     # applies. It is infinite when there is none.
@@ -2935,17 +3035,8 @@ def fit_lmm(
     else:
         _maxfun = maxfun
 
-    # Determine optimizer
-    if optimizer == "auto":
-        use_bobyqa = PYBOBYQA_AVAILABLE
-    elif optimizer == "bobyqa":
-        if not PYBOBYQA_AVAILABLE:
-            raise ImportError("pybobyqa not installed. Install with: pip install pybobyqa")
-        use_bobyqa = True
-    elif optimizer == "lbfgsb":
-        use_bobyqa = False
-    else:
-        raise ValueError(f"Unknown optimizer: {optimizer}. Use 'auto', 'bobyqa', or 'lbfgsb'")
+    # The optimiser is the one asked for, in every run of this fit.
+    use_bobyqa = optimizer == "bobyqa"
 
     # Track diagnostics
     total_nfeval = 0
@@ -3016,36 +3107,32 @@ def fit_lmm(
             bounds_upper = np.full(k, _NO_UPPER_BOUND)
 
         if use_bobyqa:
-            try:
-                result = pybobyqa.solve(
-                    objective,
-                    x0=init_theta,
-                    bounds=(bounds_lower, bounds_upper),
-                    rhobeg=current_rhobeg,
-                    rhoend=tol,
-                    maxfun=_maxfun,
-                    seek_global_minimum=False,
-                    objfun_has_noise=False,
-                    scaling_within_bounds=False,
-                    do_logging=False,
-                    print_progress=False,
-                )
+            # An error raised by Py-BOBYQA is not caught: the fit raises, and
+            # no other optimiser is run in its place.
+            result = pybobyqa.solve(
+                objective,
+                x0=init_theta,
+                bounds=(bounds_lower, bounds_upper),
+                rhobeg=current_rhobeg,
+                rhoend=tol,
+                maxfun=_maxfun,
+                seek_global_minimum=False,
+                objfun_has_noise=False,
+                scaling_within_bounds=False,
+                do_logging=False,
+                print_progress=False,
+            )
 
-                theta_opt = np.maximum(result.x, 0.0)
-                total_nfeval += result.nf
-                success = result.flag in [result.EXIT_SUCCESS, result.EXIT_MAXFUN_WARNING]
-                clean = result.flag == result.EXIT_SUCCESS
-                run_flags.append(int(result.flag))
-                run_nfevals.append(int(result.nf))
+            theta_opt = np.maximum(result.x, 0.0)
+            total_nfeval += result.nf
+            success = result.flag in [result.EXIT_SUCCESS, result.EXIT_MAXFUN_WARNING]
+            clean = result.flag == result.EXIT_SUCCESS
+            run_flags.append(int(result.flag))
+            run_nfevals.append(int(result.nf))
 
-                return theta_opt, success, result.nf, f"BOBYQA: flag={result.flag}", clean
+            return theta_opt, success, result.nf, f"BOBYQA: flag={result.flag}", clean
 
-            except Exception as e:
-                warnings.warn(
-                    f"pybobyqa failed ({e}), falling back to scipy.minimize", stacklevel=2
-                )
-
-        # L-BFGS-B fallback
+        # L-BFGS-B, which runs only when optimizer="lbfgsb"
         result = minimize(
             objective,
             x0=init_theta,
@@ -3538,6 +3625,9 @@ def fit_gene(
     boundary_check: str = "step",
     theta_upper: float = np.inf,
     contrasts: np.ndarray | None = None,
+    optimizer: str = "bobyqa",
+    maxiter: int = 100,
+    tol: float = 1e-8,
     **kwargs,
 ) -> FeatureFit:
     """
@@ -3614,8 +3704,29 @@ def fit_gene(
         Upper bound on every theta. Default infinity: no bound. RE path
         only; see fit_lmm. A value that is not a positive number raises
         ValueError, also for a formula with no random effect.
+    optimizer : str
+        "bobyqa" (default) or "lbfgsb". RE path only; see fit_lmm. With
+        "bobyqa" and a random effect, Py-BOBYQA has to be installed:
+        ImportError otherwise, and nothing falls back to "lbfgsb". An
+        unknown value raises ValueError, also for a model with no random
+        effect.
+    maxiter : int
+        Ten times this is Py-BOBYQA's limit on evaluations of the criterion
+        in one run; for L-BFGS-B it is the limit on iterations. Default 100.
+        RE path only; see fit_lmm. Not a whole number raises TypeError and
+        below 1 ValueError, also for a model with no random effect.
+    tol : float
+        Py-BOBYQA's final trust-region radius; for L-BFGS-B both of its
+        tolerances. Default 1e-8. RE path only; see fit_lmm. Not a number
+        raises TypeError, and not finite or not above zero ValueError, also
+        for a model with no random effect.
     **kwargs
-        Passed to fit_lmm (RE path only)
+        Arguments of fit_lmm that have no name here, passed on as given (RE
+        path only): theta_init, theta_bounds, boundary_tol, rhobeg,
+        rhobeg_scale, maxfun, diagnostics_surface, diagnostics_path,
+        surface_n_points, surface_theta_range, satterthwaite_eps. Any other
+        name raises TypeError before anything is fitted, also for a model
+        with no random effect.
 
     Notes
     -----
@@ -3637,6 +3748,8 @@ def fit_gene(
     # is turned into a failed gene, and a mistyped setting is not a failed fit.
     _validate_boundary_check(boundary_check)
     _validate_theta_upper(theta_upper)
+    _validate_optimizer_settings(optimizer, maxiter, tol)
+    _validate_fit_lmm_keywords(kwargs, "fit_gene")
 
     n = len(y)
     p = X.shape[1]
@@ -3644,6 +3757,8 @@ def fit_gene(
     # Dispatch based on formula structure, not on runtime exceptions.
     # This is the single source of truth: the formula determines the path.
     is_lmm = Z is not None
+    if is_lmm:
+        _require_optimizer(optimizer)
 
     contrasts = _contrast_array(contrasts, p, "fit_gene")
     n_contrasts = 0 if contrasts is None else contrasts.shape[1]
@@ -3708,6 +3823,9 @@ def fit_gene(
             boundary_check=boundary_check,
             theta_upper=theta_upper,
             contrasts=contrasts,
+            optimizer=optimizer,
+            maxiter=maxiter,
+            tol=tol,
             **kwargs,
         )
 
@@ -3973,6 +4091,9 @@ def fit_genes_parallel(
     boundary_check: str = "step",
     theta_upper: float = np.inf,
     contrasts: np.ndarray | None = None,
+    optimizer: str = "bobyqa",
+    maxiter: int = 100,
+    tol: float = 1e-8,
     **kwargs,
 ) -> list[FeatureFit]:
     """
@@ -4030,8 +4151,26 @@ def fit_genes_parallel(
         Upper bound on every theta. Default infinity: no bound. RE path
         only; see fit_lmm. A value that is not a positive number raises
         ValueError, also for a formula with no random effect.
+    optimizer : str
+        "bobyqa" (default) or "lbfgsb". RE path only; see fit_lmm. With
+        "bobyqa" and a random effect, Py-BOBYQA has to be installed:
+        ImportError otherwise, and nothing falls back to "lbfgsb". An
+        unknown value raises ValueError, also for a model with no random
+        effect.
+    maxiter : int
+        Ten times this is Py-BOBYQA's limit on evaluations of the criterion
+        in one run; for L-BFGS-B it is the limit on iterations. Default 100.
+        RE path only; see fit_lmm. Not a whole number raises TypeError and
+        below 1 ValueError, also for a model with no random effect.
+    tol : float
+        Py-BOBYQA's final trust-region radius; for L-BFGS-B both of its
+        tolerances. Default 1e-8. RE path only; see fit_lmm. Not a number
+        raises TypeError, and not finite or not above zero ValueError, also
+        for a model with no random effect.
     **kwargs
-        Passed to fit_gene → fit_lmm
+        Arguments of fit_lmm that have no name here, passed on as given;
+        see fit_gene. Any other name raises TypeError before any gene is
+        fitted.
 
     Notes
     -----
@@ -4047,6 +4186,10 @@ def fit_genes_parallel(
     # Checked here, once, because fit_gene would otherwise raise in every worker.
     _validate_boundary_check(boundary_check)
     _validate_theta_upper(theta_upper)
+    _validate_optimizer_settings(optimizer, maxiter, tol)
+    _validate_fit_lmm_keywords(kwargs, "fit_genes_parallel")
+    if Z is not None:
+        _require_optimizer(optimizer)
     contrasts = _contrast_array(contrasts, X.shape[1], "fit_genes_parallel")
 
     if not JOBLIB_AVAILABLE:
@@ -4078,6 +4221,9 @@ def fit_genes_parallel(
             boundary_check=boundary_check,
             theta_upper=theta_upper,
             contrasts=contrasts,
+            optimizer=optimizer,
+            maxiter=maxiter,
+            tol=tol,
             **kwargs,
         )
         return i, result
@@ -4140,6 +4286,9 @@ def fit_models(
     keep=None,
     contrasts=None,
     on_invalid: str = "raise",
+    optimizer: str = "bobyqa",
+    maxiter: int = 100,
+    tol: float = 1e-8,
 ) -> DEFit:
     """
     Fit gene-wise linear (mixed) models.
@@ -4304,9 +4453,38 @@ def fit_models(
         contrast is skipped the fit is the fit without contrasts. Any other
         fault in a contrast raises whatever on_invalid is, and so does any
         fault in a DataFrame.
+    optimizer : {"bobyqa", "lbfgsb"}
+        The optimiser of the variance parameters. Mixed models only.
+        - "bobyqa" (default): Py-BOBYQA, the method of lme4's default
+          optimiser. It has to be installed for a mixed model: if it is
+          not, ImportError is raised before any gene is fitted. Nothing
+          falls back to "lbfgsb".
+        - "lbfgsb": scipy's L-BFGS-B. It runs only when asked for by this
+          name. It can stop at a variance of zero that is not the optimum,
+          so more of its boundary fits are wrong; boundary_check guards
+          against that in part.
+        If the optimiser raises on a gene, that gene is a failed feature
+        with the error as its message; no other optimiser is tried. Any
+        other value raises ValueError, also for a formula with no random
+        effect.
+    maxiter : int
+        The budget of one run of the optimiser. Default 100. The two
+        optimisers count it differently: Py-BOBYQA may evaluate the
+        criterion up to ten times this number, and L-BFGS-B may take this
+        number of iterations, each of several evaluations. Mixed models
+        only. Not a whole number raises TypeError, and below 1 ValueError,
+        also for a formula with no random effect.
+    tol : float
+        When a run of the optimiser stops. Default 1e-8. Py-BOBYQA's final
+        trust-region radius; both tolerances of L-BFGS-B. Mixed models
+        only. Not a number raises TypeError, and not finite or not above
+        zero ValueError, also for a formula with no random effect.
 
     Raises
     ------
+    ImportError
+        For a mixed model with optimizer="bobyqa" when Py-BOBYQA is not
+        installed.
     TypeError
         If keep is not a name or a collection of names.
     NotImplementedError
@@ -4389,6 +4567,7 @@ def fit_models(
 
     _validate_boundary_check(boundary_check)
     _validate_theta_upper(theta_upper)
+    _validate_optimizer_settings(optimizer, maxiter, tol)
     # The names to keep: checked here, and against the model once its design
     # is known, in both cases before anything is fitted.
     kept = _names_to_keep(keep, "fit_models", _KEEP_OF_FIT_MODELS)
@@ -4546,6 +4725,9 @@ def fit_models(
             boundary_check=boundary_check,
             theta_upper=theta_upper,
             contrasts=contrast_matrix,
+            optimizer=optimizer,
+            maxiter=maxiter,
+            tol=tol,
             **(
                 {
                     "diagnostics_path": "diagnostics_path" in kept,

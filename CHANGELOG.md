@@ -75,6 +75,27 @@ To reproduce the fitting of 0.1.2, pass `restart=False`,
   run; `restart` and `boundary_check` are what act on a fit after it. The
   field `restart_edge_triggered` is gone from `LMMResult` and from
   `OptimizationDiagnostics`.
+- **A mixed model is fitted with the optimiser asked for, and with no
+  other.** The default is Py-BOBYQA, a declared dependency of dreampy.
+  - Without Py-BOBYQA a mixed model raises `ImportError`, before any feature
+    is fitted, from `fit_models`, `estimate_weights` and the low-level
+    fitting functions. 0.1.2 fitted every feature with L-BFGS-B and said
+    nothing. A formula with no random effect does not need Py-BOBYQA.
+  - If Py-BOBYQA raises on a feature, that feature is a failed feature with
+    the error as its message, and `fit_lmm` called directly raises. 0.1.2
+    warned and fitted the feature with L-BFGS-B.
+  - L-BFGS-B runs only with `optimizer="lbfgsb"`.
+- **`optimizer` is `"bobyqa"` (the default) or `"lbfgsb"`.** `fit_lmm` took
+  `"auto"`, its default, which meant Py-BOBYQA if installed and L-BFGS-B
+  otherwise; `"auto"` now raises `ValueError`, as any other unknown value
+  does.
+- **`fit_lmm` checks `maxiter` and `tol`.** `maxiter` that is not a whole
+  number and `tol` that is not a number raise `TypeError`; `maxiter` below 1
+  and `tol` that is not finite or not above zero raise `ValueError`.
+- **`fit_gene` and `fit_genes_parallel` refuse a keyword argument that
+  `fit_lmm` does not take,** with `TypeError`, before anything is fitted.
+  0.1.2 returned a failed feature for each gene of a mixed model and
+  ignored the argument for a model with no random effect.
 - **`fit_genes_parallel` and `fit_gene` return a `FeatureFit` for each
   feature, not a dictionary.** A result is read by attribute, and
   `result["sigma"]` raises. Renamed on the way: `beta` is `coefficients`,
@@ -573,6 +594,12 @@ Mixed-model fits:
   time from another start and keeps the better point; it cost 15 to 23% more
   run time on the two validation datasets.
 - `theta_upper`, on the same functions, with a default of no bound.
+- `optimizer`, `maxiter` and `tol` on `fit_models`, `estimate_weights`,
+  `fit_genes_parallel` and `fit_gene`, checked before any feature is
+  fitted, for a formula with no random effect too. `maxiter` does not mean
+  the same for the two optimisers: Py-BOBYQA may evaluate the criterion up
+  to ten times that number in one run, and L-BFGS-B may take that number of
+  iterations.
 - `FitStatus.LOW_DF` is now assigned (see "Behaviour changes").
 - `estimate_weights` returns `no_weights`, a boolean array that marks the
   features without weights.

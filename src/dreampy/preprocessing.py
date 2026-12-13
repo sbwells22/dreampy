@@ -1520,6 +1520,9 @@ def estimate_weights(
     boundary_check: str = "step",
     on_redundant: str = "drop",
     theta_upper: float = np.inf,
+    optimizer: str = "bobyqa",
+    maxiter: int = 100,
+    tol: float = 1e-8,
 ) -> tuple[np.ndarray, dict] | AnnData:
     """
     Estimate voom precision weights from mean-variance trend.
@@ -1627,9 +1630,28 @@ def estimate_weights(
         Default infinity: no bound, as in lme4. dreampy 0.1.2 stopped at
         100. A value that is not a positive number raises ValueError. Mixed
         models only. See fit_models().
+    optimizer : {"bobyqa", "lbfgsb"}
+        The optimiser of the variance parameters. Mixed models only.
+        "bobyqa" (default) is Py-BOBYQA, which has to be installed for a
+        mixed model: ImportError otherwise, before any gene is fitted, and
+        nothing falls back to "lbfgsb". "lbfgsb" is scipy's L-BFGS-B and
+        runs only when asked for by name. Any other value raises ValueError,
+        also for a formula with no random effect. See fit_models().
+    maxiter : int
+        The budget of one run of the optimiser. Default 100: up to ten
+        times this number of evaluations for Py-BOBYQA, this number of
+        iterations for L-BFGS-B. Mixed models only. Not a whole number
+        raises TypeError, and below 1 ValueError.
+    tol : float
+        When a run of the optimiser stops. Default 1e-8. Mixed models only.
+        Not a number raises TypeError, and not finite or not above zero
+        ValueError.
 
     Raises
     ------
+    ImportError
+        For a mixed model with optimizer="bobyqa" when Py-BOBYQA is not
+        installed.
     ValueError
         Before any gene is fitted: if the data are not two-dimensional or
         have a value that is NaN or infinite; if metadata is passed with an
@@ -1683,11 +1705,13 @@ def estimate_weights(
         _KEEP_DIAGNOSTICS,
         _names_to_keep,
         _validate_boundary_check,
+        _validate_optimizer_settings,
         _validate_theta_upper,
     )
 
     _validate_boundary_check(boundary_check)
     _validate_theta_upper(theta_upper)
+    _validate_optimizer_settings(optimizer, maxiter, tol)
     _names_to_keep(keep, "estimate_weights", _KEEP_DIAGNOSTICS)
 
     # Check if input is AnnData
@@ -1719,6 +1743,9 @@ def estimate_weights(
             on_redundant=on_redundant,
             metadata_given=metadata,
             theta_upper=theta_upper,
+            optimizer=optimizer,
+            maxiter=maxiter,
+            tol=tol,
         )
     else:
         # Array mode
@@ -1743,6 +1770,9 @@ def estimate_weights(
             boundary_check=boundary_check,
             on_redundant=on_redundant,
             theta_upper=theta_upper,
+            optimizer=optimizer,
+            maxiter=maxiter,
+            tol=tol,
         )
 
 
@@ -1765,6 +1795,9 @@ def _estimate_weights_array(
     sample_names=None,
     stacklevel: int = 4,
     theta_upper: float = np.inf,
+    optimizer: str = "bobyqa",
+    maxiter: int = 100,
+    tol: float = 1e-8,
 ) -> tuple[np.ndarray, dict]:
     """
     Array-mode implementation of estimate_weights.
@@ -1906,6 +1939,9 @@ def _estimate_weights_array(
             restart=restart,
             boundary_check=boundary_check,
             theta_upper=theta_upper,
+            optimizer=optimizer,
+            maxiter=maxiter,
+            tol=tol,
             # The weights use sigma and the fitted values only: no test
             # degrees of freedom are computed for these fits.
             ddf=None,
@@ -2083,6 +2119,9 @@ def _estimate_weights_anndata(
     on_redundant: str = "drop",
     metadata_given=None,
     theta_upper: float = np.inf,
+    optimizer: str = "bobyqa",
+    maxiter: int = 100,
+    tol: float = 1e-8,
 ) -> AnnData:
     """
     AnnData-mode implementation of estimate_weights.
@@ -2200,6 +2239,9 @@ def _estimate_weights_anndata(
         sample_names=pb.obs.index,
         stacklevel=5,
         theta_upper=theta_upper,
+        optimizer=optimizer,
+        maxiter=maxiter,
+        tol=tol,
     )
 
     # Store results in AnnData

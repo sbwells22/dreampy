@@ -266,8 +266,8 @@ class ScriptedOptimiser:
     """
     Returns the next (stopping point, exit flag, evaluations) of its script on
     each call. A call past the end of the script repeats the last entry, so a
-    test that counts calls sees every call; an error raised here would be
-    caught by fit_lmm and turned into an L-BFGS-B run.
+    test that counts calls sees every call, where an error raised here would
+    make the fit raise.
     """
 
     def __init__(self, script):
