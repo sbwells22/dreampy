@@ -96,6 +96,24 @@ To reproduce the fitting of 0.1.2, pass `restart=False`,
   `fit_lmm` does not take,** with `TypeError`, before anything is fitted.
   0.1.2 returned a failed feature for each gene of a mixed model and
   ignored the argument for a model with no random effect.
+- **The low-level fitting functions default to `reml=True`.** `fit_lmm`,
+  `fit_gene`, `fit_genes_parallel`, `profile_loglik`,
+  `compute_satterthwaite_df_from_matrices` and `evaluate_deviance_surface_1d`
+  of `dreampy.fitting` defaulted to maximum likelihood, while `fit_models`
+  and `estimate_weights` defaulted to REML. All now use REML unless
+  `reml=False` is passed.
+  - A direct call that left `reml` out gets REML estimates where it got
+    maximum likelihood ones: other variance components, residual standard
+    deviation, standard errors and degrees of freedom for a model with a
+    random effect. Pass `reml=False` for the earlier result. A fixed-effects
+    fit does not depend on `reml`.
+  - `compute_satterthwaite_df_from_matrices` takes the variance parameters
+    of a fit, and its `reml` must match the estimator of that fit. The
+    arrays cannot show which estimator produced them: variance parameters
+    of a maximum likelihood fit passed without `reml=False` now give
+    degrees of freedom for the REML criterion, and nothing warns.
+  - `fit_models` and `estimate_weights` are unchanged; they pass `reml` to
+    every function below them.
 - **`fit_genes_parallel` and `fit_gene` return a `FeatureFit` for each
   feature, not a dictionary.** A result is read by attribute, and
   `result["sigma"]` raises. Renamed on the way: `beta` is `coefficients`,

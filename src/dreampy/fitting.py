@@ -904,7 +904,7 @@ def profile_loglik(
     Z: np.ndarray,
     weights: np.ndarray,
     block_sizes: list[int],
-    reml: bool = False,
+    reml: bool = True,
     precomputed: dict | None = None,
 ) -> ProfileResult:
     """
@@ -929,7 +929,8 @@ def profile_loglik(
     block_sizes : List[int]
         Number of groups per RE term
     reml : bool
-        Use REML (True) or ML (False)
+        Restricted maximum likelihood (True, the default) or maximum
+        likelihood (False).
     precomputed : dict, optional
         Pre-computed weighted products
 
@@ -1513,10 +1514,14 @@ def evaluate_deviance_surface_1d(
     precomputed: dict,
     theta_range: tuple[float, float] = (0.0, 5.0),
     n_points: int = 100,
-    reml: bool = False,
+    reml: bool = True,
 ) -> tuple[np.ndarray, np.ndarray, float]:
     """
     Evaluate deviance over a 1D grid of theta values (for k=1).
+
+    ``reml`` chooses the criterion: restricted maximum likelihood (True, the
+    default) or maximum likelihood (False). Pass the estimator of the fit
+    the surface is drawn for.
 
     Returns
     -------
@@ -2083,7 +2088,7 @@ def compute_satterthwaite_df_from_matrices(
     block_sizes: list[int],
     theta: np.ndarray,
     sigma: float,
-    reml: bool = False,
+    reml: bool = True,
     eps: float = 1e-4,
     precomputed: dict | None = None,
     cholesky_factors=None,
@@ -2143,7 +2148,12 @@ def compute_satterthwaite_df_from_matrices(
     sigma : float
         Optimal residual standard deviation (sigma_e)
     reml : bool
-        Whether REML was used for fitting
+        The estimator of the fit that ``theta`` and ``sigma`` come from:
+        restricted maximum likelihood (True, the default) or maximum
+        likelihood (False). It must match that fit. The arrays cannot show
+        which estimator produced them, so variance parameters of a maximum
+        likelihood fit passed without ``reml=False`` give degrees of freedom
+        for the wrong criterion, and nothing warns.
     eps : float
         The amount added to the first step of a parameter that is at or
         near zero (below about 1.78e-5), as numDeriv's eps. The steps of
@@ -2201,7 +2211,7 @@ def _satterthwaite_df_and_hessian_counts(
     block_sizes: list[int],
     theta: np.ndarray,
     sigma: float,
-    reml: bool = False,
+    reml: bool,
     eps: float = 1e-4,
     precomputed: dict | None = None,
     cholesky_factors=None,
@@ -2224,7 +2234,8 @@ def _satterthwaite_df_and_hessian_counts(
     picks one coefficient gives that coefficient's degrees of freedom.
 
     The other arguments are those of compute_satterthwaite_df_from_matrices(),
-    which returns the first of the three for the coefficients.
+    which returns the first of the three for the coefficients. ``reml`` has
+    no default here: every caller states the estimator of its fit.
 
     Parameters
     ----------
@@ -2815,7 +2826,7 @@ def fit_lmm(
     block_sizes: list[int],
     weights: np.ndarray | None = None,
     re_names: list[str] | None = None,
-    reml: bool = False,
+    reml: bool = True,
     theta_init: np.ndarray | None = None,
     theta_bounds: tuple[float, float] = (0.0, np.inf),
     maxiter: int = 100,
@@ -2868,7 +2879,9 @@ def fit_lmm(
     re_names : List[str], optional
         Names for random effects. Default: ["RE_0", "RE_1", ...]
     reml : bool
-        Use REML (True) or ML (False). Default False (dreamlet default).
+        Restricted maximum likelihood (True, the default) or maximum
+        likelihood (False). ``fit_models`` and ``estimate_weights`` have the
+        same default.
     theta_init : np.ndarray (k,), optional
         Initial values for theta. If None, computed from data.
     theta_bounds : tuple
@@ -3619,7 +3632,7 @@ def fit_gene(
     block_sizes: list[int] | None,
     weights: np.ndarray | None = None,
     re_names: list[str] | None = None,
-    reml: bool = False,
+    reml: bool = True,
     ddf: Literal["Satterthwaite", "Kenward-Roger", "adaptive"] | None = "adaptive",
     restart: bool = True,
     boundary_check: str = "step",
@@ -3682,7 +3695,9 @@ def fit_gene(
     re_names : List[str], optional
         RE names (required if Z is not None)
     reml : bool
-        REML estimation
+        Restricted maximum likelihood (True, the default) or maximum
+        likelihood (False), for a model with a random effect. A
+        fixed-effects fit does not depend on it.
     ddf : str, optional
         Degrees of freedom method (only used for RE path):
         - "Satterthwaite": Use Satterthwaite approximation
@@ -4082,7 +4097,7 @@ def fit_genes_parallel(
     block_sizes: list[int] | None,
     weights_matrix: np.ndarray | None = None,
     re_names: list[str] | None = None,
-    reml: bool = False,
+    reml: bool = True,
     n_jobs: int = -1,
     backend: str = "loky",
     verbose: bool = True,
@@ -4123,7 +4138,9 @@ def fit_genes_parallel(
     re_names : List[str], optional
         RE names
     reml : bool
-        REML estimation
+        Restricted maximum likelihood (True, the default) or maximum
+        likelihood (False), for a model with a random effect. A
+        fixed-effects fit does not depend on it.
     n_jobs : int
         Parallel jobs. -1 = all cores
     backend : str
