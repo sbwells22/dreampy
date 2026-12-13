@@ -10,9 +10,9 @@ a patch release (0.x.y) contains fixes only.
 ## [Unreleased]
 
 Work towards 0.2.0, the release in which the public API changes. The entries
-below cover what is built so far on the branch `release/0.2.0`; the
-`verbose` flag is still to come and is not listed. Several changes alter results. Read "Breaking changes" and "Behaviour
-changes" before upgrading.
+below cover what is built so far on the branch `release/0.2.0`. Several
+changes alter results. Read "Breaking changes" and "Behaviour changes"
+before upgrading.
 
 To reproduce the fitting of 0.1.2, pass `restart=False`,
 `boundary_check="none"` and `theta_upper=100` to `estimate_weights` and
@@ -146,6 +146,37 @@ To reproduce the fitting of 0.1.2, pass `restart=False`,
   for the intercept and removes it, removal wins.
 - **An empty formula, or one without a tilde, raises.** 0.1.2 fitted an
   intercept-only model.
+- **One argument, `verbose`, controls progress messages, and it is off by
+  default.** `compute_tmm_factors`, `filter_by_expr`, `filter_samples`,
+  `log2cpm`, `estimate_weights`, `fit_models` and `fit_genes_parallel` take
+  `verbose=False`.
+  - `quiet` is removed from the five preprocessing functions and
+    `show_progress` from `fit_models`; passing either raises `TypeError`.
+    For `quiet=False` or `show_progress=True` pass `verbose=True`; drop
+    `quiet=True` and `show_progress=False`.
+  - Nothing is printed. 0.1.2 printed to standard output: the preprocessing
+    functions unless `quiet=True`, and the fit unless `show_progress=False`
+    (`fit_genes_parallel`: unless `verbose=False`, which was not its
+    default).
+  - Progress messages are sent to the logger named `dreampy` at level
+    `INFO`, with or without `verbose`. The package installs a `NullHandler`
+    on that logger and configures nothing else, so by default nothing is
+    shown. A caller who enables `INFO` for the logger receives the messages
+    through their own handlers.
+  - `verbose=True` enables `INFO` on that logger for the length of the call
+    and writes the messages to standard error, unless a handler that
+    receives them is already installed on the logger or on one above it;
+    then they go to that handler only. The logger is left as it was found.
+    The progress bar of the fit, which needs `tqdm`, is shown only with
+    `verbose=True` and is written to standard error.
+  - Warnings do not depend on `verbose`.
+- **`build_model_matrices` no longer takes `verbose`** and always issues its
+  `DesignWarning`s, as `build_design` does. Passing it raises `TypeError`.
+  To silence the warnings use `warnings.catch_warnings()`.
+- **`filter_samples` warns about an assay it drops.** An assay left with
+  fewer than `min_samples` samples gives a `UserWarning` that names the
+  assay and its number of samples. 0.1.2 printed a line for it, and only
+  when `quiet` was not set.
 
 ### Behaviour changes
 

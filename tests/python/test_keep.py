@@ -158,7 +158,6 @@ def _fit_models(formula, keep=NOT_GIVEN, response=None):
             None if response is not None else _metadata(),
             gene_names=None if response is not None else _genes(),
             n_jobs=1,
-            show_progress=False,
             **arguments,
         )
 
@@ -179,7 +178,6 @@ def _weights_from_arrays(formula, **arguments):
             _metadata()["lib_size"].to_numpy(),
             span=0.5,
             n_jobs=1,
-            quiet=True,
             **arguments,
         )
     return weights, info["gene_diagnostics"]
@@ -188,7 +186,7 @@ def _weights_from_arrays(formula, **arguments):
 def _weights_from_anndata(formula, **arguments):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        pb = dp.estimate_weights(_anndata(), formula, span=0.5, n_jobs=1, quiet=True, **arguments)
+        pb = dp.estimate_weights(_anndata(), formula, span=0.5, n_jobs=1, **arguments)
     return np.asarray(pb.layers["weights"]).T, pb.uns["voom_info"]["gene_diagnostics"]
 
 
@@ -411,9 +409,7 @@ def test_stored_residuals_do_not_share_memory_with_the_response():
     response = _response().copy()
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        fit = dp.fit_models(
-            response, ONE, _metadata(), n_jobs=1, show_progress=False, keep=["residuals"]
-        )
+        fit = dp.fit_models(response, ONE, _metadata(), n_jobs=1, keep=["residuals"])
     assert not np.shares_memory(fit.residuals, response)
     np.testing.assert_array_equal(response, _response())
 
@@ -724,7 +720,6 @@ def test_fit_from_a_design_takes_keep():
             design,
             gene_names=_genes(),
             n_jobs=1,
-            show_progress=False,
             keep=["residuals"],
         )
     np.testing.assert_array_equal(fit.residuals, _fit(ONE, ("residuals",)).residuals)
@@ -736,7 +731,7 @@ def test_surface_from_a_design_of_two_random_effects_is_refused(monkeypatch):
         design = dp.build_design(TWO, _metadata())
     _refuse_to_fit(monkeypatch)
     with pytest.raises(ValueError, match="diagnostics_surface"):
-        dp.fit_models(_response(), design, show_progress=False, keep=["diagnostics_surface"])
+        dp.fit_models(_response(), design, keep=["diagnostics_surface"])
 
 
 # -----------------------------------------------------------------------------
@@ -923,7 +918,7 @@ def test_weights_refuse_the_surface_for_two_random_effects(monkeypatch, mode):
 def test_an_anndata_is_not_changed_when_keep_is_refused():
     pb = _anndata()
     with pytest.raises(ValueError):
-        dp.estimate_weights(pb, ONE, quiet=True, keep=["not_a_name"])
+        dp.estimate_weights(pb, ONE, keep=["not_a_name"])
     assert "weights" not in pb.layers
     assert "voom_info" not in pb.uns
 

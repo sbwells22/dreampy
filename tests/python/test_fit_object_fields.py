@@ -117,7 +117,6 @@ def _fit(formula=MIXED, ddf="Satterthwaite", n_donors=12):
             gene_names=_names(),
             ddf=ddf,
             n_jobs=1,
-            show_progress=False,
         )
 
 
@@ -250,9 +249,7 @@ def test_fit_from_a_design_carries_the_same_as_a_fit_from_its_formula(name):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         design = dp.build_design(REWRITTEN, _metadata())
-        from_design = fitting.fit_models(
-            _expression(), design, gene_names=_names(), n_jobs=1, show_progress=False
-        )
+        from_design = fitting.fit_models(_expression(), design, gene_names=_names(), n_jobs=1)
     from_formula = _fit(REWRITTEN)
     given, expected = getattr(from_design, name), getattr(from_formula, name)
     if isinstance(expected, dict):

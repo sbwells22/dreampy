@@ -121,7 +121,7 @@ def _build(formula, metadata, **settings):
     """Run build_model_matrices quietly and return its seven results."""
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        return build_model_matrices(formula, metadata, verbose=False, **settings)
+        return build_model_matrices(formula, metadata, **settings)
 
 
 def _columns(formula, metadata, **settings):

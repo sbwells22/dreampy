@@ -108,7 +108,6 @@ def _weights_from_arrays(n_donors, formula=FORMULA):
             metadata["lib_size"].to_numpy(),
             span=0.5,
             n_jobs=1,
-            quiet=True,
         )
     return info["gene_diagnostics"]
 
@@ -116,7 +115,7 @@ def _weights_from_arrays(n_donors, formula=FORMULA):
 def _weights_from_anndata(n_donors, formula=FORMULA):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        pb = estimate_weights(_anndata(n_donors), formula, span=0.5, n_jobs=1, quiet=True)
+        pb = estimate_weights(_anndata(n_donors), formula, span=0.5, n_jobs=1)
     return pb.uns["voom_info"]["gene_diagnostics"]
 
 
@@ -134,7 +133,7 @@ SIZES = [
 def _fit_models(n_donors):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        return dp.fit_models(_anndata(n_donors), FORMULA, n_jobs=1, show_progress=False)
+        return dp.fit_models(_anndata(n_donors), FORMULA, n_jobs=1)
 
 
 # ---------------------------------------------------------------------------

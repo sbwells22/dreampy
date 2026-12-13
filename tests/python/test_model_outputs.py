@@ -189,7 +189,6 @@ def _fit_models(formula, weights=None, metadata=None):
             weights=weights,
             gene_names=_genes(),
             n_jobs=1,
-            show_progress=False,
         )
 
 

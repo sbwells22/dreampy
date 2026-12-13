@@ -87,9 +87,7 @@ def _fit(formula_or_design, *, metadata=None, **settings):
     """fit_models on arrays, quietly."""
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        return dp.fit_models(
-            _expression(), formula_or_design, metadata, n_jobs=1, show_progress=False, **settings
-        )
+        return dp.fit_models(_expression(), formula_or_design, metadata, n_jobs=1, **settings)
 
 
 def _weights(formula_or_design, *, metadata=None, **settings):
@@ -103,15 +101,12 @@ def _weights(formula_or_design, *, metadata=None, **settings):
             LIB_SIZE,
             span=0.5,
             n_jobs=1,
-            quiet=True,
             **settings,
         )
 
 
 def _fit_models_call(formula_or_design, metadata, **settings):
-    return dp.fit_models(
-        _expression(), formula_or_design, metadata, n_jobs=1, show_progress=False, **settings
-    )
+    return dp.fit_models(_expression(), formula_or_design, metadata, n_jobs=1, **settings)
 
 
 def _estimate_weights_call(formula_or_design, metadata, **settings):
@@ -122,7 +117,6 @@ def _estimate_weights_call(formula_or_design, metadata, **settings):
         LIB_SIZE,
         span=0.5,
         n_jobs=1,
-        quiet=True,
         **settings,
     )
 
@@ -195,8 +189,8 @@ def test_the_same_design_can_be_used_for_more_than_one_fit():
 def test_a_fit_from_a_design_with_anndata_equals_the_fit_from_its_formula():
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        from_formula = dp.fit_models(_anndata(), FIXED, n_jobs=1, show_progress=False)
-        from_design = dp.fit_models(_anndata(), _design(FIXED), n_jobs=1, show_progress=False)
+        from_formula = dp.fit_models(_anndata(), FIXED, n_jobs=1)
+        from_design = dp.fit_models(_anndata(), _design(FIXED), n_jobs=1)
     _assert_same_fit(from_design, from_formula)
 
 
@@ -217,10 +211,8 @@ def test_weights_from_a_design_equal_the_weights_from_its_formula(formula):
 def test_weights_from_a_design_with_anndata_equal_the_weights_from_its_formula():
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        from_formula = dp.estimate_weights(_anndata(), FIXED, span=0.5, n_jobs=1, quiet=True)
-        from_design = dp.estimate_weights(
-            _anndata(), _design(FIXED), span=0.5, n_jobs=1, quiet=True
-        )
+        from_formula = dp.estimate_weights(_anndata(), FIXED, span=0.5, n_jobs=1)
+        from_design = dp.estimate_weights(_anndata(), _design(FIXED), span=0.5, n_jobs=1)
     np.testing.assert_array_equal(from_design.layers["weights"], from_formula.layers["weights"])
     assert from_design.uns["voom_info"]["formula_clean"] == "~ condition + age"
     assert from_design.uns["voom_info"]["formula_original"] == FIXED
@@ -265,9 +257,9 @@ def test_anndata_whose_sample_names_differ_from_the_design_raises():
     design = _design(FIXED)
 
     with pytest.raises(ValueError, match="sample names"):
-        dp.fit_models(_anndata(renamed), design, n_jobs=1, show_progress=False)
+        dp.fit_models(_anndata(renamed), design, n_jobs=1)
     with pytest.raises(ValueError, match="sample names"):
-        dp.estimate_weights(_anndata(renamed), design, span=0.5, n_jobs=1, quiet=True)
+        dp.estimate_weights(_anndata(renamed), design, span=0.5, n_jobs=1)
 
 
 def test_anndata_with_the_samples_in_another_order_raises_and_says_so():
@@ -275,9 +267,9 @@ def test_anndata_with_the_samples_in_another_order_raises_and_says_so():
     design = _design(FIXED)
 
     with pytest.raises(ValueError, match="order"):
-        dp.fit_models(_anndata(reordered), design, n_jobs=1, show_progress=False)
+        dp.fit_models(_anndata(reordered), design, n_jobs=1)
     with pytest.raises(ValueError, match="order"):
-        dp.estimate_weights(_anndata(reordered), design, span=0.5, n_jobs=1, quiet=True)
+        dp.estimate_weights(_anndata(reordered), design, span=0.5, n_jobs=1)
 
 
 @pytest.mark.parametrize("function", BOTH_FUNCTIONS)
@@ -312,7 +304,7 @@ def test_each_message_is_issued_once_when_progress_is_shown(capsys):
     warning 0.1.2 issued from the caller, which was of another category."""
     expected = list(_design(REWRITTEN).messages)
     issued = _design_warnings(
-        dp.fit_models, _expression(), REWRITTEN, _metadata(), n_jobs=1, show_progress=True
+        dp.fit_models, _expression(), REWRITTEN, _metadata(), n_jobs=1, verbose=True
     )
     assert issued == expected
     issued = _design_warnings(
@@ -323,7 +315,7 @@ def test_each_message_is_issued_once_when_progress_is_shown(capsys):
         LIB_SIZE,
         span=0.5,
         n_jobs=1,
-        quiet=False,
+        verbose=True,
     )
     assert issued == expected
     capsys.readouterr()
@@ -389,10 +381,8 @@ def test_on_redundant_reaches_the_design_with_anndata_input(function):
 
     def call(**settings):
         if function is _fit_models_call:
-            return dp.fit_models(_anndata(), REWRITTEN, n_jobs=1, show_progress=False, **settings)
-        return dp.estimate_weights(
-            _anndata(), REWRITTEN, span=0.5, n_jobs=1, quiet=True, **settings
-        )
+            return dp.fit_models(_anndata(), REWRITTEN, n_jobs=1, **settings)
+        return dp.estimate_weights(_anndata(), REWRITTEN, span=0.5, n_jobs=1, **settings)
 
     with pytest.raises(ValueError, match="'plate'"):
         call(on_redundant="raise")

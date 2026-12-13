@@ -483,7 +483,7 @@ def test_estimate_weights_reports_nan_components_for_a_gene_with_no_estimate(mon
     monkeypatch.setattr("dreampy.fitting.fit_genes_parallel", stand_in_fitter)
 
     weights, info = estimate_weights(
-        log2_cpm, "~ condition + (1|donor)", metadata, lib_size, span=0.5, quiet=True
+        log2_cpm, "~ condition + (1|donor)", metadata, lib_size, span=0.5
     )
 
     assert weights.shape == (n_genes, n_samples)

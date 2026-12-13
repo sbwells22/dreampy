@@ -609,7 +609,6 @@ def _fit(configuration):
         weights=weights.loc[genes].to_numpy(dtype=float) if weighted else None,
         gene_names=np.array(genes),
         ddf="Kenward-Roger",
-        show_progress=False,
         contrasts=contrasts,
     )
     return _quietly(dp.ebayes, fit)

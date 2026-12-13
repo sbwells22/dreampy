@@ -29,7 +29,7 @@ def test_z_std_distinguishes_strongly_significant_genes():
     expression = 5.0 + effects[:, None] * is_b + rng.normal(0, 0.05, size=(20, 24))
     strong = effects > 0
 
-    fit = dp.ebayes(dp.fit_models(expression, "~ group", metadata, show_progress=False))
+    fit = dp.ebayes(dp.fit_models(expression, "~ group", metadata))
     column = fit.coef_names.index("group_b")
     t, p, z = fit.t[:, column], fit.p_value[:, column], fit.z_std[:, column]
 

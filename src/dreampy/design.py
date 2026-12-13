@@ -475,7 +475,6 @@ def build_design(formula, metadata: pd.DataFrame, on_redundant: str = "drop") ->
 def build_model_matrices(
     formula,
     metadata: pd.DataFrame,
-    verbose: bool = True,
     on_redundant: str = "drop",
 ) -> tuple[
     np.ndarray, list[str], np.ndarray | None, list[int] | None, list[str] | None, str, list[str]
@@ -493,9 +492,6 @@ def build_model_matrices(
     metadata : pd.DataFrame
         Sample metadata with columns for all formula variables.
         Rows = samples.
-    verbose : bool
-        Issue a DesignWarning for each message (default True). The messages
-        are returned either way.
     on_redundant : {"drop", "raise"}
         See build_design().
 
@@ -528,9 +524,8 @@ def build_model_matrices(
     fit_genes_parallel directly. They must NOT be rebuilt per gene.
     """
     design = _build(formula, metadata, on_redundant)
-    if verbose:
-        for message in design.messages:
-            warnings.warn(message, DesignWarning, stacklevel=2)
+    for message in design.messages:
+        warnings.warn(message, DesignWarning, stacklevel=2)
 
     X = design.X.copy()
     coef_names = list(design.coef_names)

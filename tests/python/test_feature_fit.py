@@ -162,7 +162,6 @@ def _fit_models():
             gene_names=_names(),
             ddf="Satterthwaite",
             n_jobs=1,
-            show_progress=False,
         )
 
 
@@ -656,7 +655,7 @@ def _estimate_weights():
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         return dp.estimate_weights(
-            _expression(), MIXED, _metadata(), np.full(N_SAMPLES, 1e6), span=0.8, quiet=True
+            _expression(), MIXED, _metadata(), np.full(N_SAMPLES, 1e6), span=0.8
         )
 
 

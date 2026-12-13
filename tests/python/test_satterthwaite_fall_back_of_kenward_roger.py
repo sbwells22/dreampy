@@ -118,7 +118,6 @@ def _fit(ddf="Kenward-Roger", formula=MIXED, weighted=False, reml=True):
             ddf=ddf,
             reml=reml,
             n_jobs=1,
-            show_progress=False,
         )
 
 
@@ -131,7 +130,6 @@ def _fit_and_warnings(**settings):
             _metadata(),
             gene_names=_names(),
             n_jobs=1,
-            show_progress=False,
             **settings,
         )
     return fit, [str(w.message) for w in caught]

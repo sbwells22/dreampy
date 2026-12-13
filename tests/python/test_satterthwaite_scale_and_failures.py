@@ -236,7 +236,6 @@ def _fit_and_warnings(ddf="Satterthwaite", n_donors=DONORS):
             gene_names=_names(),
             ddf=ddf,
             n_jobs=1,
-            show_progress=False,
         )
     return fit, [str(w.message) for w in caught if NOT_COMPUTED in str(w.message)]
 

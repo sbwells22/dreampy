@@ -356,7 +356,6 @@ def _fit():
         metadata,
         gene_names=np.array(expression.index),
         ddf="Kenward-Roger",
-        show_progress=False,
     )
     return fit, _quietly(dp.ebayes, fit)
 

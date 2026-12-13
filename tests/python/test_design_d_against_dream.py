@@ -242,7 +242,6 @@ def _fit(configuration):
         weights=_read("weights", 0).to_numpy(dtype=float) if weighted else None,
         gene_names=np.array(expression.index),
         ddf="Satterthwaite",
-        show_progress=False,
         contrasts=contrasts,
     )
     return _quietly(dp.ebayes, fit)

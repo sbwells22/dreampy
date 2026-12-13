@@ -203,7 +203,6 @@ def _fit_models(formula, weights, ddf="Satterthwaite"):
             gene_names=_genes(),
             ddf=ddf,
             n_jobs=1,
-            show_progress=False,
         )
 
 

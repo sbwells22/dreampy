@@ -76,7 +76,7 @@ def _numeric_columns(n_samples, names, seed=1):
 def _error_from(formula, metadata, verbose=False):
     """Call build_model_matrices, require a ValueError, and return its message."""
     with pytest.raises(ValueError) as error:
-        build_model_matrices(formula, metadata, verbose=verbose)
+        build_model_matrices(formula, metadata)
     return str(error.value)
 
 
@@ -102,7 +102,7 @@ def _fits(formula, metadata):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         X, coef_names, Z, _blocks, _re_names, formula_clean, _notes = build_model_matrices(
-            formula, metadata, verbose=False
+            formula, metadata
         )
     return X, coef_names, Z, formula_clean
 
@@ -184,7 +184,7 @@ def test_no_warning_is_issued_when_there_are_too_few_samples(verbose):
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         with pytest.raises(ValueError):
-            build_model_matrices("~ x1 + x2 + x3 + x4", metadata, verbose=verbose)
+            build_model_matrices("~ x1 + x2 + x3 + x4", metadata)
     assert [str(w.message) for w in caught] == []
 
 
@@ -195,7 +195,7 @@ def test_cleaning_warnings_are_still_issued_when_the_design_is_fitted():
     metadata = _metadata(6, **columns)
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        build_model_matrices("~ x1 + x2 + x1_copy", metadata, verbose=True)
+        build_model_matrices("~ x1 + x2 + x1_copy", metadata)
     messages = [str(w.message) for w in caught]
     assert any("x1_copy" in m for m in messages), messages
 
@@ -230,7 +230,7 @@ def test_a_design_that_cleaning_rescues_is_fitted():
 def test_fit_models_fits_with_one_residual_degree_of_freedom():
     metadata = _metadata(4, **_numeric_columns(4, ["x1", "x2"]))
     expression = np.random.default_rng(2).normal(5.0, 1.0, size=(6, 4))
-    fit = dp.fit_models(expression, "~ x1 + x2", metadata, show_progress=False)
+    fit = dp.fit_models(expression, "~ x1 + x2", metadata)
     assert fit.method == "lm"
     assert len(fit.failed_genes()) == 0
     np.testing.assert_array_equal(fit.df_resid_eb, np.ones(6))
@@ -305,7 +305,7 @@ def test_no_warning_is_issued_when_a_grouping_variable_has_too_many_levels(verbo
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         with pytest.raises(ValueError):
-            build_model_matrices("~ (1|donor) + (1|visit)", metadata, verbose=verbose)
+            build_model_matrices("~ (1|donor) + (1|visit)", metadata)
     assert [str(w.message) for w in caught] == []
 
 
@@ -357,11 +357,11 @@ def test_fitting_functions_raise_the_too_few_samples_error():
     expression, lib_size = _expression_and_lib_size(4)
 
     with pytest.raises(ValueError) as error:
-        dp.fit_models(expression, formula, metadata, show_progress=False)
+        dp.fit_models(expression, formula, metadata)
     assert str(error.value) == expected
 
     with pytest.raises(ValueError) as error:
-        dp.estimate_weights(expression, formula, metadata, lib_size, span=0.5, quiet=True)
+        dp.estimate_weights(expression, formula, metadata, lib_size, span=0.5)
     assert str(error.value) == expected
 
 
@@ -372,9 +372,9 @@ def test_fitting_functions_raise_the_too_many_levels_error():
     expression, lib_size = _expression_and_lib_size(8)
 
     with pytest.raises(ValueError) as error:
-        dp.fit_models(expression, formula, metadata, show_progress=False)
+        dp.fit_models(expression, formula, metadata)
     assert str(error.value) == expected
 
     with pytest.raises(ValueError) as error:
-        dp.estimate_weights(expression, formula, metadata, lib_size, span=0.5, quiet=True)
+        dp.estimate_weights(expression, formula, metadata, lib_size, span=0.5)
     assert str(error.value) == expected

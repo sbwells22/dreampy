@@ -138,12 +138,11 @@ def _fit_array(Y, formula=MIXED):
         gene_names=_names(np.shape(Y)[0]),
         ddf=None,
         n_jobs=1,
-        show_progress=False,
     )
 
 
 def _fit_anndata(Y, formula=MIXED):
-    return dp.fit_models(_anndata(Y), formula, ddf=None, n_jobs=1, show_progress=False)
+    return dp.fit_models(_anndata(Y), formula, ddf=None, n_jobs=1)
 
 
 FITS = [pytest.param(_fit_array, id="array"), pytest.param(_fit_anndata, id="anndata")]
@@ -290,7 +289,6 @@ def _fit_with_one_of_each(monkeypatch):
         gene_names=_names(),
         ddf=None,
         n_jobs=1,
-        show_progress=False,
     )
 
 
@@ -342,7 +340,6 @@ def test_a_feature_without_weights_that_would_also_collapse_is_failed(monkeypatc
         gene_names=_names(),
         ddf=None,
         n_jobs=1,
-        show_progress=False,
     )
 
     assert _status(fit, COLLAPSED) == FitStatus.FAILED
@@ -355,7 +352,7 @@ def test_a_feature_without_weights_that_would_also_collapse_is_failed(monkeypatc
 
 def _weights(Y):
     weights, _info = dp.estimate_weights(
-        Y, MIXED, _metadata(), np.full(N_SAMPLES, 1e6), span=0.5, n_jobs=1, quiet=True
+        Y, MIXED, _metadata(), np.full(N_SAMPLES, 1e6), span=0.5, n_jobs=1
     )
     return weights
 
@@ -383,7 +380,7 @@ def test_a_fixed_effects_fit_with_exactly_one_residual_degree_of_freedom_is_kept
     rng = np.random.default_rng(SEED)
     Y = 5.0 + rng.normal(0.0, 1.0, size=(4, 3))
 
-    fit = _quietly(dp.fit_models, Y, "~ dose", metadata, n_jobs=1, show_progress=False)
+    fit = _quietly(dp.fit_models, Y, "~ dose", metadata, n_jobs=1)
 
     assert all(_is_reported(fit, gene) for gene in range(4))
     np.testing.assert_allclose(np.asarray(fit.df_resid_eb), 1.0)
@@ -427,7 +424,6 @@ def _fit_six_samples(**settings):
         gene_names=np.array(["g0"]),
         ddf=None,
         n_jobs=1,
-        show_progress=False,
         **settings,
     )
 

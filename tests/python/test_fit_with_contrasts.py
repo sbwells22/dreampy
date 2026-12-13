@@ -132,7 +132,6 @@ def _fit(model="one", contrasts=None, weighted=False, Y=None, metadata=None, **s
         md if metadata is None else metadata,
         weights=weights if weighted else None,
         gene_names=genes,
-        show_progress=False,
         contrasts=contrasts,
         **settings,
     )
@@ -521,7 +520,6 @@ def test_a_design_with_contrasts_gives_the_fit_of_its_formula(model, field):
         design,
         gene_names=genes,
         ddf="Satterthwaite",
-        show_progress=False,
         contrasts=CONTRASTS,
     )
     np.testing.assert_array_equal(getattr(fit, field), getattr(_stored(model, True), field))
@@ -535,7 +533,6 @@ def test_a_contrast_with_one_weight_warns_from_fit_models():
             MODELS["fixed"],
             metadata,
             gene_names=genes,
-            show_progress=False,
             contrasts={"only_late": "stage_late"},
         )
 
@@ -550,7 +547,6 @@ def test_a_frame_from_make_contrasts_does_not_warn_from_fit_models():
             MODELS["fixed"],
             metadata,
             gene_names=genes,
-            show_progress=False,
             contrasts=frame,
         )
     assert list(fit.contrast_names) == ["early_vs_control", "late_vs_control", "late_vs_early"]
@@ -843,7 +839,6 @@ def _call(contrasts, model="fixed", **settings):
         metadata,
         gene_names=genes,
         ddf="Satterthwaite",
-        show_progress=False,
         contrasts=contrasts,
         **settings,
     )
@@ -911,7 +906,6 @@ def test_skip_leaves_out_a_contrast_on_a_column_the_design_removed():
             _data()[0],
             "~ stage + age + age_doubled",
             metadata,
-            show_progress=False,
             contrasts=contrasts,
             on_invalid="skip",
         )
@@ -975,7 +969,6 @@ def _small(model, contrasts, ddf):
         metadata.iloc[:18],
         gene_names=genes,
         ddf=ddf,
-        show_progress=False,
         contrasts=contrasts,
     )
 
@@ -1002,7 +995,6 @@ def test_adaptive_with_twenty_samples_or_more_fits_contrasts():
         metadata,
         gene_names=genes,
         ddf="adaptive",
-        show_progress=False,
         contrasts=CONTRASTS,
     )
     np.testing.assert_array_equal(fit.coefficients, _stored("one", True).coefficients)
@@ -1023,7 +1015,6 @@ def test_skipping_every_contrast_leaves_kenward_roger_as_it_was():
         metadata.iloc[:18],
         gene_names=genes,
         ddf="Kenward-Roger",
-        show_progress=False,
         contrasts=ALL_ABSENT,
         on_invalid="skip",
     )

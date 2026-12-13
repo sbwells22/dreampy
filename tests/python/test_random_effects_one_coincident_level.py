@@ -281,7 +281,6 @@ def _fit_reference(reference, formula):
             gene_names=reference["genes"],
             reml=True,
             ddf="Satterthwaite",
-            show_progress=False,
         )
         fit_eb = dp.ebayes(fit)
     return fit, fit_eb, list(caught), formula
@@ -437,7 +436,7 @@ def test_dreampy_point_is_no_worse_than_the_point_of_dream_on_the_criterion(refe
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         X, _coef, Z, block_sizes, grouping_names, _clean, _notes = build_model_matrices(
-            formula, reference["metadata"], verbose=False
+            formula, reference["metadata"]
         )
     assert sorted(grouping_names) == sorted(GROUPINGS), grouping_names
     block_sizes = list(block_sizes)

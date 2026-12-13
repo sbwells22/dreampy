@@ -484,7 +484,7 @@ def test_the_wrapper_returns_what_the_design_holds(metadata, formula):
     metadata["plate"] = "p1"
     design = _design(formula, metadata)
     X, coef_names, Z, block_sizes, re_names, formula_clean, messages = _quietly(
-        build_model_matrices, formula, metadata, verbose=False
+        build_model_matrices, formula, metadata
     )
 
     np.testing.assert_array_equal(X, design.X)
@@ -502,7 +502,7 @@ def test_the_wrapper_returns_what_the_design_holds(metadata, formula):
 def test_the_wrapper_returns_lists_as_it_always_did(metadata):
     """Anchor: callers compare these with lists."""
     _X, coef_names, _Z, block_sizes, re_names, formula_clean, messages = _quietly(
-        build_model_matrices, "~ sex + age + (1|donor)", metadata, verbose=False
+        build_model_matrices, "~ sex + age + (1|donor)", metadata
     )
     assert isinstance(coef_names, list) and isinstance(messages, list)
     assert isinstance(block_sizes, list) and isinstance(re_names, list)
@@ -512,28 +512,22 @@ def test_the_wrapper_returns_lists_as_it_always_did(metadata):
 def test_the_wrapper_takes_the_setting(metadata):
     metadata["const"] = 1.0
     assert "'const'" in _error_text(
-        build_model_matrices, "~ const + age", metadata, verbose=False, on_redundant="raise"
+        build_model_matrices, "~ const + age", metadata, on_redundant="raise"
     )
 
 
-def test_the_wrapper_warns_only_when_verbose(metadata):
-    """As in 0.1.2. build_design itself always warns."""
+def test_the_wrapper_always_warns(metadata):
+    """As build_design does. Until 0.2.0 an argument, verbose, turned the warnings off."""
     metadata["const"] = 1.0
 
-    result, issued = _design_warnings(build_model_matrices, "~ const + age", metadata, verbose=True)
+    result, issued = _design_warnings(build_model_matrices, "~ const + age", metadata)
     assert issued == result[6] and len(issued) == 1
 
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")
-        quiet = build_model_matrices("~ const + age", metadata, verbose=False)
-    assert quiet[6] == result[6]
 
-
-@pytest.mark.parametrize("verbose", [True, False])
-def test_nothing_is_printed(metadata, capsys, verbose):
-    """0.1.2 printed a summary line from the design code when verbose."""
+def test_nothing_is_printed(metadata, capsys):
+    """0.1.2 printed a summary line from the design code."""
     metadata["const"] = 1.0
-    _quietly(build_model_matrices, "~ const + age + (1|donor)", metadata, verbose=verbose)
+    _quietly(build_model_matrices, "~ const + age + (1|donor)", metadata)
     _quietly(build_design, "~ const + age + (1|donor)", metadata)
     printed = capsys.readouterr()
     assert printed.out == "" and printed.err == ""

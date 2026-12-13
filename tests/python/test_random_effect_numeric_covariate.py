@@ -111,7 +111,7 @@ def _build(formula, metadata):
     """Run build_model_matrices quietly and return its seven results."""
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        return build_model_matrices(formula, metadata, verbose=False)
+        return build_model_matrices(formula, metadata)
 
 
 def _assert_donor_kept(formula, metadata):
@@ -155,7 +155,7 @@ def test_no_collinearity_warning_when_every_donor_has_a_different_age():
     metadata = _repeated_measures(DIFFERENT_AGES)
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        build_model_matrices(FORMULA, metadata, verbose=True)
+        build_model_matrices(FORMULA, metadata)
     messages = [str(w.message) for w in caught]
     assert not any("collinear" in m for m in messages), messages
 
@@ -249,7 +249,7 @@ def test_fit_models_fits_a_mixed_model_when_every_donor_has_a_different_age():
 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        fit = dp.fit_models(expression, FORMULA, metadata, ddf="Satterthwaite", show_progress=False)
+        fit = dp.fit_models(expression, FORMULA, metadata, ddf="Satterthwaite")
 
     assert fit.method == "lmm"
     assert "(1|donor)" in fit.formula.replace(" ", ""), fit.formula
@@ -273,9 +273,7 @@ def test_estimate_weights_keeps_the_donor_term_when_every_donor_has_a_different_
 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        weights, info = estimate_weights(
-            log2_cpm, FORMULA, metadata, lib_size, span=0.5, quiet=True
-        )
+        weights, info = estimate_weights(log2_cpm, FORMULA, metadata, lib_size, span=0.5)
 
     assert weights.shape == (n_genes, n_samples)
     assert "(1|donor)" in info["formula_clean"].replace(" ", ""), info["formula_clean"]
@@ -349,7 +347,6 @@ def fits(reference):
             gene_names=reference["expression"].index.to_numpy(),
             reml=True,
             ddf="Satterthwaite",
-            show_progress=False,
         )
         fit_eb = dp.ebayes(fit)
     return fit, fit_eb

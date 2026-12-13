@@ -150,12 +150,12 @@ def _fail_first_fits(patch, Y, genes, kind=RAISED_ERROR):
 
 def _weights_array(Y, formula=FIXED):
     """Returns (weights as genes by samples, the information returned)."""
-    return dp.estimate_weights(Y, formula, _metadata(), LIB_SIZE, span=0.5, n_jobs=1, quiet=True)
+    return dp.estimate_weights(Y, formula, _metadata(), LIB_SIZE, span=0.5, n_jobs=1)
 
 
 def _weights_anndata(Y, formula=FIXED):
     """The same two things, read from the AnnData that comes back."""
-    adata = dp.estimate_weights(_anndata(Y), formula, span=0.5, n_jobs=1, quiet=True)
+    adata = dp.estimate_weights(_anndata(Y), formula, span=0.5, n_jobs=1)
     return np.asarray(adata.layers["weights"]).T, adata.uns["voom_info"]
 
 
@@ -188,14 +188,11 @@ def _fit_array(Y, formula, weights):
         gene_names=_names(np.shape(Y)[0]),
         ddf=None,
         n_jobs=1,
-        show_progress=False,
     )
 
 
 def _fit_anndata_layer(Y, formula, weights):
-    return dp.fit_models(
-        _anndata(Y, weights=weights), formula, ddf=None, n_jobs=1, show_progress=False
-    )
+    return dp.fit_models(_anndata(Y, weights=weights), formula, ddf=None, n_jobs=1)
 
 
 FITS = [
@@ -422,10 +419,10 @@ def test_a_failed_first_fit_is_a_failed_feature_at_the_end_of_the_pipeline(monke
 
     with monkeypatch.context() as patch:
         _fail_first_fits(patch, Y, FAILING)
-        adata = _quietly(dp.estimate_weights, adata, formula, span=0.5, n_jobs=1, quiet=True)
+        adata = _quietly(dp.estimate_weights, adata, formula, span=0.5, n_jobs=1)
 
     # The stand-in is gone: fit_models fails these features because of their weights.
-    fit = _quietly(dp.fit_models, adata, formula, ddf=None, n_jobs=1, show_progress=False)
+    fit = _quietly(dp.fit_models, adata, formula, ddf=None, n_jobs=1)
 
     assert [gene for gene in range(N_GENES) if _is_failed(fit, gene)] == FAILING
     for gene in FAILING:
@@ -476,6 +473,6 @@ def test_the_same_with_anndata_input(monkeypatch):
     _fail_first_fits(monkeypatch, Y, list(range(2, N_GENES)))
 
     with pytest.warns(UserWarning, match="uniform weights"):
-        adata = dp.estimate_weights(_anndata(Y), FIXED, span=0.5, n_jobs=1, quiet=True)
+        adata = dp.estimate_weights(_anndata(Y), FIXED, span=0.5, n_jobs=1)
 
     assert np.array_equal(np.asarray(adata.layers["weights"]), np.ones((N_SAMPLES, N_GENES)))

@@ -148,7 +148,6 @@ def _estimate(reference, config, **settings):
         counts=reference["counts"],
         span=SPAN,
         n_jobs=1,
-        quiet=True,
         **settings,
     )
 

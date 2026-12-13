@@ -138,7 +138,6 @@ def _fit(model="one", contrasts=None, weighted=False, **settings):
         weights=weights if weighted else None,
         gene_names=genes,
         n_jobs=1,
-        show_progress=False,
         contrasts=contrasts,
         **settings,
     )
@@ -174,7 +173,6 @@ def _fit_and_warnings(contrasts=CONTRASTS, **settings):
             gene_names=genes,
             ddf="Kenward-Roger",
             n_jobs=1,
-            show_progress=False,
             contrasts=contrasts,
             **settings,
         )

@@ -124,7 +124,7 @@ def _anndata():
 
 def _matrices(formula):
     X, _coef_names, Z, block_sizes, re_names, _clean, _warnings = build_model_matrices(
-        formula, _metadata(), verbose=False
+        formula, _metadata()
     )
     return X, Z, block_sizes, re_names
 
@@ -182,16 +182,13 @@ def _fit_models_array(settings, formula=FORMULA):
         gene_names=_gene_names(),
         ddf=None,
         n_jobs=1,
-        show_progress=False,
         **settings,
     )
     return fit, N_GENES
 
 
 def _fit_models_anndata(settings, formula=FORMULA):
-    fit = fitting.fit_models(
-        _anndata(), formula, ddf=None, n_jobs=1, show_progress=False, **settings
-    )
+    fit = fitting.fit_models(_anndata(), formula, ddf=None, n_jobs=1, **settings)
     return fit, N_GENES
 
 
@@ -204,14 +201,13 @@ def _estimate_weights_array(settings, formula=FORMULA):
         metadata["lib_size"].to_numpy(),
         span=0.5,
         n_jobs=1,
-        quiet=True,
         **settings,
     )
     return out, N_GENES
 
 
 def _estimate_weights_anndata(settings, formula=FORMULA):
-    out = estimate_weights(_anndata(), formula, span=0.5, n_jobs=1, quiet=True, **settings)
+    out = estimate_weights(_anndata(), formula, span=0.5, n_jobs=1, **settings)
     return out, N_GENES
 
 

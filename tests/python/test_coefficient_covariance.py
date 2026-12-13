@@ -131,14 +131,13 @@ def _fit(formula=MIXED, ddf="Satterthwaite", n_donors=DONORS, weighted=True):
             gene_names=_names(),
             ddf=ddf,
             n_jobs=1,
-            show_progress=False,
         )
 
 
 def _fit_one_feature(formula, feature=0, **more):
     """fit_gene() on one feature, as fit_models() calls it."""
     X, _coef_names, Z, block_sizes, re_names, _clean, _messages = build_model_matrices(
-        formula, _metadata(), verbose=False
+        formula, _metadata()
     )
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")

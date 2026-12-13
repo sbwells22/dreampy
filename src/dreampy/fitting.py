@@ -37,6 +37,7 @@ References
 from __future__ import annotations
 
 import numbers
+import sys
 import time
 import warnings
 from dataclasses import dataclass, field, replace
@@ -53,6 +54,8 @@ from numpy.linalg import LinAlgError, lstsq
 from scipy.linalg import cho_solve, cholesky, solve_triangular
 from scipy.optimize import minimize
 
+from ._messages import logger as _log
+from ._messages import progress_messages as _progress_messages
 from .de_types import FeatureFit
 
 # Optional dependencies
@@ -4100,7 +4103,7 @@ def fit_genes_parallel(
     reml: bool = True,
     n_jobs: int = -1,
     backend: str = "loky",
-    verbose: bool = True,
+    verbose: bool = False,
     ddf: Literal["Satterthwaite", "Kenward-Roger", "adaptive"] | None = "adaptive",
     restart: bool = True,
     boundary_check: str = "step",
@@ -4146,7 +4149,9 @@ def fit_genes_parallel(
     backend : str
         Joblib backend
     verbose : bool
-        Show progress
+        If True, show this function's progress messages on standard error
+        for the length of the call. They are always sent to the "dreampy"
+        logger at level INFO, whatever this is; warnings do not depend on it.
     ddf : str, optional
         Degrees of freedom method (RE path only):
         - "Satterthwaite": Use Satterthwaite approximation
@@ -4246,32 +4251,32 @@ def fit_genes_parallel(
         return i, result
 
     # Progress bar
-    if TQDM_AVAILABLE and verbose:
-        iterator = tqdm(range(n_genes), desc="Fitting genes")
-    else:
-        iterator = range(n_genes)
-        if verbose:
-            print(f"Fitting {n_genes} genes...")
+    with _progress_messages(verbose):
+        if TQDM_AVAILABLE and verbose:
+            iterator = tqdm(range(n_genes), desc="Fitting genes", file=sys.stderr)
+        else:
+            iterator = range(n_genes)
+            _log.info(f"Fitting {n_genes} genes...")
 
-    # Execute
-    if n_jobs == 1:
-        results_unordered = [_fit_one_gene(i, y_slices[i], w_slices[i]) for i in iterator]
-    else:
-        if THREADPOOLCTL_AVAILABLE:
-            with threadpool_limits(limits=1, user_api="blas"):
+        # Execute
+        if n_jobs == 1:
+            results_unordered = [_fit_one_gene(i, y_slices[i], w_slices[i]) for i in iterator]
+        else:
+            if THREADPOOLCTL_AVAILABLE:
+                with threadpool_limits(limits=1, user_api="blas"):
+                    results_unordered = Parallel(n_jobs=n_jobs, backend=backend)(
+                        delayed(_fit_one_gene)(i, y_slices[i], w_slices[i]) for i in iterator
+                    )
+            else:
+                if n_jobs != 1:
+                    warnings.warn(
+                        "threadpoolctl not available. Parallel execution may cause "
+                        "BLAS thread oversubscription.",
+                        stacklevel=2,
+                    )
                 results_unordered = Parallel(n_jobs=n_jobs, backend=backend)(
                     delayed(_fit_one_gene)(i, y_slices[i], w_slices[i]) for i in iterator
                 )
-        else:
-            if n_jobs != 1:
-                warnings.warn(
-                    "threadpoolctl not available. Parallel execution may cause "
-                    "BLAS thread oversubscription.",
-                    stacklevel=2,
-                )
-            results_unordered = Parallel(n_jobs=n_jobs, backend=backend)(
-                delayed(_fit_one_gene)(i, y_slices[i], w_slices[i]) for i in iterator
-            )
 
     # Sort by index
     results = [r for _, r in sorted(results_unordered, key=lambda x: x[0])]
@@ -4295,7 +4300,7 @@ def fit_models(
     ddf: Literal["Satterthwaite", "Kenward-Roger", "adaptive"] | None = "adaptive",
     n_jobs: int = 1,
     backend: str = "loky",
-    show_progress: bool = True,
+    verbose: bool = False,
     restart: bool = True,
     boundary_check: str = "step",
     on_redundant: str = "drop",
@@ -4371,8 +4376,10 @@ def fit_models(
         Use -1 for all available cores.
     backend : str
         Joblib backend. Default: 'loky'
-    show_progress : bool
-        Show progress bar. Default: True
+    verbose : bool
+        If True, show this function's progress messages on standard error
+        for the length of the call. They are always sent to the "dreampy"
+        logger at level INFO, whatever this is; warnings do not depend on it.
     restart : bool
         If True (default), a gene whose optimizer run exits uncleanly is run
         once more from the point at which it stopped, and counts as converged
@@ -4736,7 +4743,7 @@ def fit_models(
             reml=reml,
             n_jobs=n_jobs,
             backend=backend,
-            verbose=show_progress,
+            verbose=verbose,
             ddf=ddf,
             restart=restart,
             boundary_check=boundary_check,

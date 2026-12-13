@@ -12,6 +12,7 @@ These functions can be used standalone or composed into custom pipelines.
 
 from __future__ import annotations
 
+import logging
 import warnings
 from typing import TYPE_CHECKING
 
@@ -24,6 +25,9 @@ if TYPE_CHECKING:
 import numpy as np
 from scipy import sparse
 from scipy.interpolate import interp1d
+
+from ._messages import logger as _log
+from ._messages import progress_messages as _progress_messages
 
 # =============================================================================
 # Lowess Smoothing (ported from R)
@@ -493,7 +497,7 @@ def compute_tmm_factors(
     *,
     assay_col: str | None = "assays",
     inplace: bool = False,
-    quiet: bool = False,
+    verbose: bool = False,
 ) -> np.ndarray | AnnData | None:
     """
     Compute normalization factors for RNA-seq count data.
@@ -530,8 +534,10 @@ def compute_tmm_factors(
     inplace : bool, default=False
         If True and data is AnnData, modify in place. If False, return copy.
         Ignored when data is array.
-    quiet : bool, default=False
-        If True, suppress progress messages. Only applies to AnnData input.
+    verbose : bool, default=False
+        If True, show this function's progress messages on standard error
+        for the length of the call. They are always sent to the "dreampy"
+        logger at level INFO, whatever this is; warnings do not depend on it.
 
     Returns
     -------
@@ -572,19 +578,20 @@ def compute_tmm_factors(
     is_anndata = hasattr(data, "X") and hasattr(data, "obs")
 
     if is_anndata:
-        return _compute_tmm_factors_anndata(
-            data,
-            method=method,
-            ref_column=ref_column,
-            log_ratio_trim=log_ratio_trim,
-            sum_trim=sum_trim,
-            do_weighting=do_weighting,
-            acutoff=acutoff,
-            p=p,
-            assay_col=assay_col,
-            inplace=inplace,
-            quiet=quiet,
-        )
+        with _progress_messages(verbose):
+            return _compute_tmm_factors_anndata(
+                data,
+                method=method,
+                ref_column=ref_column,
+                log_ratio_trim=log_ratio_trim,
+                sum_trim=sum_trim,
+                do_weighting=do_weighting,
+                acutoff=acutoff,
+                p=p,
+                assay_col=assay_col,
+                inplace=inplace,
+                verbose=verbose,
+            )
     else:
         # Array path (original implementation)
         return _compute_tmm_factors_array(
@@ -603,7 +610,7 @@ def _compute_tmm_factors_anndata(
     p: float = 0.75,
     assay_col: str | None = "assays",
     inplace: bool = False,
-    quiet: bool = False,
+    verbose: bool = False,
 ) -> AnnData | None:
     """Compute TMM factors for AnnData, optionally per-assay."""
 
@@ -630,8 +637,8 @@ def _compute_tmm_factors_anndata(
         norm_factors = _compute_tmm_factors_array(
             counts, lib_size, method, ref_column, log_ratio_trim, sum_trim, do_weighting, acutoff, p
         )
-        if not quiet:
-            print(f"compute_tmm_factors: {method} normalization complete ({n_samples} samples)")
+        if _log.isEnabledFor(logging.INFO):
+            _log.info(f"compute_tmm_factors: {method} normalization complete ({n_samples} samples)")
     else:
         # Per-assay normalization
         assays = pb.obs[assay_col].values
@@ -656,8 +663,8 @@ def _compute_tmm_factors_anndata(
 
             norm_factors[mask] = assay_factors
 
-        if not quiet:
-            print(
+        if _log.isEnabledFor(logging.INFO):
+            _log.info(
                 f"compute_tmm_factors: {method} normalization complete ({len(unique_assays)} assays, {n_samples} samples)"
             )
 
@@ -862,7 +869,7 @@ def filter_by_expr(
     *,
     assay_col: str | None = "assays",
     inplace: bool = False,
-    quiet: bool = False,
+    verbose: bool = False,
 ) -> np.ndarray | AnnData | dict[str, AnnData] | None:
     """
     Filter genes by expression levels.
@@ -896,8 +903,10 @@ def filter_by_expr(
     inplace : bool, default=False
         If True and data is AnnData with assay_col=None, modify in place.
         Ignored when assay_col is provided (always returns new objects).
-    quiet : bool, default=False
-        If True, suppress progress messages showing genes retained/lost.
+    verbose : bool, default=False
+        If True, show this function's progress messages on standard error
+        for the length of the call. They are always sent to the "dreampy"
+        logger at level INFO, whatever this is; warnings do not depend on it.
 
     Returns
     -------
@@ -940,18 +949,19 @@ def filter_by_expr(
     is_anndata = hasattr(data, "X") and hasattr(data, "obs")
 
     if is_anndata:
-        return _filter_by_expr_anndata(
-            data,
-            lib_size=lib_size,
-            norm_factors=norm_factors,
-            min_count=min_count,
-            min_total_count=min_total_count,
-            large_n=large_n,
-            min_prop=min_prop,
-            assay_col=assay_col,
-            inplace=inplace,
-            quiet=quiet,
-        )
+        with _progress_messages(verbose):
+            return _filter_by_expr_anndata(
+                data,
+                lib_size=lib_size,
+                norm_factors=norm_factors,
+                min_count=min_count,
+                min_total_count=min_total_count,
+                large_n=large_n,
+                min_prop=min_prop,
+                assay_col=assay_col,
+                inplace=inplace,
+                verbose=verbose,
+            )
     else:
         # Array path (original implementation)
         return _filter_by_expr_array(
@@ -969,7 +979,7 @@ def _filter_by_expr_anndata(
     min_prop: float = 0.4,
     assay_col: str | None = "assays",
     inplace: bool = False,
-    quiet: bool = False,
+    verbose: bool = False,
 ) -> AnnData | dict[str, AnnData] | None:
     """Filter genes in AnnData, optionally per-assay."""
 
@@ -1004,8 +1014,8 @@ def _filter_by_expr_anndata(
                 stacklevel=2,
             )
 
-        if not quiet:
-            print(
+        if _log.isEnabledFor(logging.INFO):
+            _log.info(
                 f"filter_by_expr: {n_kept}/{n_genes_input} genes retained ({n_lost} filtered out)"
             )
 
@@ -1020,8 +1030,8 @@ def _filter_by_expr_anndata(
         unique_assays = np.unique(assays)
 
         result = {}
-        if not quiet:
-            print(f"filter_by_expr: filtering {len(unique_assays)} assays")
+        if _log.isEnabledFor(logging.INFO):
+            _log.info(f"filter_by_expr: filtering {len(unique_assays)} assays")
 
         for assay in unique_assays:
             mask = assays == assay
@@ -1058,8 +1068,10 @@ def _filter_by_expr_anndata(
                     stacklevel=2,
                 )
 
-            if not quiet:
-                print(f"  {assay}: {n_kept}/{n_genes_input} genes retained ({n_lost} filtered out)")
+            if _log.isEnabledFor(logging.INFO):
+                _log.info(
+                    f"  {assay}: {n_kept}/{n_genes_input} genes retained ({n_lost} filtered out)"
+                )
 
             # Subset to kept genes
             result[assay] = assay_pb[:, keep].copy()
@@ -1132,7 +1144,7 @@ def filter_samples(
     assay_col: str | None = "assays",
     n_cells_col: str = "n_cells",
     inplace: bool = False,
-    quiet: bool = False,
+    verbose: bool = False,
 ) -> AnnData | None:
     """
     Filter pseudobulk samples by minimum cell count.
@@ -1159,8 +1171,10 @@ def filter_samples(
         Column in pb.obs containing cell counts per sample.
     inplace : bool, default=False
         If True, modify pb in place. If False, return filtered copy.
-    quiet : bool, default=False
-        If False, print filtering summary.
+    verbose : bool, default=False
+        If True, show this function's progress messages on standard error
+        for the length of the call. They are always sent to the "dreampy"
+        logger at level INFO, whatever this is; warnings do not depend on it.
 
     Returns
     -------
@@ -1200,82 +1214,89 @@ def filter_samples(
     """
 
     # Validate inputs
-    if n_cells_col not in pb.obs.columns:
-        raise ValueError(f"n_cells_col '{n_cells_col}' not found in pb.obs")
+    with _progress_messages(verbose):
+        if n_cells_col not in pb.obs.columns:
+            raise ValueError(f"n_cells_col '{n_cells_col}' not found in pb.obs")
 
-    if assay_col is not None and assay_col not in pb.obs.columns:
-        raise ValueError(f"assay_col '{assay_col}' not found in pb.obs")
+        if assay_col is not None and assay_col not in pb.obs.columns:
+            raise ValueError(f"assay_col '{assay_col}' not found in pb.obs")
 
-    n_cells = pb.obs[n_cells_col].values
-    n_samples_input = pb.n_obs
+        n_cells = pb.obs[n_cells_col].values
+        n_samples_input = pb.n_obs
 
-    # Step 1: Filter by min_cells
-    cells_mask = n_cells >= min_cells
-    n_dropped_cells = n_samples_input - np.sum(cells_mask)
+        # Step 1: Filter by min_cells
+        cells_mask = n_cells >= min_cells
+        n_dropped_cells = n_samples_input - np.sum(cells_mask)
 
-    if not quiet and n_dropped_cells > 0:
-        print(f"filter_samples: {n_dropped_cells} samples dropped (n_cells < {min_cells})")
+        if n_dropped_cells > 0:
+            _log.info(f"filter_samples: {n_dropped_cells} samples dropped (n_cells < {min_cells})")
 
-    # Step 2: Apply min_samples threshold
-    if assay_col is None:
-        # Global filtering (single-assay mode)
-        sample_mask = cells_mask
-        n_samples_retained = np.sum(sample_mask)
+        # Step 2: Apply min_samples threshold
+        if assay_col is None:
+            # Global filtering (single-assay mode)
+            sample_mask = cells_mask
+            n_samples_retained = np.sum(sample_mask)
 
-        if n_samples_retained < min_samples:
-            raise ValueError(
-                f"Only {n_samples_retained} samples have >= {min_cells} cells, "
-                f"but min_samples={min_samples} required."
-            )
+            if n_samples_retained < min_samples:
+                raise ValueError(
+                    f"Only {n_samples_retained} samples have >= {min_cells} cells, "
+                    f"but min_samples={min_samples} required."
+                )
 
-        if not quiet:
-            print(f"filter_samples: {n_samples_retained}/{n_samples_input} samples retained")
+            if _log.isEnabledFor(logging.INFO):
+                _log.info(
+                    f"filter_samples: {n_samples_retained}/{n_samples_input} samples retained"
+                )
 
-    else:
-        # Per-assay filtering (multi-assay mode)
-        assays = pb.obs[assay_col].values
-        unique_assays = np.unique(assays)
+        else:
+            # Per-assay filtering (multi-assay mode)
+            assays = pb.obs[assay_col].values
+            unique_assays = np.unique(assays)
 
-        # Count samples per assay after min_cells filtering
-        assays_to_keep = []
-        assays_dropped = []
+            # Count samples per assay after min_cells filtering
+            assays_to_keep = []
+            assays_dropped = []
 
-        for assay in unique_assays:
-            assay_cells_mask = (assays == assay) & cells_mask
-            n_assay_samples = np.sum(assay_cells_mask)
+            for assay in unique_assays:
+                assay_cells_mask = (assays == assay) & cells_mask
+                n_assay_samples = np.sum(assay_cells_mask)
 
-            if n_assay_samples >= min_samples:
-                assays_to_keep.append(assay)
-                if not quiet:
-                    print(f"  {assay}: {n_assay_samples} samples retained")
-            else:
-                assays_dropped.append((assay, n_assay_samples))
-                if not quiet:
-                    print(f"  {assay}: DROPPED ({n_assay_samples} samples < {min_samples})")
+                if n_assay_samples >= min_samples:
+                    assays_to_keep.append(assay)
+                    if _log.isEnabledFor(logging.INFO):
+                        _log.info(f"  {assay}: {n_assay_samples} samples retained")
+                else:
+                    assays_dropped.append((assay, n_assay_samples))
+                    warnings.warn(
+                        f"filter_samples: assay '{assay}' is dropped: it has {n_assay_samples} "
+                        f"samples after filtering, fewer than min_samples={min_samples}.",
+                        UserWarning,
+                        stacklevel=2,
+                    )
 
-        if len(assays_to_keep) == 0:
-            raise ValueError(
-                f"No assays have >= {min_samples} samples after filtering. "
-                f"Dropped: {[f'{a} ({n})' for a, n in assays_dropped]}"
-            )
+            if len(assays_to_keep) == 0:
+                raise ValueError(
+                    f"No assays have >= {min_samples} samples after filtering. "
+                    f"Dropped: {[f'{a} ({n})' for a, n in assays_dropped]}"
+                )
 
-        # Build final mask: passes min_cells AND belongs to kept assay
-        sample_mask = cells_mask & np.isin(assays, assays_to_keep)
+            # Build final mask: passes min_cells AND belongs to kept assay
+            sample_mask = cells_mask & np.isin(assays, assays_to_keep)
 
-        if not quiet:
-            n_retained = np.sum(sample_mask)
-            print(
-                f"filter_samples: {n_retained}/{n_samples_input} samples, "
-                f"{len(assays_to_keep)} assays retained, {len(assays_dropped)} dropped"
-            )
+            if _log.isEnabledFor(logging.INFO):
+                n_retained = np.sum(sample_mask)
+                _log.info(
+                    f"filter_samples: {n_retained}/{n_samples_input} samples, "
+                    f"{len(assays_to_keep)} assays retained, {len(assays_dropped)} dropped"
+                )
 
-    # Apply filter
-    if inplace:
-        # Modify in place by subsetting
-        pb._inplace_subset_obs(sample_mask)
-        return None
-    else:
-        return pb[sample_mask].copy()
+        # Apply filter
+        if inplace:
+            # Modify in place by subsetting
+            pb._inplace_subset_obs(sample_mask)
+            return None
+        else:
+            return pb[sample_mask].copy()
 
 
 # =============================================================================
@@ -1290,7 +1311,7 @@ def log2cpm(
     prior_count: float = 0.5,
     *,
     inplace: bool = False,
-    quiet: bool = False,
+    verbose: bool = False,
 ) -> np.ndarray | AnnData | None:
     """
     Transform count data to log2 counts per million (log2 CPM).
@@ -1310,8 +1331,10 @@ def log2cpm(
     inplace : bool, default=False
         If True and data is AnnData, replace .X in place. If False, return copy.
         Ignored when data is array.
-    quiet : bool, default=False
-        If True, suppress progress messages. Only applies to AnnData input.
+    verbose : bool, default=False
+        If True, show this function's progress messages on standard error
+        for the length of the call. They are always sent to the "dreampy"
+        logger at level INFO, whatever this is; warnings do not depend on it.
 
     Returns
     -------
@@ -1351,14 +1374,15 @@ def log2cpm(
     is_anndata = hasattr(data, "X") and hasattr(data, "obs")
 
     if is_anndata:
-        return _log2cpm_anndata(
-            data,
-            lib_size=lib_size,
-            norm_factors=norm_factors,
-            prior_count=prior_count,
-            inplace=inplace,
-            quiet=quiet,
-        )
+        with _progress_messages(verbose):
+            return _log2cpm_anndata(
+                data,
+                lib_size=lib_size,
+                norm_factors=norm_factors,
+                prior_count=prior_count,
+                inplace=inplace,
+                verbose=verbose,
+            )
     else:
         # Array path (original implementation)
         return _log2cpm_array(data, lib_size, norm_factors, prior_count)
@@ -1401,7 +1425,7 @@ def _log2cpm_anndata(
     norm_factors: np.ndarray | None = None,
     prior_count: float = 0.5,
     inplace: bool = False,
-    quiet: bool = False,
+    verbose: bool = False,
 ) -> AnnData | None:
     """Transform AnnData counts to log2 CPM, replacing .X."""
 
@@ -1450,8 +1474,8 @@ def _log2cpm_anndata(
     # Replace .X with transformed data (transpose back to samples × genes)
     pb.X = log2_cpm.T
 
-    if not quiet:
-        print(f"log2cpm: transformation complete ({pb.n_obs} samples, {pb.n_vars} genes)")
+    if _log.isEnabledFor(logging.INFO):
+        _log.info(f"log2cpm: transformation complete ({pb.n_obs} samples, {pb.n_vars} genes)")
 
     if inplace:
         return None
@@ -1515,7 +1539,7 @@ def estimate_weights(
     reml: bool = True,
     n_jobs: int = 1,
     keep=None,
-    quiet: bool = False,
+    verbose: bool = False,
     restart: bool = True,
     boundary_check: str = "step",
     on_redundant: str = "drop",
@@ -1596,8 +1620,10 @@ def estimate_weights(
         for fit_models(). A name that is not known, or one the fitted model
         cannot have, raises before anything is fitted. In 0.1.2 these were
         the arguments diagnostics_path and diagnostics_surface.
-    quiet : bool
-        Suppress progress messages. Default False.
+    verbose : bool, default=False
+        If True, show this function's progress messages on standard error
+        for the length of the call. They are always sent to the "dreampy"
+        logger at level INFO, whatever this is; warnings do not depend on it.
     restart : bool
         If True (default), a gene whose optimizer run exits uncleanly is run
         once more from the point at which it stopped, and counts as converged
@@ -1728,25 +1754,26 @@ def estimate_weights(
                 "it would be ignored. Put the columns in .obs, or pass arrays with "
                 "metadata."
             )
-        return _estimate_weights_anndata(
-            data,
-            formula=formula,
-            lib_size=lib_size,
-            norm_factors=norm_factors,
-            span=span,
-            reml=reml,
-            n_jobs=n_jobs,
-            keep=keep,
-            quiet=quiet,
-            restart=restart,
-            boundary_check=boundary_check,
-            on_redundant=on_redundant,
-            metadata_given=metadata,
-            theta_upper=theta_upper,
-            optimizer=optimizer,
-            maxiter=maxiter,
-            tol=tol,
-        )
+        with _progress_messages(verbose):
+            return _estimate_weights_anndata(
+                data,
+                formula=formula,
+                lib_size=lib_size,
+                norm_factors=norm_factors,
+                span=span,
+                reml=reml,
+                n_jobs=n_jobs,
+                keep=keep,
+                verbose=verbose,
+                restart=restart,
+                boundary_check=boundary_check,
+                on_redundant=on_redundant,
+                metadata_given=metadata,
+                theta_upper=theta_upper,
+                optimizer=optimizer,
+                maxiter=maxiter,
+                tol=tol,
+            )
     else:
         # Array mode
         if metadata is None and not isinstance(formula, Design):
@@ -1754,26 +1781,27 @@ def estimate_weights(
                 "metadata is required for array mode. "
                 "For AnnData input, metadata is read from pb.obs automatically."
             )
-        return _estimate_weights_array(
-            Y=data,
-            formula=formula,
-            metadata=metadata,
-            lib_size=lib_size,
-            norm_factors=norm_factors,
-            counts=counts,
-            span=span,
-            reml=reml,
-            n_jobs=n_jobs,
-            keep=keep,
-            quiet=quiet,
-            restart=restart,
-            boundary_check=boundary_check,
-            on_redundant=on_redundant,
-            theta_upper=theta_upper,
-            optimizer=optimizer,
-            maxiter=maxiter,
-            tol=tol,
-        )
+        with _progress_messages(verbose):
+            return _estimate_weights_array(
+                Y=data,
+                formula=formula,
+                metadata=metadata,
+                lib_size=lib_size,
+                norm_factors=norm_factors,
+                counts=counts,
+                span=span,
+                reml=reml,
+                n_jobs=n_jobs,
+                keep=keep,
+                verbose=verbose,
+                restart=restart,
+                boundary_check=boundary_check,
+                on_redundant=on_redundant,
+                theta_upper=theta_upper,
+                optimizer=optimizer,
+                maxiter=maxiter,
+                tol=tol,
+            )
 
 
 def _estimate_weights_array(
@@ -1788,7 +1816,7 @@ def _estimate_weights_array(
     reml: bool = True,
     n_jobs: int = 1,
     keep=None,
-    quiet: bool = False,
+    verbose: bool = False,
     restart: bool = True,
     boundary_check: str = "step",
     on_redundant: str = "drop",
@@ -1824,8 +1852,8 @@ def _estimate_weights_array(
         Parallel jobs
     keep : list of str, optional
         See estimate_weights
-    quiet : bool
-        Suppress messages
+    verbose : bool
+        Passed on by estimate_weights(); see there.
     restart, boundary_check, theta_upper
         Passed to the fitter; see estimate_weights
     on_redundant : str
@@ -1907,8 +1935,8 @@ def _estimate_weights_array(
     formula_clean = design.formula.to_string()
 
     # Fit models to get sigma, Amean, fitted_values
-    if not quiet:
-        print(f"estimate_weights: Fitting {n_genes} genes with formula '{formula_clean}'...")
+    if _log.isEnabledFor(logging.INFO):
+        _log.info(f"estimate_weights: Fitting {n_genes} genes with formula '{formula_clean}'...")
 
     # Genes that cannot be fitted whatever the model: next to no variance, or
     # reproduced by the fixed-effect columns. They are not fitted, take no part
@@ -1927,7 +1955,7 @@ def _estimate_weights_array(
             reml=reml,
             n_jobs=n_jobs,
             backend="loky",
-            verbose=not quiet,
+            verbose=verbose,
             **(
                 {
                     "diagnostics_surface": "diagnostics_surface" in kept,
@@ -1999,8 +2027,8 @@ def _estimate_weights_array(
     keep_genes = np.isfinite(sigma) & (sigma > 0) & converged
     n_kept = np.sum(keep_genes)
 
-    if not quiet:
-        print(f"estimate_weights: {n_kept}/{n_genes} genes converged with valid sigma")
+    if _log.isEnabledFor(logging.INFO):
+        _log.info(f"estimate_weights: {n_kept}/{n_genes} genes converged with valid sigma")
 
     if n_kept < 3:
         warnings.warn(
@@ -2113,7 +2141,7 @@ def _estimate_weights_anndata(
     reml: bool = True,
     n_jobs: int = 1,
     keep=None,
-    quiet: bool = False,
+    verbose: bool = False,
     restart: bool = True,
     boundary_check: str = "step",
     on_redundant: str = "drop",
@@ -2146,8 +2174,8 @@ def _estimate_weights_anndata(
         Parallel jobs
     keep : list of str, optional
         See estimate_weights
-    quiet : bool
-        Suppress messages
+    verbose : bool
+        Passed on by estimate_weights(); see there.
     restart, boundary_check, theta_upper
         Passed to the fitter; see estimate_weights
     on_redundant : str
@@ -2232,7 +2260,7 @@ def _estimate_weights_anndata(
         reml=reml,
         n_jobs=n_jobs,
         keep=keep,
-        quiet=quiet,
+        verbose=verbose,
         restart=restart,
         boundary_check=boundary_check,
         on_redundant=on_redundant,
@@ -2253,8 +2281,8 @@ def _estimate_weights_anndata(
     # other weights, so it is removed.
     if not trend_info:
         pb.uns.pop("voom_info", None)
-        if not quiet:
-            print("estimate_weights: Uniform weights stored in .layers['weights']")
+        if _log.isEnabledFor(logging.INFO):
+            _log.info("estimate_weights: Uniform weights stored in .layers['weights']")
         return pb
 
     # Store voom info
@@ -2275,9 +2303,9 @@ def _estimate_weights_anndata(
         "no_weights": trend_info["no_weights"],
     }
 
-    if not quiet:
-        print("estimate_weights: Weights stored in .layers['weights']")
-        print("estimate_weights: Voom info stored in .uns['voom_info']")
+    if _log.isEnabledFor(logging.INFO):
+        _log.info("estimate_weights: Weights stored in .layers['weights']")
+        _log.info("estimate_weights: Voom info stored in .uns['voom_info']")
 
     return pb
 

@@ -143,32 +143,25 @@ def _fit_array(Y, formula, weights=None):
         gene_names=_names(np.shape(Y)[0]),
         ddf=None,
         n_jobs=1,
-        show_progress=False,
     )
 
 
 def _fit_anndata(Y, formula, weights=None):
     """Weights, if any, passed as an argument beside the AnnData."""
-    return dp.fit_models(
-        _anndata(Y), formula, weights=weights, ddf=None, n_jobs=1, show_progress=False
-    )
+    return dp.fit_models(_anndata(Y), formula, weights=weights, ddf=None, n_jobs=1)
 
 
 def _fit_anndata_layer(Y, formula, weights=None):
     """Weights, if any, read from .layers['weights']."""
-    return dp.fit_models(
-        _anndata(Y, weights=weights), formula, ddf=None, n_jobs=1, show_progress=False
-    )
+    return dp.fit_models(_anndata(Y, weights=weights), formula, ddf=None, n_jobs=1)
 
 
 def _weights_array(Y, formula):
-    return dp.estimate_weights(
-        Y, formula, _metadata(), np.full(N_SAMPLES, 1e6), span=0.5, n_jobs=1, quiet=True
-    )
+    return dp.estimate_weights(Y, formula, _metadata(), np.full(N_SAMPLES, 1e6), span=0.5, n_jobs=1)
 
 
 def _weights_anndata(Y, formula):
-    return dp.estimate_weights(_anndata(Y), formula, span=0.5, n_jobs=1, quiet=True)
+    return dp.estimate_weights(_anndata(Y), formula, span=0.5, n_jobs=1)
 
 
 FITS_WITH_WEIGHTS = [
@@ -352,7 +345,7 @@ def test_a_response_that_is_not_two_dimensional_stops_fit_models(fitted, formula
     Y = np.full(shape, 5.0)
 
     with pytest.raises(ValueError) as raised:
-        dp.fit_models(Y, formula, _metadata(), n_jobs=1, show_progress=False)
+        dp.fit_models(Y, formula, _metadata(), n_jobs=1)
 
     assert str(shape) in str(raised.value), f"the shape is not in: {raised.value}"
     assert fitted == []
@@ -364,9 +357,7 @@ def test_a_response_that_is_not_two_dimensional_stops_estimate_weights(fitted, f
     Y = np.full(shape, 5.0)
 
     with pytest.raises(ValueError) as raised:
-        dp.estimate_weights(
-            Y, formula, _metadata(), np.full(N_SAMPLES, 1e6), span=0.5, n_jobs=1, quiet=True
-        )
+        dp.estimate_weights(Y, formula, _metadata(), np.full(N_SAMPLES, 1e6), span=0.5, n_jobs=1)
 
     assert str(shape) in str(raised.value), f"the shape is not in: {raised.value}"
     assert fitted == []
@@ -376,7 +367,7 @@ def test_a_response_that_is_not_two_dimensional_stops_estimate_weights(fitted, f
 def test_metadata_of_another_length_than_the_samples_stops_the_call(fitted, formula):
     """Anchor: 0.1.2 has this check. The message gives both numbers."""
     with pytest.raises(ValueError) as raised:
-        dp.fit_models(_expression(), formula, _metadata().iloc[:-1], n_jobs=1, show_progress=False)
+        dp.fit_models(_expression(), formula, _metadata().iloc[:-1], n_jobs=1)
 
     assert _says(str(raised.value), N_SAMPLES, N_SAMPLES - 1)
     assert fitted == []
@@ -538,9 +529,7 @@ def test_a_small_residual_that_is_not_rounding_is_fitted(fit_models):
 
 
 def _fit_anndata_with_metadata(formula, metadata):
-    return dp.fit_models(
-        _anndata(_expression()), formula, metadata, ddf=None, n_jobs=1, show_progress=False
-    )
+    return dp.fit_models(_anndata(_expression()), formula, metadata, ddf=None, n_jobs=1)
 
 
 @pytest.mark.parametrize("formula", FORMULAS)
@@ -595,9 +584,7 @@ def test_estimate_weights_stops_when_metadata_is_passed_with_an_anndata(fitted, 
     when it was the same table.
     """
     with pytest.raises(ValueError, match="metadata"):
-        dp.estimate_weights(
-            _anndata(_expression()), formula, _metadata(), span=0.5, n_jobs=1, quiet=True
-        )
+        dp.estimate_weights(_anndata(_expression()), formula, _metadata(), span=0.5, n_jobs=1)
 
     assert fitted == []
 
