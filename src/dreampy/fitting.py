@@ -57,6 +57,7 @@ from scipy.optimize import minimize
 from ._messages import logger as _log
 from ._messages import progress_messages as _progress_messages
 from .de_types import FeatureFit
+from .kenward_roger import compute_kr_adjustment, compute_vcov_beta_from_fit
 
 # Optional dependencies
 try:
@@ -86,19 +87,6 @@ try:
     TQDM_AVAILABLE = True
 except ImportError:
     TQDM_AVAILABLE = False
-
-# Kenward-Roger degrees of freedom
-try:
-    from .kenward_roger import compute_kr_adjustment
-
-    KENWARD_ROGER_AVAILABLE = True
-except ImportError:
-    try:
-        from kenward_roger import compute_kr_adjustment
-
-        KENWARD_ROGER_AVAILABLE = True
-    except ImportError:
-        KENWARD_ROGER_AVAILABLE = False
 
 
 # =============================================================================
@@ -561,8 +549,7 @@ class LMMResult:
         return -2 * self.loglik
 
 
-# REStructure and create_re_structure deleted in v16 (Item #6).
-# Z and block_sizes are now built once per assay by
+# Z and block_sizes are built once per assay by
 # design.build_model_matrices() and passed through.
 
 
@@ -3219,7 +3206,7 @@ def fit_lmm(
             )
         message = f"{message}; restart: {msg_r}"
 
-    # Bug #51: Override convergence for all-boundary theta with valid deviance.
+    # Override convergence for all-boundary theta with valid deviance.
     # When all theta components snap to 0.0 (no RE variance), BOBYQA may report
     # non-success because its trust region collapsed at the lower bounds.
     # This is not a failure — theta=0 IS the optimum. R's lmer handles this via
@@ -3865,8 +3852,8 @@ def fit_gene(
     diagnostics = result.diagnostics
     fell_back = False
 
-    # Apply Kenward-Roger adjustment if requested and available
-    if usable and effective_ddf == "Kenward-Roger" and KENWARD_ROGER_AVAILABLE:
+    # Apply Kenward-Roger adjustment if requested
+    if usable and effective_ddf == "Kenward-Roger":
         try:
             # Slice Z into per-term blocks
             Z_blocks = []
@@ -3874,12 +3861,6 @@ def fit_gene(
             for bs in block_sizes:
                 Z_blocks.append(Z[:, col : col + bs])
                 col += bs
-
-            # Import compute_vcov_beta_from_fit
-            try:
-                from .kenward_roger import compute_vcov_beta_from_fit
-            except ImportError:
-                from kenward_roger import compute_vcov_beta_from_fit
 
             vcov_beta = compute_vcov_beta_from_fit(
                 X=X,
@@ -3926,10 +3907,6 @@ def fit_gene(
             # KR computation failed, fall back to Satterthwaite
             ddf_method_used = f"Satterthwaite (KR error: {str(e)[:50]})"
             fell_back = True
-
-    elif usable and effective_ddf == "Kenward-Roger" and not KENWARD_ROGER_AVAILABLE:
-        ddf_method_used = "Satterthwaite (KR unavailable)"
-        fell_back = True
 
     if fell_back:
         df_satterthwaite, diagnostics = _satterthwaite_after_the_fit(
@@ -4601,22 +4578,9 @@ def fit_models(
             "coefficient this model does not have, or 'skip' to fit without that contrast."
         )
 
-    # Import types module (avoid circular import)
-    try:
-        from .de_types import DEFit, create_de_fit_from_results
-    except ImportError:
-        # Standalone mode - try direct import
-        try:
-            from de_types import DEFit, create_de_fit_from_results
-        except ImportError:
-            DEFit = None
-            create_de_fit_from_results = None
-
-    # Import the design builder
-    try:
-        from .design import Design, _design_for_call
-    except ImportError:
-        from design import Design, _design_for_call
+    # Imported here, not at the top of the module, to avoid a circular import
+    from .de_types import create_de_fit_from_results
+    from .design import Design, _design_for_call
 
     has_design = isinstance(formula, Design)
 
@@ -4795,47 +4759,42 @@ def fit_models(
 
     _warn_of_missing_test_df(results)
 
-    # Convert to DEFit if available
-    if DEFit is not None:
-        # Use provided gene_names or fall back to numeric indices
-        if gene_names is None:
-            gene_names_final = np.arange(n_genes)
-        else:
-            gene_names_final = gene_names
-        sample_names = np.array(design.sample_names)
+    # Use provided gene_names or fall back to numeric indices
+    if gene_names is None:
+        gene_names_final = np.arange(n_genes)
+    else:
+        gene_names_final = gene_names
+    sample_names = np.array(design.sample_names)
 
-        fit = create_de_fit_from_results(
-            gene_results=results,
-            gene_names=gene_names_final,
-            sample_names=sample_names,
-            formula=formula_clean,
-            design_matrix=X,
-            coef_names=coef_names,
-            method="lmm" if Z is not None else "lm",
-            reml=reml,
-            weights=weights_matrix if weights is not None else None,
-            assay_name=assay_name,
-            design=design,
-            ddf_method=_resolve_ddf(ddf, n_samples) if Z is not None else None,
-            contrast_matrix=contrast_matrix,
-            contrast_names=contrast_names,
-        )
-        # The outputs asked for are those the functions of model_outputs give
-        # for this fit, so that stored and computed values are the same numbers.
-        if "fitted_values" in kept or "residuals" in kept:
-            from .model_outputs import fitted_values as _fitted_values
-            from .model_outputs import residuals as _residuals
+    fit = create_de_fit_from_results(
+        gene_results=results,
+        gene_names=gene_names_final,
+        sample_names=sample_names,
+        formula=formula_clean,
+        design_matrix=X,
+        coef_names=coef_names,
+        method="lmm" if Z is not None else "lm",
+        reml=reml,
+        weights=weights_matrix if weights is not None else None,
+        assay_name=assay_name,
+        design=design,
+        ddf_method=_resolve_ddf(ddf, n_samples) if Z is not None else None,
+        contrast_matrix=contrast_matrix,
+        contrast_names=contrast_names,
+    )
+    # The outputs asked for are those the functions of model_outputs give
+    # for this fit, so that stored and computed values are the same numbers.
+    if "fitted_values" in kept or "residuals" in kept:
+        from .model_outputs import fitted_values as _fitted_values
+        from .model_outputs import residuals as _residuals
 
-            stored = {}
-            if "fitted_values" in kept:
-                stored["fitted_values"] = _fitted_values(fit)
-            if "residuals" in kept:
-                stored["residuals"] = _residuals(fit, Y)
-            fit = replace(fit, **stored)
-        return fit
-
-    # Return raw results if types module not available
-    return results
+        stored = {}
+        if "fitted_values" in kept:
+            stored["fitted_values"] = _fitted_values(fit)
+        if "residuals" in kept:
+            stored["residuals"] = _residuals(fit, Y)
+        fit = replace(fit, **stored)
+    return fit
 
 
 # =============================================================================

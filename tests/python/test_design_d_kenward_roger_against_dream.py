@@ -89,7 +89,6 @@ import pytest
 from scipy.special import digamma, gammaln, polygamma
 
 import dreampy as dp
-from dreampy import fitting
 from dreampy import kenward_roger as kr
 from dreampy.ebayes import squeezeVar
 from dreampy.fitting import compute_satterthwaite_df_from_matrices
@@ -162,11 +161,6 @@ FIT_AGAINST_FIT = {
 LIMMA_STOPPED_SHORT = [("one_kr_collinear", "df_prior")]
 # The default tolerance of R's optimize, in the variable limma searches
 TOLERANCE_OF_OPTIMIZE_IN_R = float(np.finfo(float).eps ** 0.25)
-
-needs_kenward_roger = pytest.mark.skipif(
-    not fitting.KENWARD_ROGER_AVAILABLE, reason="the Kenward-Roger module is not available"
-)
-pytestmark = needs_kenward_roger
 
 
 # =============================================================================

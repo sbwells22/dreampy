@@ -177,6 +177,15 @@ To reproduce the fitting of 0.1.2, pass `restart=False`,
   fewer than `min_samples` samples gives a `UserWarning` that names the
   assay and its number of samples. 0.1.2 printed a line for it, and only
   when `quiet` was not set.
+- **`dreampy.fitting.KENWARD_ROGER_AVAILABLE` is removed.** The
+  Kenward-Roger module is part of the package, so the flag was always
+  `True`, and the label "Satterthwaite (KR unavailable)" in
+  `ddf_method_used` could not be given to a fit; the label is removed with
+  it. The flags of the optional dependencies stay.
+- **Four messages of `ebayes` are reworded.** A fit whose `stdev_unscaled`
+  or `df_resid_eb` is empty, or NaN for every feature, still raises
+  `ValueError`; the message no longer ends with a reference to an
+  unpublished list of defects.
 
 ### Behaviour changes
 

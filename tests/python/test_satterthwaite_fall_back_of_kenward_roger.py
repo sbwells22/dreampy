@@ -11,8 +11,8 @@ what the adjustment costs at the sample sizes where Kenward-Roger is the
 default.
 
 A feature falls back when the adjustment reports that it failed, when it
-raises, when the Kenward-Roger module is not available, and for every feature
-of a fit by maximum likelihood, for which the adjustment is not defined.
+raises, and for every feature of a fit by maximum likelihood, for which the
+adjustment is not defined.
 
 The rules tested here:
 
@@ -67,10 +67,6 @@ MIXED = "~ condition + (1|donor)"
 TWO_EFFECTS = "~ condition + (1|donor) + (1|batch)"
 COUNTS = ["hessian_negative", "hessian_near_zero", "df_not_computed", "df_at_lower_limit"]
 SAME_AS_SATTERTHWAITE = ["df_resid_test", "stdev_unscaled", "cov_unscaled", "coefficients", "sigma"]
-
-needs_kenward_roger = pytest.mark.skipif(
-    not fitting.KENWARD_ROGER_AVAILABLE, reason="the Kenward-Roger module is not available"
-)
 
 
 # =============================================================================
@@ -210,8 +206,13 @@ def _adjustment_raises_for(monkeypatch, feature):
     monkeypatch.setattr(fitting, "compute_kr_adjustment", stand_in)
 
 
-def _module_not_available(monkeypatch):
-    monkeypatch.setattr(fitting, "KENWARD_ROGER_AVAILABLE", False)
+def _adjustment_always_raises(monkeypatch):
+    """Every feature falls back."""
+
+    def stand_in(*args, **kwargs):
+        raise RuntimeError("stand-in")
+
+    monkeypatch.setattr(fitting, "compute_kr_adjustment", stand_in)
 
 
 def _calculation_raises(monkeypatch):
@@ -246,7 +247,6 @@ ONE_FEATURE = {
 # =============================================================================
 
 
-@needs_kenward_roger
 @pytest.mark.parametrize("ddf", ["Kenward-Roger", "adaptive"])
 def test_the_adjustment_is_applied_to_every_feature_here(ddf):
     fit = _fit(ddf)
@@ -260,7 +260,6 @@ def test_fit_lmm_is_not_asked_for_satterthwaite_under_kenward_roger(ddf, sattert
     assert satterthwaite_asked == [False] * N_FEATURES
 
 
-@needs_kenward_roger
 @pytest.mark.parametrize("ddf", ["Kenward-Roger", "adaptive"])
 @pytest.mark.parametrize("formula", [MIXED, TWO_EFFECTS], ids=["one effect", "two effects"])
 @pytest.mark.parametrize("weighted", [False, True], ids=["unweighted", "weighted"])
@@ -277,7 +276,6 @@ def test_no_satterthwaite_calculation_where_the_adjustment_is_applied(
 # =============================================================================
 
 
-@needs_kenward_roger
 @pytest.mark.parametrize("case", list(ONE_FEATURE))
 def test_the_marked_feature_falls_back_and_says_why(monkeypatch, case):
     interfere, label = ONE_FEATURE[case]
@@ -288,7 +286,6 @@ def test_the_marked_feature_falls_back_and_says_why(monkeypatch, case):
     assert used == ["Kenward-Roger"] * (N_FEATURES - 1)
 
 
-@needs_kenward_roger
 @pytest.mark.parametrize("case", list(ONE_FEATURE))
 def test_the_calculation_is_made_once_and_for_the_feature_that_falls_back(
     monkeypatch, case, calculations
@@ -298,27 +295,23 @@ def test_the_calculation_is_made_once_and_for_the_feature_that_falls_back(
     assert _features_of(calculations) == [MARKED]
 
 
-def test_without_the_module_every_feature_falls_back(monkeypatch):
-    _module_not_available(monkeypatch)
-    assert list(_fit().ddf_method_used) == ["Satterthwaite (KR unavailable)"] * N_FEATURES
+def test_every_feature_falls_back_when_the_adjustment_always_raises(monkeypatch):
+    _adjustment_always_raises(monkeypatch)
+    assert list(_fit().ddf_method_used) == ["Satterthwaite (KR error: stand-in)"] * N_FEATURES
 
 
-def test_without_the_module_the_calculation_is_made_once_for_each_feature(
-    monkeypatch, calculations
-):
-    _module_not_available(monkeypatch)
+def test_the_calculation_is_made_once_for_each_feature_that_falls_back(monkeypatch, calculations):
+    _adjustment_always_raises(monkeypatch)
     _fit()
     assert _features_of(calculations) == list(range(N_FEATURES))
 
 
-@needs_kenward_roger
 def test_by_maximum_likelihood_every_feature_falls_back():
     used = list(_fit(reml=False).ddf_method_used)
     assert all(label.startswith("Satterthwaite (KR fallback:") for label in used)
     assert all("REML" in label for label in used)
 
 
-@needs_kenward_roger
 def test_by_maximum_likelihood_the_calculation_is_made_once_for_each_feature(calculations):
     _fit(reml=False)
     assert _features_of(calculations) == list(range(N_FEATURES))
@@ -329,7 +322,6 @@ def test_by_maximum_likelihood_the_calculation_is_made_once_for_each_feature(cal
 # =============================================================================
 
 
-@needs_kenward_roger
 @pytest.mark.parametrize("field", SAME_AS_SATTERTHWAITE)
 @pytest.mark.parametrize("case", list(ONE_FEATURE))
 @pytest.mark.parametrize("weighted", [False, True], ids=["unweighted", "weighted"])
@@ -341,7 +333,6 @@ def test_a_feature_that_falls_back_has_the_satterthwaite_values(monkeypatch, wei
     np.testing.assert_array_equal(fallen, direct)
 
 
-@needs_kenward_roger
 @pytest.mark.parametrize("case", list(ONE_FEATURE))
 def test_a_feature_that_falls_back_has_the_satterthwaite_counts(monkeypatch, case):
     direct = _counts(_fit("Satterthwaite"), MARKED)
@@ -353,30 +344,30 @@ def test_a_feature_that_falls_back_has_the_satterthwaite_counts(monkeypatch, cas
 @pytest.mark.parametrize("field", SAME_AS_SATTERTHWAITE)
 @pytest.mark.parametrize("formula", [MIXED, TWO_EFFECTS], ids=["one effect", "two effects"])
 @pytest.mark.parametrize("weighted", [False, True], ids=["unweighted", "weighted"])
-def test_without_the_module_the_fit_is_the_satterthwaite_fit(monkeypatch, weighted, formula, field):
+def test_a_fit_that_falls_back_throughout_is_the_satterthwaite_fit(
+    monkeypatch, weighted, formula, field
+):
     direct = getattr(_fit("Satterthwaite", formula=formula, weighted=weighted), field)
-    _module_not_available(monkeypatch)
+    _adjustment_always_raises(monkeypatch)
     fallen = getattr(_fit(formula=formula, weighted=weighted), field)
     np.testing.assert_array_equal(fallen, direct)
 
 
-def test_without_the_module_every_feature_has_the_satterthwaite_counts(monkeypatch):
+def test_every_feature_that_falls_back_has_the_satterthwaite_counts(monkeypatch):
     direct = _fit("Satterthwaite")
-    _module_not_available(monkeypatch)
+    _adjustment_always_raises(monkeypatch)
     fallen = _fit()
     for feature in range(N_FEATURES):
         assert _counts(fallen, feature) == _counts(direct, feature)
         assert None not in _counts(fallen, feature)
 
 
-@needs_kenward_roger
 @pytest.mark.parametrize("field", SAME_AS_SATTERTHWAITE)
 def test_by_maximum_likelihood_the_fit_is_the_satterthwaite_fit(field):
     direct = getattr(_fit("Satterthwaite", reml=False), field)
     np.testing.assert_array_equal(getattr(_fit(reml=False), field), direct)
 
 
-@needs_kenward_roger
 def test_the_other_features_are_not_changed_by_one_that_falls_back(monkeypatch):
     clean = _fit()
     _adjustment_fails_for(monkeypatch, MARKED)
@@ -386,7 +377,6 @@ def test_the_other_features_are_not_changed_by_one_that_falls_back(monkeypatch):
         np.testing.assert_array_equal(getattr(fit, field)[others], getattr(clean, field)[others])
 
 
-@needs_kenward_roger
 def test_a_fall_back_is_not_the_adjusted_fit(monkeypatch):
     # so that the comparisons above could tell the two apart
     adjusted = _fit(weighted=True)
@@ -400,7 +390,6 @@ def test_a_fall_back_is_not_the_adjusted_fit(monkeypatch):
 # =============================================================================
 
 
-@needs_kenward_roger
 @pytest.mark.parametrize("name", COUNTS)
 @pytest.mark.parametrize("ddf", ["Kenward-Roger", "adaptive"])
 def test_a_feature_the_adjustment_is_applied_to_has_no_count(ddf, name):
@@ -408,7 +397,6 @@ def test_a_feature_the_adjustment_is_applied_to_has_no_count(ddf, name):
     assert [getattr(fit.diagnostics[gene], name) for gene in _names()] == [None] * N_FEATURES
 
 
-@needs_kenward_roger
 @pytest.mark.parametrize("name", ["theta_optimal", "n_feval", "exit_flags", "convergence_reason"])
 def test_the_rest_of_the_diagnostics_are_those_of_the_fit(name):
     adjusted, direct = _fit(), _fit("Satterthwaite")
@@ -418,7 +406,6 @@ def test_the_rest_of_the_diagnostics_are_those_of_the_fit(name):
         np.testing.assert_array_equal(np.asarray(ours), np.asarray(theirs))
 
 
-@needs_kenward_roger
 def test_a_feature_that_falls_back_keeps_the_rest_of_its_diagnostics(monkeypatch):
     direct = _fit("Satterthwaite").diagnostics[_names()[MARKED]]
     _adjustment_fails_for(monkeypatch, MARKED)
@@ -428,7 +415,6 @@ def test_a_feature_that_falls_back_keeps_the_rest_of_its_diagnostics(monkeypatch
     assert fallen.exit_flags == direct.exit_flags
 
 
-@needs_kenward_roger
 def test_only_the_feature_that_falls_back_has_counts(monkeypatch):
     _adjustment_fails_for(monkeypatch, MARKED)
     fit = _fit()
@@ -443,7 +429,7 @@ def test_only_the_feature_that_falls_back_has_counts(monkeypatch):
 
 
 def test_a_fall_back_that_raises_gives_nan_degrees_of_freedom(monkeypatch):
-    _module_not_available(monkeypatch)
+    _adjustment_always_raises(monkeypatch)
     _calculation_raises(monkeypatch)
     fit = _fit()
     assert fit.df_resid_test.shape == (N_FEATURES, 2)
@@ -451,7 +437,7 @@ def test_a_fall_back_that_raises_gives_nan_degrees_of_freedom(monkeypatch):
 
 
 def test_a_fall_back_that_raises_warns_with_the_reason(monkeypatch):
-    _module_not_available(monkeypatch)
+    _adjustment_always_raises(monkeypatch)
     _calculation_raises(monkeypatch)
     texts = _fit_and_warnings(ddf="Kenward-Roger")[1]
     assert any("Satterthwaite" in text and "no calculation" in text for text in texts)
@@ -460,7 +446,7 @@ def test_a_fall_back_that_raises_warns_with_the_reason(monkeypatch):
 @pytest.mark.parametrize("field", ["coefficients", "stdev_unscaled", "sigma", "cov_unscaled"])
 def test_a_fall_back_that_raises_leaves_the_rest_of_the_feature(monkeypatch, field):
     direct = getattr(_fit("Satterthwaite"), field)
-    _module_not_available(monkeypatch)
+    _adjustment_always_raises(monkeypatch)
     _calculation_raises(monkeypatch)
     fit = _fit()
     assert np.all(np.asarray(fit.fit_status) != FitStatus.FAILED)
@@ -468,19 +454,18 @@ def test_a_fall_back_that_raises_leaves_the_rest_of_the_feature(monkeypatch, fie
 
 
 def test_a_fall_back_that_raises_has_no_counts(monkeypatch):
-    _module_not_available(monkeypatch)
+    _adjustment_always_raises(monkeypatch)
     _calculation_raises(monkeypatch)
     assert _counts(_fit(), MARKED) == [None] * 4
 
 
 def test_fit_models_counts_the_features_whose_fall_back_raised(monkeypatch):
-    _module_not_available(monkeypatch)
+    _adjustment_always_raises(monkeypatch)
     _calculation_raises(monkeypatch)
     texts = _fit_and_warnings(ddf="Kenward-Roger")[1]
     assert any(f"{N_FEATURES} of {N_FEATURES} features have" in text for text in texts)
 
 
-@needs_kenward_roger
 def test_a_failing_calculation_does_not_touch_a_feature_the_adjustment_is_applied_to(monkeypatch):
     clean = _fit()
     _calculation_raises(monkeypatch)
@@ -495,7 +480,7 @@ def test_a_failing_calculation_does_not_touch_a_feature_the_adjustment_is_applie
 
 
 def test_a_fit_that_did_not_converge_gets_no_calculation(monkeypatch, calculations):
-    _module_not_available(monkeypatch)
+    _adjustment_always_raises(monkeypatch)
     _not_converging(monkeypatch, MARKED)
     fit = _fit()
     assert fit.fit_status[MARKED] == FitStatus.FAILED
@@ -503,7 +488,6 @@ def test_a_fit_that_did_not_converge_gets_no_calculation(monkeypatch, calculatio
     assert len(calculations) == N_FEATURES - 1
 
 
-@needs_kenward_roger
 def test_a_fit_that_did_not_converge_gets_no_adjustment(monkeypatch):
     calls = []
     real = fitting.compute_kr_adjustment
@@ -564,7 +548,7 @@ def _eps_received(monkeypatch, **settings):
         return real(*args, **kwargs)
 
     monkeypatch.setattr(fitting, "_satterthwaite_df_and_hessian_counts", recording)
-    _module_not_available(monkeypatch)
+    _adjustment_always_raises(monkeypatch)
     X, Z, block_sizes = _design()
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
@@ -590,10 +574,10 @@ def test_fit_gene_falls_back_to_the_values_of_a_satterthwaite_fit(monkeypatch):
         direct = fitting.fit_gene(
             _expression()[0], X, Z, block_sizes, reml=True, ddf="Satterthwaite"
         )
-        _module_not_available(monkeypatch)
+        _adjustment_always_raises(monkeypatch)
         fallen = fitting.fit_gene(
             _expression()[0], X, Z, block_sizes, reml=True, ddf="Kenward-Roger"
         )
-    assert fallen.ddf_method == "Satterthwaite (KR unavailable)"
+    assert fallen.ddf_method == "Satterthwaite (KR error: stand-in)"
     np.testing.assert_array_equal(fallen.df_test, direct.df_test)
     np.testing.assert_array_equal(fallen.stdev_unscaled, direct.stdev_unscaled)

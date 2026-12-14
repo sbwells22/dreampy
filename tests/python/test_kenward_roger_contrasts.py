@@ -22,8 +22,7 @@ test_design_d_kenward_roger_against_dream.py. This file holds the behaviour.
         coefficient exactly; the reverse and the double of a contrast.
      4. A feature that falls back to Satterthwaite has the Satterthwaite
         values of its contrasts too, and the unadjusted standard deviations:
-        a fit by maximum likelihood, an adjustment that fails or raises, a
-        module that is not available.
+        a fit by maximum likelihood, an adjustment that fails or raises.
      5. The adjustment is not used where the correlation matrix of the
         adjusted covariance has a condition number above 1e6. The feature
         falls back, with the label
@@ -92,11 +91,6 @@ MARKED = 3
 OTHERS = [g for g in range(N_GENES) if g != MARKED]
 
 FITS = [("one", False), ("one", True), ("two", False)]
-
-needs_kenward_roger = pytest.mark.skipif(
-    not fitting.KENWARD_ROGER_AVAILABLE, reason="the Kenward-Roger module is not available"
-)
-pytestmark = needs_kenward_roger
 
 
 # =============================================================================
@@ -462,14 +456,21 @@ def _adjustment_raises_for(monkeypatch, feature):
     monkeypatch.setattr(fitting, "compute_kr_adjustment", stand_in)
 
 
-def _module_not_available(monkeypatch, feature):
-    monkeypatch.setattr(fitting, "KENWARD_ROGER_AVAILABLE", False)
+def _adjustment_always_raises(monkeypatch, feature):
+    def stand_in(*args, **kwargs):
+        raise RuntimeError("stand-in")
+
+    monkeypatch.setattr(fitting, "compute_kr_adjustment", stand_in)
 
 
 FALL_BACKS = {
     "fails": (_adjustment_fails_for, "Satterthwaite (KR fallback: stand-in)", [MARKED]),
     "raises": (_adjustment_raises_for, "Satterthwaite (KR error: stand-in)", [MARKED]),
-    "unavailable": (_module_not_available, "Satterthwaite (KR unavailable)", range(N_GENES)),
+    "always raises": (
+        _adjustment_always_raises,
+        "Satterthwaite (KR error: stand-in)",
+        range(N_GENES),
+    ),
 }
 
 

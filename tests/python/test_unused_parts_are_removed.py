@@ -1,5 +1,5 @@
 """
-Three parts that nothing used are gone.
+Parts that nothing used are gone.
 
     1. fit_lmm has no restart_edge argument. It acted only when the caller
        gave a starting theta and the run ended with a theta at zero: the fit
@@ -14,11 +14,14 @@ Three parts that nothing used are gone.
     4. FeatureFit has no residuals field. It was reserved and never filled:
        the residuals of a fit are dp.residuals(fit, response), and
        fit_models(keep="residuals") stores that array on the fit object.
+    5. dreampy.fitting has no KENWARD_ROGER_AVAILABLE. The Kenward-Roger
+       module is part of the package, so the flag was always True, and the
+       label "Satterthwaite (KR unavailable)" could not be given to a fit.
 
 What stays is tested beside what goes: the theta_init argument and its
 record, the residuals of the fit object, the residuals fit_lmm computes for
-its own result, and the field reserved for the conditional variances of the
-member effects.
+its own result, the field reserved for the conditional variances of the
+member effects, and the flags of the dependencies that are optional.
 
 No optimiser is run in the tests of fit_lmm. Py-BOBYQA is replaced by a
 stand-in that returns a scripted stopping point for each call and records
@@ -345,3 +348,24 @@ def test_the_result_of_fit_lmm_keeps_its_own_residuals():
 def test_residuals_are_still_a_function_of_the_package():
     assert callable(dp.residuals)
     assert "residuals" in dp.__all__
+
+
+# =============================================================================
+# 5. KENWARD_ROGER_AVAILABLE
+# =============================================================================
+
+
+def test_the_fitting_module_has_no_flag_for_the_kenward_roger_module():
+    assert not hasattr(fitting, "KENWARD_ROGER_AVAILABLE")
+
+
+@pytest.mark.parametrize(
+    "name", ["PYBOBYQA_AVAILABLE", "JOBLIB_AVAILABLE", "THREADPOOLCTL_AVAILABLE", "TQDM_AVAILABLE"]
+)
+def test_the_flags_of_the_optional_dependencies_stay(name):
+    assert isinstance(getattr(fitting, name), bool)
+
+
+def test_the_adjustment_is_still_a_name_of_the_fitting_module():
+    """Tests replace it there to make a feature fall back."""
+    assert callable(fitting.compute_kr_adjustment)

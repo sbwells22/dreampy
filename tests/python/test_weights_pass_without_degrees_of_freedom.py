@@ -173,8 +173,6 @@ def satterthwaite_asked(monkeypatch):
 @pytest.fixture
 def kenward_roger_calls(monkeypatch):
     """One entry for each call of the Kenward-Roger adjustment."""
-    if not fitting.KENWARD_ROGER_AVAILABLE:
-        pytest.skip("the Kenward-Roger module is not available")
     calls = []
     real = fitting.compute_kr_adjustment
 

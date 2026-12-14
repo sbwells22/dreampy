@@ -63,7 +63,6 @@ import pandas as pd
 import pytest
 
 import dreampy as dp
-from dreampy import fitting
 from dreampy.kenward_roger import (
     compute_kr_adjustment,
     compute_kr_ddf_for_all_coefficients,
@@ -102,10 +101,6 @@ P_VALUE_FIT_AGAINST_FIT = dict(rtol=1e-3, atol=1e-6)
 
 # The answers known without R, to the rounding of the arithmetic
 ATOL_KNOWN_ANSWER = 1e-8
-
-needs_kenward_roger = pytest.mark.skipif(
-    not fitting.KENWARD_ROGER_AVAILABLE, reason="the Kenward-Roger module is not available"
-)
 
 
 # =============================================================================
@@ -295,14 +290,12 @@ def _adjustment_df_at_r_estimates(configuration):
     return pd.DataFrame.from_dict(ours, orient="index", columns=COEFFICIENTS)
 
 
-@needs_kenward_roger
 @pytest.mark.parametrize("configuration", list(CONFIGURATIONS))
 def test_at_r_estimates_no_row_is_without_limit(configuration):
     ours = _lb_ddf_at_r_estimates(configuration).to_numpy()
     assert not np.isinf(ours).any(), f"{int(np.isinf(ours).sum())} of {ours.size} are infinite"
 
 
-@needs_kenward_roger
 @pytest.mark.parametrize("row", ROWS)
 @pytest.mark.parametrize("configuration", list(CONFIGURATIONS))
 def test_at_r_estimates_the_degrees_of_freedom_agree_with_pbkrtest(configuration, row):
@@ -314,7 +307,6 @@ def test_at_r_estimates_the_degrees_of_freedom_agree_with_pbkrtest(configuration
     )
 
 
-@needs_kenward_roger
 @pytest.mark.parametrize("coefficient", COEFFICIENTS)
 @pytest.mark.parametrize("configuration", list(CONFIGURATIONS))
 def test_at_r_estimates_the_adjustment_reports_the_degrees_of_freedom_of_pbkrtest(
@@ -329,7 +321,6 @@ def test_at_r_estimates_the_adjustment_reports_the_degrees_of_freedom_of_pbkrtes
     )
 
 
-@needs_kenward_roger
 def test_at_r_estimates_a_row_given_as_a_matrix_of_one_row_is_the_same():
     unadjusted, adjustment = _adjustment_at_r_estimates("one_kr_weighted", "gene_001")
     for row in _design("one_kr_weighted")["rows"]:
@@ -366,18 +357,15 @@ def _fitted(field, after_ebayes=False):
     return pd.DataFrame(getattr(fit, field), index=list(fit.gene_names), columns=COEFFICIENTS)
 
 
-@needs_kenward_roger
 def test_the_fit_used_kenward_roger_for_every_gene():
     assert list(_fit()[0].ddf_method_used) == ["Kenward-Roger"] * N_GENES
 
 
-@needs_kenward_roger
 def test_in_a_fit_no_coefficient_is_without_limit():
     ours = _fitted("df_resid_test").to_numpy()
     assert not np.isinf(ours).any(), f"{int(np.isinf(ours).sum())} of {ours.size} are infinite"
 
 
-@needs_kenward_roger
 def test_in_a_fit_the_degrees_of_freedom_of_age_agree_with_dream():
     _assert_close(
         _fitted("df_resid_test")[["age"]],
@@ -387,14 +375,12 @@ def test_in_a_fit_the_degrees_of_freedom_of_age_agree_with_dream():
     )
 
 
-@needs_kenward_roger
 def test_in_a_fit_the_degrees_of_freedom_of_age_are_four():
     np.testing.assert_allclose(
         _fitted("df_resid_test")["age"].to_numpy(), 4.0, rtol=0, atol=ATOL_KNOWN_ANSWER
     )
 
 
-@needs_kenward_roger
 def test_in_a_fit_the_total_degrees_of_freedom_of_age_agree_with_dream():
     _assert_close(
         _fitted("df_total", after_ebayes=True)[["age"]],
@@ -404,7 +390,6 @@ def test_in_a_fit_the_total_degrees_of_freedom_of_age_agree_with_dream():
     )
 
 
-@needs_kenward_roger
 def test_in_a_fit_the_p_value_of_age_agrees_with_dream():
     _assert_close(
         _fitted("p_value", after_ebayes=True)[["age"]],
@@ -463,21 +448,18 @@ def _balanced_lb_ddf(theta, column):
     return lb_ddf(row, unadjusted, adjustment.vcov_adj, adjustment.P, adjustment.W)
 
 
-@needs_kenward_roger
 @pytest.mark.parametrize("theta", DONOR_THETAS)
 def test_a_group_of_three_donors_against_three_has_four_degrees_of_freedom(theta):
     # 6 donors less the intercept and the group
     assert _balanced_lb_ddf(theta, column=1) == pytest.approx(4.0, rel=0, abs=ATOL_KNOWN_ANSWER)
 
 
-@needs_kenward_roger
 @pytest.mark.parametrize("theta", DONOR_THETAS)
 def test_a_visit_within_donors_has_eleven_degrees_of_freedom(theta):
     # 18 samples less 6 donors less the visit
     assert _balanced_lb_ddf(theta, column=2) == pytest.approx(11.0, rel=0, abs=ATOL_KNOWN_ANSWER)
 
 
-@needs_kenward_roger
 @pytest.mark.parametrize("theta", DONOR_THETAS)
 def test_the_adjustment_reports_four_and_eleven(theta):
     df = _balanced(theta)[1].df
@@ -495,7 +477,6 @@ def _unit(column):
     return row
 
 
-@needs_kenward_roger
 def test_a_row_of_zeros_has_no_degrees_of_freedom_and_does_not_raise():
     # L V0 L' is zero and cannot be inverted
     unadjusted, adjustment = _balanced(1.0)
@@ -503,7 +484,6 @@ def test_a_row_of_zeros_has_no_degrees_of_freedom_and_does_not_raise():
     assert np.isnan(df)
 
 
-@needs_kenward_roger
 @pytest.mark.parametrize("column", [0, 1, 2])
 def test_no_uncertainty_in_the_variance_parameters_gives_nan_and_not_infinity(column):
     # W of zeros: the formula is 0 / 0. The answer is not "no limit": it is
@@ -521,7 +501,6 @@ def test_no_uncertainty_in_the_variance_parameters_gives_nan_and_not_infinity(co
     assert np.isnan(df)
 
 
-@needs_kenward_roger
 def test_no_variance_parameters_at_all_gives_nan():
     unadjusted, adjustment = _balanced(1.0)
     df = lb_ddf(_unit(1), unadjusted, adjustment.vcov_adj, [], np.zeros((0, 0)))
@@ -537,7 +516,6 @@ def _one_coefficient_without_variance():
     return degenerate, adjustment
 
 
-@needs_kenward_roger
 def test_a_coefficient_that_cannot_be_computed_is_nan_among_the_coefficients():
     degenerate, adjustment = _one_coefficient_without_variance()
     df = compute_kr_ddf_for_all_coefficients(
@@ -546,7 +524,6 @@ def test_a_coefficient_that_cannot_be_computed_is_nan_among_the_coefficients():
     assert np.isnan(df[1])
 
 
-@needs_kenward_roger
 def test_a_coefficient_that_cannot_be_computed_leaves_the_others_as_they_are():
     degenerate, adjustment = _one_coefficient_without_variance()
     df = compute_kr_ddf_for_all_coefficients(
@@ -560,7 +537,6 @@ def test_a_coefficient_that_cannot_be_computed_leaves_the_others_as_they_are():
     assert [df[0], df[2]] == alone
 
 
-@needs_kenward_roger
 @pytest.mark.parametrize("column", [0, 1, 2])
 def test_a_value_below_one_is_reported_as_one(column):
     # Ten times the uncertainty in the variance parameters: pbkrtest's
@@ -571,7 +547,6 @@ def test_a_value_below_one_is_reported_as_one(column):
     assert df == pytest.approx(expected, rel=0, abs=ATOL_KNOWN_ANSWER)
 
 
-@needs_kenward_roger
 @pytest.mark.parametrize("column", [0, 1, 2])
 def test_a_value_below_zero_is_nan_and_not_one(column):
     # The covariance of the variance parameters with its sign turned:

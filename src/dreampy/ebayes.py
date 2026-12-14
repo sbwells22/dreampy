@@ -991,7 +991,7 @@ def eBayes(
     if df_resid_test is None:
         df_resid_test = np.tile(df_resid[:, np.newaxis], (1, n_coef))
 
-    # Total degrees of freedom with pooled cap (Bug #23 fix)
+    # Total degrees of freedom with pooled cap
     # limma: df.total <- pmin(df.residual + df.prior, sum(df.residual))
     # Now (n_genes, n_coef) shape
     df_total = df_resid_test + df_prior
@@ -1006,7 +1006,7 @@ def eBayes(
     # Compute standardized z-scores for cross-assay comparison
     z_std = _compute_z_std(t, df_total)
 
-    # Compute coefficient prior variance for B statistic (Bug #21 fix)
+    # Compute coefficient prior variance for B statistic
     # limma: var.prior.lim <- stdev.coef.lim^2 / median(s2.prior)
     s2_prior_median = np.median(s2_prior) if np.ndim(s2_prior) > 0 else s2_prior
     if s2_prior_median > 0:
@@ -1029,7 +1029,7 @@ def eBayes(
         var_prior = np.where(np.isnan(var_prior), fallback, var_prior)
 
     # Compute log-odds of DE (B statistic) using correct limma formula
-    # Bug #54 fix: In R's variancePartition eBayes for MArrayLM2, lods is
+    # In R's variancePartition eBayes for MArrayLM2, lods is
     # computed inside limma::eBayes (Phase 2) using scalar rdf + df_prior,
     # NOT per-coefficient Satterthwaite df. The Satterthwaite df_total is
     # only used for t-statistics and p-values (Phase 3). Since lods is never
@@ -1233,8 +1233,8 @@ def ebayes(
     Raises
     ------
     ValueError
-        If fit has no genes, or if stdev_unscaled/df_resid_eb are all NaN
-        (indicating Bug #12 fix was not applied).
+        If fit has no genes, or if stdev_unscaled or df_resid_eb is empty or
+        all NaN.
         "Could not estimate prior df ...", from squeezeVar, if the fit has
         three or more genes and fewer than two of them have a variance and
         residual degrees of freedom to estimate the prior from. A fit of one
@@ -1275,29 +1275,17 @@ def ebayes(
 
     # Check stdev_unscaled has real values
     if fit.stdev_unscaled.size == 0:
-        raise ValueError(
-            "DEFit.stdev_unscaled is empty. "
-            "Ensure Bug #12 fix is applied (fitting.py must compute stdev_unscaled)."
-        )
+        raise ValueError("DEFit.stdev_unscaled is empty.")
 
     if np.all(np.isnan(fit.stdev_unscaled)):
-        raise ValueError(
-            "DEFit.stdev_unscaled is all NaN. "
-            "All gene fits may have failed, or Bug #12 fix is not applied."
-        )
+        raise ValueError("DEFit.stdev_unscaled is all NaN. Every feature may have failed to fit.")
 
     # Check df_resid_eb has real values
     if fit.df_resid_eb.size == 0:
-        raise ValueError(
-            "DEFit.df_resid_eb is empty. "
-            "Ensure Bug #12 fix is applied (fitting.py must compute df_resid)."
-        )
+        raise ValueError("DEFit.df_resid_eb is empty.")
 
     if np.all(np.isnan(fit.df_resid_eb)):
-        raise ValueError(
-            "DEFit.df_resid_eb is all NaN. "
-            "All gene fits may have failed, or Bug #12 fix is not applied."
-        )
+        raise ValueError("DEFit.df_resid_eb is all NaN. Every feature may have failed to fit.")
 
     # Check sigma has some finite values
     if fit.sigma.size == 0:

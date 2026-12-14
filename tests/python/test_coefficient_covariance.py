@@ -245,8 +245,6 @@ NO_USABLE_FIT = [
 @pytest.fixture
 def adjustments(monkeypatch):
     """What the Kenward-Roger adjustment returned, one entry for each feature in order."""
-    if not fitting.KENWARD_ROGER_AVAILABLE:
-        pytest.skip("the Kenward-Roger module is not available")
     returned = []
     real = fitting.compute_kr_adjustment
 
@@ -312,9 +310,6 @@ def test_fit_holds_the_matrix_of_each_result(formula):
 
 def test_kenward_roger_was_the_method_at_sixteen_samples():
     """The fourth path is what it is called."""
-    if not fitting.KENWARD_ROGER_AVAILABLE:
-        pytest.skip("the Kenward-Roger module is not available")
-
     assert list(_kenward_roger_fit().ddf_method_used) == ["Kenward-Roger"] * N_FEATURES
 
 
