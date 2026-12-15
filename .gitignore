@@ -215,6 +215,11 @@ validation/data/perez2022/v0_1_2/*
 !validation/data/perez2022/v0_1_2/perez2022_fit_status_summary.csv
 !validation/data/perez2022/v0_1_2/perez2022_validation_metrics.csv
 !validation/data/perez2022/v0_1_2/sensitivity_concordance_report.csv
+validation/data/perez2022/v0_2_0/*
+!validation/data/perez2022/v0_2_0/perez2022_fit_status_summary.csv
+!validation/data/perez2022/v0_2_0/perez2022_validation_metrics.csv
+!validation/data/perez2022/v0_2_0/sensitivity_concordance_report.csv
+
 validation/data/**/proposed/
 validation/data/**/two_start/
 validation/data/**/baseline_check/
@@ -257,6 +262,13 @@ validation/data/wells2025/v0_1_2/cd4_cm*.csv
 validation/data/wells2025/v0_1_2/cd4_naive*.csv
 validation/data/wells2025/v0_1_2/cd4_tem*.csv
 validation/data/wells2025/v0_1_2/cd4_trm*.csv
+
+validation/data/wells2025/v0_2_0/cd8_*.csv
+validation/data/wells2025/v0_2_0/cd3_*.csv
+validation/data/wells2025/v0_2_0/cd4_cm*.csv
+validation/data/wells2025/v0_2_0/cd4_naive*.csv
+validation/data/wells2025/v0_2_0/cd4_tem*.csv
+validation/data/wells2025/v0_2_0/cd4_trm*.csv
 
 validation/python/*.txt
 
