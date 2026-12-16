@@ -151,11 +151,11 @@ The plasmablast assay (PB) is run and compared with R like the others, and **its
 
 ```bash
 python validation/python/probe_perez_pb_at_r_inputs.py   # dreampy on R's own log2 CPM and weights
-Rscript validation/R/print_perez_pb_dream_start.R --metadata=validation/data/perez2022/pb_starts/PB_sample_metadata.csv
+Rscript validation/R/print_perez_pb_dream_start.R
 python validation/python/probe_perez_pb_starts.py        # where a fit ends, by where it starts
 ```
 
-They need the R reference CSVs of PB; the second also needs a table of the assay's samples (`sample_id`, `sle`, `donor_id`, `Processing_Cohort`). What they found:
+They need the R reference CSVs of PB. The second also needs a table of the assay's samples (`sample_id`, `sle`, `donor_id`, `Processing_Cohort`), which is committed as `validation/data/perez2022/pb_starts/PB_sample_metadata.csv`; the two Python scripts read the same columns from the cell table of the filtered h5ad, or from that file with `--metadata`. What they found:
 
 - **The two programs minimise the same function.** At R's variance parameters, on R's arrays, dreampy's criterion gives back R's residual standard deviation and coefficients for all 794 genes R has.
 - **At R's inputs, dreampy ends at R's point for 745 of the 794 genes,** and agrees with R there inside every gate tolerance.

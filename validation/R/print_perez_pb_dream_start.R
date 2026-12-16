@@ -17,7 +17,8 @@
 # Inputs
 #   PB_ref_log2cpm.csv       for the samples and their order, which is the
 #                            order dreamlet gave dream
-#   PB_sample_metadata.csv   sample_id, sle, donor_id, Processing_Cohort
+#   PB_sample_metadata.csv   sample_id, sle, donor_id, Processing_Cohort;
+#                            in validation/data/perez2022/pb_starts/
 #
 # Output
 #   PB_dream_start.csv       one row for each way the fit was made: the theta
@@ -26,7 +27,7 @@
 # Usage, from the root of the repository, in the 0.2.0 R environment:
 #   Rscript validation/R/print_perez_pb_dream_start.R \
 #       [--ref-dir=validation/data/perez2022/r_ref] \
-#       [--metadata=PB_sample_metadata.csv] \
+#       [--metadata=validation/data/perez2022/pb_starts/PB_sample_metadata.csv] \
 #       [--out=validation/data/perez2022/pb_starts]
 #
 # Written without R at hand: not run by its author.
@@ -48,7 +49,10 @@ arg_value <- function(name, default) {
 }
 
 ref_dir <- arg_value("ref-dir", file.path("validation", "data", "perez2022", "r_ref"))
-metadata_path <- arg_value("metadata", "PB_sample_metadata.csv")
+metadata_path <- arg_value(
+  "metadata",
+  file.path("validation", "data", "perez2022", "pb_starts", "PB_sample_metadata.csv")
+)
 out_dir <- arg_value("out", file.path("validation", "data", "perez2022", "pb_starts"))
 
 logcpm_path <- file.path(ref_dir, "PB_ref_log2cpm.csv")
