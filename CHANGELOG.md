@@ -49,6 +49,20 @@ To reproduce the fitting of 0.1.2, pass `restart=False`,
     place of its key, and two fits that come to the same name raise
     `ValueError`, which gives the name and the keys. 0.1.2 put the rows of
     both under the one name.
+- **`aggregate_pseudobulk` names the samples differently.** A sample is
+  named by its groupby values joined with `:` in the order of `groupby`,
+  `"celltype_A:donor_001"`. 0.1.2 named it by the text of a Python tuple,
+  `"('celltype_A', 'donor_001')"`. With one groupby column the name is the
+  value itself.
+  - The names are in `obs_names` of the returned object and from there in
+    `sample_names` of a fit. A script that selects samples by name, or takes
+    a name apart, has to change; `name.split(":")` gives the values.
+  - The order of the samples is unchanged.
+  - A groupby value that contains `:` raises `ValueError`, which names the
+    column and the value. Rename such values before aggregating. A colon in
+    a column outside `groupby`, in a cell name or in a gene name is accepted.
+  - `anndata` no longer warns that it transformed the names to text
+    (`ImplicitModificationWarning`).
 - **`DEResult` is removed.** Nothing in the package returned one. Several
   assays are a dictionary of fits by assay name, which is what
   `get_results_multi_assay` takes, and `summarize_fits` gives the table that

@@ -658,17 +658,19 @@ def py_sample_to_r_sample(py_name):
     Convert dreampy sample name to R-style donor_id_tissue_abbrev string.
 
     dreampy aggregate_pseudobulk with groupby=[assay, donor_id, tissue_abbrev]
-    produces obs_names like "('cd3_gd', '582C', 'spl')".
+    produces obs_names like "cd3_gd:582C:spl".
     R's aggregateToPseudoBulk uses sample_id = "donor_id_tissue_abbrev", giving
     plain strings like "582C_spl".
 
-    Extracts the last two components (donor, tissue) and joins with '_'.
+    Drops the first component (the assay) and joins the rest with '_'.
     """
-    s = str(py_name)
-    if s.startswith("("):
-        parts = s.strip("()").replace("'", "").split(", ")
-        return "_".join(parts[1:])
-    return s
+    parts = str(py_name).split(":")
+    if len(parts) < 2:
+        raise ValueError(
+            f"Sample name {py_name!r} is not '<assay>:<value>[:<value>...]'. "
+            f"It was not made by aggregate_pseudobulk with the GROUPBY of this script."
+        )
+    return "_".join(parts[1:])
 
 
 def intersect_genes(py_genes, ref_index, assay, ref_name):

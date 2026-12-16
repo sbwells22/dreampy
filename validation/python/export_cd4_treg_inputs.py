@@ -95,12 +95,13 @@ class ExportError(Exception):
 
 
 def r_sample_name(name) -> str:
-    """dreampy's "('cd4_treg', '582C', 'spl')" as R's "582C_spl"."""
-    text = str(name)
-    if text.startswith("("):
-        parts = text.strip("()").replace("'", "").split(", ")
-        return "_".join(parts[1:])
-    return text
+    """dreampy's "cd4_treg:582C:spl" as R's "582C_spl"."""
+    parts = str(name).split(":")
+    if len(parts) != len(GROUPBY):
+        raise ExportError(
+            f"Sample name {name!r} does not have the {len(GROUPBY)} parts of {GROUPBY}."
+        )
+    return "_".join(parts[1:])
 
 
 def read_reference(ref_dir: Path) -> tuple[list[str], list[str]]:
