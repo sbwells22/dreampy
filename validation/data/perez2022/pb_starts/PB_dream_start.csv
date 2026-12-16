@@ -1,0 +1,4 @@
+"how","theta_donor_id","theta_Processing_Cohort","sigma","reml_criterion","optimizer","n_evaluations"
+"by hand: lmer",2.71165400323898,0,0.28138256758821,23.109141151284,"nloptwrap",25
+"by hand: lmer then refit (dream's start)",2.71165399955607,0,0.281382567889312,23.109141151284,"nloptwrap",17
+"variancePartition:::run_lmm_on_gene",2.71165399955607,0,0.281382567889312,23.109141151284,"nloptwrap",17

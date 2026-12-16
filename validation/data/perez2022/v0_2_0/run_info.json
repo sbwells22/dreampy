@@ -13,23 +13,23 @@
   "dreampy_version": "0.1.2",
   "ref_dir": "/Users/sw2233/code/single-cell/projects/dreampy/validation/data/perez2022/r_ref",
   "out_dir": "validation/data/perez2022/v0_2_0",
-  "timestamp": "2026-12-15T16:13:57",
+  "timestamp": "2026-12-16T18:45:43",
   "seconds": {
-    "preprocessing": 162.8,
-    "model_fitting": 260.0,
-    "total": 422.8
+    "preprocessing": 161.3,
+    "model_fitting": 261.9,
+    "total": 423.2
   },
   "per_assay_fitting_seconds": {
-    "B": 31.5,
-    "NK": 24.3,
+    "B": 31.4,
+    "NK": 24.1,
     "PB": 3.4,
-    "Prolif": 6.8,
-    "T4": 44.0,
-    "T8": 41.9,
-    "cDC": 16.2,
-    "cM": 47.2,
-    "ncM": 25.1,
-    "pDC": 4.1
+    "Prolif": 6.7,
+    "T4": 46.6,
+    "T8": 42.3,
+    "cDC": 15.8,
+    "cM": 46.7,
+    "ncM": 25.2,
+    "pDC": 4.6
   },
   "n_genes": {
     "B": 6781,

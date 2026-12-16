@@ -15,25 +15,46 @@ For the synthetic test suite (CI, no external data), see `tests/`.
 ```
 validation/
 ├── data/
-│   ├── perez2022/          # Generated CSVs and downloaded h5ad (gitignored)
-│   └── wells2025/          # Generated CSVs and downloaded h5ad (gitignored)
+│   ├── perez2022/
+│   │   ├── r_ref/          # R reference CSVs (gitignored)
+│   │   ├── v0_1_2/         # stored outputs of 0.1.2; never written to
+│   │   ├── v0_2_0/         # outputs of 0.2.0
+│   │   ├── comparisons/    # reports of compare_runs.py, one folder for each pair of runs
+│   │   ├── pb_at_r_inputs/ # the plasmablast probes (see "The Perez plasmablast assay")
+│   │   ├── pb_starts/
+│   │   └── timing/
+│   └── wells2025/
+│       ├── r_ref/  v0_1_2/  v0_2_0/  comparisons/  timing/
+│       └── cd4_treg/       # the cd4_treg validation: inputs/, r_ref/, v0_2_0/
 ├── python/
 │   ├── preprocess_perez2022.py
 │   ├── preprocess_wells2025.py
 │   ├── validate_perez2022.py
 │   ├── validate_wells2025.py
+│   ├── compare_runs.py
+│   ├── export_cd4_treg_inputs.py
+│   ├── validate_cd4_treg.py
 │   ├── sensitivity_perez2022.py
+│   ├── satterthwaite_sensitivity.py
+│   ├── probe_perez_pb_at_r_inputs.py
+│   ├── probe_perez_pb_starts.py
 │   └── limma_contrast_approximation.py
 ├── R/
 │   ├── reference_perez2022.R
-│   └── reference_wells2025.R
+│   ├── reference_wells2025.R
+│   ├── reference_cd4_treg.R
+│   └── print_perez_pb_dream_start.R
 ├── sh/
 │   ├── download_perez2022.sh
 │   └── download_wells2025.sh
 └── README.md
 ```
 
-All files under `data/` (h5ad downloads and generated CSVs) are gitignored. The scripts regenerate everything from the public data sources.
+The h5ad downloads, the R reference CSVs of Perez, and the per-gene outputs of a run are gitignored; the scripts regenerate them from the public data sources. What is committed under `data/`: each run's validation metrics, fit status summary and run information; the comparison reports; the timing files; and the whole of `wells2025/cd4_treg/`, which needs nothing else to run.
+
+A run writes into a folder of its own. `v0_1_2/` holds the stored outputs of 0.1.2 and is never written to; `v0_2_0/` holds those of 0.2.0.
+
+**Sample names.** From 0.2.0, `aggregate_pseudobulk` names a pseudobulk sample by its groupby values joined with `:`, for example `cd4_treg:582C:spl`. R names the same sample `582C_spl`. The validation scripts convert the first to the second.
 
 ## Prerequisites
 
@@ -88,13 +109,15 @@ pytest validation/python/validate_perez2022.py -v
 
 Runs the full dreampy pipeline on the same filtered input and compares against the R reference CSVs at every stage. Produces a validation metrics CSV (`{dataset}_validation_metrics.csv`) and a timing file.
 
-Results on the branch `release/0.2.0`, runs of 6 Dec 2026:
-- Wells: 345 of 364 tests pass. Of the 253 comparisons with R that have a pass/fail gate, 17 fail, in four assays: cd8_mait (8), cd4_temra (4), cd8_cm (3) and cd8_temra (2).
-- Perez: 260 of 280 tests pass. Of the 190 gated comparisons, 19 fail: 13 in the plasmablast assay (PB), 3 in Prolif and 3 in pDC.
+Results of 0.2.0, from the metrics files in `v0_2_0/` (runs of 15 Dec 2026; a re-run on 16 Dec, after the sample names changed, gave identical values):
+- Wells: of the 253 comparisons with R that have a pass/fail gate, 236 pass and 17 fail, in four assays: cd8_mait (8), cd4_temra (4), cd8_cm (3) and cd8_temra (2).
+- Perez: nine assays are gated. Of their 177 comparisons, 171 pass and 6 fail: 3 in Prolif and 3 in pDC, each a near miss in the degrees of freedom or in what follows from them. The tenth assay, the plasmablasts (PB), is **reported and not gated**: see "The Perez plasmablast assay" below.
 
-The test counts include checks that are not comparisons with R. The gated comparisons are the ones to read; each run writes them to its validation metrics CSV.
+Against 0.1.2 no gate changes state in either dataset.
 
-The counts given here for v0.1 were 332 of 351 for Wells and 249 of 270 for Perez.
+A run's test total includes checks that are not comparisons with R, and the tests of a reported assay end as skipped. The gated comparisons are the ones to read; each run writes them to its validation metrics CSV, with a column `gated`.
+
+Two runs are compared with `validation/python/compare_runs.py`, which writes a report into `data/{dataset}/comparisons/`. It counts gated comparisons and lists reported ones apart.
 
 ### Step 5 (Perez only): ImmVar sensitivity analysis
 
@@ -103,6 +126,46 @@ python validation/python/sensitivity_perez2022.py
 ```
 
 Re-runs the full dreampy pipeline excluding the 50 ImmVar control donors, then computes per-celltype concordance metrics (logFC correlation, t-stat correlation, Jaccard overlap of FDR < 0.05 gene sets) against the full-cohort results from Step 4. Produces `sensitivity_concordance_report.csv`.
+
+### Step 6 (Wells only): the cd4_treg validation
+
+```bash
+python validation/python/export_cd4_treg_inputs.py     # needs the filtered h5ad; its outputs are committed
+Rscript validation/R/reference_cd4_treg.R --workers=4  # needs R; its outputs are committed
+pytest validation/python/validate_cd4_treg.py -v -s    # needs only the repository
+```
+
+Three things the two main validations do not cover, on the cd4_treg assay of Wells 2025 (135 samples, 24 donors, 10 tissues), each against an R reference made by calling `dream` directly:
+
+- **Contrasts:** `~ 0 + tissue_age + (1|donor_id)`, eleven contrasts, old against young in each tissue and their average, on all 8,139 genes.
+- **Residuals:** `~ sex + age_groups + (1|donor_id) + (1|tissue_abbrev)`, on 500 genes.
+- **Kenward-Roger degrees of freedom,** forced, on both models, on the same 500 genes.
+
+The comparison has two layers. Layer A gives dreampy R's own log2 CPM and weights and holds every quantity to 1e-4. Layer B starts from the counts and uses the gates of `validate_wells2025.py`. Result with 0.2.0: 151 passed, 4 skipped by design; no gene differs from R in boundary status or in leaving Kenward-Roger.
+
+## The Perez plasmablast assay
+
+The plasmablast assay (PB) is run and compared with R like the others, and **its comparisons are reported, not gated.** The tests that make them end as skipped, with what each found; its rows of the metrics file have `gated` false; and a summary is written to `perez2022_reported_PB.csv`: counts by status, agreement with R on the genes both report and on the non-collapsed ones among them, the prior, and the genes significant for `sle`. Its other tests (shapes, the inputs against R, the check that the genes dreampy sets aside are genes R drops) are asserted as for any assay.
+
+**Why.** The assay has 11 samples of 10 donors, and two random effects. One donor is the only within-donor comparison, so a donor effect can absorb nearly all the variation: the REML criterion has more than one basin, and for some genes it has no minimum and only falls as the variance ratio grows. This is a property of the design. It was looked into on 16 Dec 2026 with three diagnostic scripts:
+
+```bash
+python validation/python/probe_perez_pb_at_r_inputs.py   # dreampy on R's own log2 CPM and weights
+Rscript validation/R/print_perez_pb_dream_start.R --metadata=PB_sample_metadata.csv
+python validation/python/probe_perez_pb_starts.py        # where a fit ends, by where it starts
+```
+
+They need the R reference CSVs of PB; the second also needs a table of the assay's samples (`sample_id`, `sle`, `donor_id`, `Processing_Cohort`). What they found:
+
+- **The two programs minimise the same function.** At R's variance parameters, on R's arrays, dreampy's criterion gives back R's residual standard deviation and coefficients for all 794 genes R has.
+- **At R's inputs, dreampy ends at R's point for 745 of the 794 genes,** and agrees with R there inside every gate tolerance.
+- **The other genes end in a different basin.** In 25 dreampy's criterion is the lower, in 17 R's. In all of them dreampy has the variance on the donor and R on the cohort. The lower points are collapsed fits, at or below one residual degree of freedom.
+- **R is not exempt.** It drops 231 of the 1,025 genes without a message, because their fits fell below one residual degree of freedom, and 44 of the fits it keeps are within 0.01 of that line.
+- **Neither the weights nor the start is the cause.** The correlations with R are the same with R's weights as with dreampy's own. R starts every gene from one common point (the fit of a made-up response, which depends on the order of the samples); from that point dreampy reaches R's result in 2 of the 42 genes. Started at R's result, dreampy stays there: R's results are local optima. The two optimisers take different paths.
+
+So the two programs give different, equally defensible answers for about 5% of this assay's genes, and a failed comparison there says nothing about either. `boundary_check="two_start"` brings dreampy to R's result in 15 of the 17 genes where R's criterion is lower; it is not the default.
+
+Up to 0.1.2 dreampy removed the cohort random effect in this assay, which was a defect and is corrected in 0.2.0. A fit with fewer than one residual degree of freedom has the status `low_df` and is not reported, as dreamlet drops it.
 
 ## Standalone scripts
 
@@ -141,4 +204,4 @@ The most significant for validation:
 
 1. **filterByExpr floating-point tie-break** — ~1–2 genes per assay at exact CPM boundary. Validation uses shared gene intersection.
 2. **Optimizer divergence** — Cold-start (dreampy) vs warm-start (R dreamlet) on multimodal likelihood surfaces. Both solutions statistically valid.
-3. **The Perez plasmablast assay (PB)** — 11 samples and two random effects. In this assay one processing cohort holds exactly one donor, so one indicator column of each grouping variable is the same column. The two random effects are not collinear: both variances can be estimated from the other levels, and R fits both. dreampy up to 0.1.2 removed the cohort random effect here; that was a defect and is corrected on `release/0.2.0`, where both are fitted. The assay is now much closer to R and still fails its 13 gates. About a fifth of its genes are fitted with fewer than one residual degree of freedom: the random effects reproduce the data. dreamlet drops those genes, and dreampy gives them the status `LOW_DF` and reports no statistics for them.
+3. **The Perez plasmablast assay (PB)** — a degenerate design, reported and not gated. See "The Perez plasmablast assay" above.

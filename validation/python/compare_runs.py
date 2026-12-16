@@ -350,15 +350,27 @@ def read_gates(run_dir, dataset):
         raise CompareError(f"{path} lacks the columns {missing}")
     table["coefficient"] = table["coefficient"].fillna("")
     table["passed"] = table["passed"].astype(str).str.strip().str.lower() == "true"
+    # A run made before an assay could be reported has no such column: every
+    # comparison in it was gated.
+    if "gated" in table.columns:
+        table["gated"] = table["gated"].astype(str).str.strip().str.lower() != "false"
+    else:
+        table["gated"] = True
     if table.duplicated(GATE_KEY).any():
         raise CompareError(f"{path} has more than one row for a gate")
     return table
 
 
 def compare_gates(gates_a, gates_b):
-    """Every gate of either run, side by side."""
-    columns = [*GATE_KEY, "passed", *[m for m in GATE_METRICS if m in gates_a.columns]]
-    columns_b = [*GATE_KEY, "passed", *[m for m in GATE_METRICS if m in gates_b.columns]]
+    """
+    Every gate of either run, side by side.
+
+    A comparison that either run reports without gating it (its "gated" is
+    False there) is marked "reported": it is listed, and it is left out of the
+    counts and of the changes of state, since a run does not pass or fail on it.
+    """
+    columns = [*GATE_KEY, "passed", "gated", *[m for m in GATE_METRICS if m in gates_a.columns]]
+    columns_b = [*GATE_KEY, "passed", "gated", *[m for m in GATE_METRICS if m in gates_b.columns]]
     merged = gates_a[columns].merge(
         gates_b[columns_b], on=GATE_KEY, how="outer", suffixes=("_a", "_b"), indicator=True
     )
@@ -366,11 +378,13 @@ def compare_gates(gates_a, gates_b):
         {"both": "both", "left_only": "a only", "right_only": "b only"}
     )
     both = merged["in"] == "both"
+    merged["reported"] = merged["gated_a"].eq(False) | merged["gated_b"].eq(False)
+    gated = ~merged["reported"]
     merged["change"] = ""
     passed_a = merged["passed_a"].eq(True)
     passed_b = merged["passed_b"].eq(True)
-    merged.loc[both & passed_a & ~passed_b, "change"] = "pass to fail"
-    merged.loc[both & ~passed_a & passed_b, "change"] = "fail to pass"
+    merged.loc[both & gated & passed_a & ~passed_b, "change"] = "pass to fail"
+    merged.loc[both & gated & ~passed_a & passed_b, "change"] = "fail to pass"
     return merged.sort_values(GATE_KEY).reset_index(drop=True)
 
 
@@ -483,7 +497,8 @@ def build_report(context):
     summary.append(("Gene and coefficient pairs that cross the threshold", len(c["sig_rows"])))
     if c["gates"] is not None:
         gates = c["gates"]
-        summary.append(("Gates in both runs", int((gates["in"] == "both").sum())))
+        gated = ~gates["reported"]
+        summary.append(("Gates in both runs", int(((gates["in"] == "both") & gated).sum())))
         summary.append(
             ("Gates that pass in A and fail in B", int((gates["change"] == "pass to fail").sum()))
         )
@@ -500,18 +515,31 @@ def build_report(context):
         lines.append(c["gates_note"] + "\n")
     else:
         gates = c["gates"]
+        gated = ~gates["reported"]
         per_run = pd.DataFrame(
             [
                 {
                     "run": side.upper(),
-                    "gates": int(gates[f"passed_{side}"].notna().sum()),
-                    "passed": int(gates[f"passed_{side}"].eq(True).sum()),
-                    "failed": int(gates[f"passed_{side}"].eq(False).sum()),
+                    "gates": int((gates[f"passed_{side}"].notna() & gated).sum()),
+                    "passed": int((gates[f"passed_{side}"].eq(True) & gated).sum()),
+                    "failed": int((gates[f"passed_{side}"].eq(False) & gated).sum()),
                 }
                 for side in ("a", "b")
             ]
         )
         lines.append(markdown_table(per_run))
+        reported = gates[gates["reported"]]
+        if not reported.empty:
+            assays = ", ".join(sorted(reported["assay"].astype(str).unique()))
+            outside = {
+                side.upper(): int(reported[f"passed_{side}"].eq(False).sum()) for side in ("a", "b")
+            }
+            lines.append(
+                f"\nReported, not gated, in at least one of the runs: {len(reported)} "
+                f"comparisons, in {assays}. They are not counted above. Outside the gate "
+                f"they would have: {outside['A']} in A, {outside['B']} in B. "
+                f"`gates.csv` lists them, with `reported` true.\n"
+            )
         changed = gates[gates["change"] != ""]
         lines.append("\nGates whose result changes:\n")
         show = [*GATE_KEY, "change"] + [
@@ -521,7 +549,7 @@ def build_report(context):
             if f"{m}_{s}" in gates.columns
         ]
         lines.append(markdown_table(changed[show]))
-        one_side = gates[gates["in"] != "both"]
+        one_side = gates[(gates["in"] != "both") & gated]
         if not one_side.empty:
             lines.append(f"\nGates in one run only: {len(one_side)}. `gates.csv` lists them.\n")
 

@@ -1,0 +1,60 @@
+{
+  "assay": "PB",
+  "formula": "~ sle + (1 | donor_id) + (1 | Processing_Cohort)",
+  "dreampy": "0.1.2",
+  "numpy": "2.4.2",
+  "n_genes": 1025,
+  "n_genes_in_r": 794,
+  "n_samples": 11,
+  "thresholds": {
+    "GAP_TOL": 1e-06,
+    "THETA_RTOL": 0.001,
+    "THETA_ZERO": 0.0001,
+    "REPRODUCED_RTOL": 1e-06,
+    "MAX_SHARE_NOT_REPRODUCED": 0.05
+  },
+  "runs": {
+    "no_bound": {
+      "theta_upper": null,
+      "share_r_point_not_usable": 0.0,
+      "refit_check": {
+        "n": 50,
+        "max_theta_diff": 0.0,
+        "max_deviance_diff": 0.0
+      },
+      "classes": {
+        "same_point": 745,
+        "same_value_different_theta": 7,
+        "dreampy_lower": 14,
+        "r_lower": 15,
+        "py_low_df": 13,
+        "py_failed": 0,
+        "r_point_cholesky_fail": 0,
+        "r_point_not_reproduced": 0,
+        "py_point_cholesky_fail": 0,
+        "py_point_not_reproduced": 0
+      }
+    },
+    "bound_100": {
+      "theta_upper": 100.0,
+      "share_r_point_not_usable": 0.0,
+      "refit_check": {
+        "n": 50,
+        "max_theta_diff": 0.0,
+        "max_deviance_diff": 0.0
+      },
+      "classes": {
+        "same_point": 744,
+        "same_value_different_theta": 7,
+        "dreampy_lower": 14,
+        "r_lower": 16,
+        "py_low_df": 13,
+        "py_failed": 0,
+        "r_point_cholesky_fail": 0,
+        "r_point_not_reproduced": 0,
+        "py_point_cholesky_fail": 0,
+        "py_point_not_reproduced": 0
+      }
+    }
+  }
+}

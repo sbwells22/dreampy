@@ -1,0 +1,24 @@
+{
+  "assay": "PB",
+  "formula": "~ sle + (1 | donor_id) + (1 | Processing_Cohort)",
+  "dreampy": "0.1.2",
+  "numpy": "2.4.2",
+  "n_genes": 794,
+  "r_start": {
+    "donor_id": 2.71165399955607,
+    "Processing_Cohort": 0.0
+  },
+  "thresholds": {
+    "GAP_TOL": 1e-06,
+    "THETA_RTOL": 0.001,
+    "THETA_ZERO": 0.0001,
+    "LOW_DF_BELOW": 0.99999999
+  },
+  "groups": {
+    "same_point": 745,
+    "dreampy_lower": 25,
+    "r_lower": 17,
+    "same_value_different_theta": 7
+  },
+  "n_fits_whose_given_start_was_not_the_start_used": 0
+}
