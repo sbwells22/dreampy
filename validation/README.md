@@ -151,7 +151,7 @@ The plasmablast assay (PB) is run and compared with R like the others, and **its
 
 ```bash
 python validation/python/probe_perez_pb_at_r_inputs.py   # dreampy on R's own log2 CPM and weights
-Rscript validation/R/print_perez_pb_dream_start.R --metadata=PB_sample_metadata.csv
+Rscript validation/R/print_perez_pb_dream_start.R --metadata=validation/data/perez2022/pb_starts/PB_sample_metadata.csv
 python validation/python/probe_perez_pb_starts.py        # where a fit ends, by where it starts
 ```
 
