@@ -73,7 +73,7 @@ def _numeric_columns(n_samples, names, seed=1):
     return {name: rng.normal(size=n_samples) for name in names}
 
 
-def _error_from(formula, metadata, verbose=False):
+def _error_from(formula, metadata):
     """Call build_model_matrices, require a ValueError, and return its message."""
     with pytest.raises(ValueError) as error:
         build_model_matrices(formula, metadata)
@@ -173,8 +173,7 @@ def test_mixed_model_with_too_few_samples_for_its_fixed_effects_raises():
 # =============================================================================
 
 
-@pytest.mark.parametrize("verbose", [False, True])
-def test_no_warning_is_issued_when_there_are_too_few_samples(verbose):
+def test_no_warning_is_issued_when_there_are_too_few_samples():
     """
     With more columns than samples, cleaning reports columns as rank deficient.
     Shown ahead of the error, those warnings read as a diagnosis of the design.
@@ -299,8 +298,7 @@ def test_too_many_levels_is_reported_before_too_few_samples():
     assert "fixed-effect column" not in message, message
 
 
-@pytest.mark.parametrize("verbose", [False, True])
-def test_no_warning_is_issued_when_a_grouping_variable_has_too_many_levels(verbose):
+def test_no_warning_is_issued_when_a_grouping_variable_has_too_many_levels():
     metadata = _metadata(6, donor=list("abcdef"), visit=list("uvwxyz"))
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
