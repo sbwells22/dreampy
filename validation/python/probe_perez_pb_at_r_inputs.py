@@ -1,5 +1,8 @@
 """
-The Perez 2022 plasmablast assay, fitted by dreampy at R's own inputs.
+An assay of Perez 2022, fitted by dreampy at R's own inputs.
+
+Written for the plasmablast assay (PB), which is the default; --assay names
+another, such as pDC or Prolif, to find the genes behind a failing gate.
 
 The plasmablast assay (PB) fails every gate of validate_perez2022.py. Two
 things could be behind that: dreampy's weights differ from R's, and the two
@@ -63,28 +66,33 @@ differences, so a threshold can be moved without fitting again.
 
 Inputs
 ------
-  --ref-dir    folder with PB_ref_log2cpm.csv, PB_ref_voom_weights.csv,
-               PB_ref_lmer.csv and PB_ref_satterthwaite.csv
+  --assay      the assay, as R's reference files name it (default PB)
+  --ref-dir    folder with <assay>_ref_log2cpm.csv, <assay>_ref_voom_weights.csv,
+               <assay>_ref_lmer.csv and <assay>_ref_satterthwaite.csv
                (default validation/data/perez2022/r_ref)
   --metadata   a CSV with sample_id, sle, donor_id and Processing_Cohort. If
                not given, the cell table of perez2022_filtered.h5ad is read.
-  --out        output folder (default validation/data/perez2022/pb_at_r_inputs)
+  --out        output folder (default validation/data/perez2022/<stem>, where
+               <stem> is the assay in lower case and _at_r_inputs:
+               pb_at_r_inputs, pdc_at_r_inputs)
   --jobs       worker processes for the fits (default 1)
 
 Outputs
 -------
-  pb_at_r_inputs_genes_<run>.csv    one row for each gene, for each run
-  pb_at_r_inputs_summary.csv        the counts by class, for each run
-  pb_at_r_inputs_same_point.csv     dreampy against R on the same-point genes
-  pb_at_r_inputs_run_info.json      versions, thresholds and counts
+  <stem>_genes_<run>.csv    one row for each gene, for each run
+  <stem>_summary.csv        the counts by class, for each run
+  <stem>_same_point.csv     dreampy against R on the same-point genes
+  <stem>_run_info.json      versions, thresholds and counts
 
 Usage
 -----
     python validation/python/probe_perez_pb_at_r_inputs.py
+    python validation/python/probe_perez_pb_at_r_inputs.py --assay pDC --jobs 4
 """
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -97,7 +105,7 @@ from dreampy import fitting
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DATA_DIR = REPO_ROOT / "validation" / "data" / "perez2022"
 
-ASSAY = "PB"
+ASSAY = "PB"  # the default; --assay names another
 ASSAY_COLUMN = "author_cell_type"
 FORMULA = "~ sle + (1 | donor_id) + (1 | Processing_Cohort)"
 GROUPING = ["donor_id", "Processing_Cohort"]
@@ -166,14 +174,36 @@ class ProbeError(Exception):
 # =============================================================================
 
 
-def read_reference(ref_dir: Path, name: str, index_col=None) -> pd.DataFrame:
-    path = ref_dir / f"{ASSAY}_ref_{name}.csv"
+def output_stem(assay: str) -> str:
+    """The folder and file stem of an assay's outputs: pb_at_r_inputs for PB."""
+    return f"{assay.lower()}_at_r_inputs"
+
+
+def check_assay_name(assay: str) -> None:
+    """An assay name becomes part of file names, so it is letters, digits, _ or -."""
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", assay or ""):
+        raise ProbeError(
+            f"{assay!r} is not an assay name: letters, digits, underscores and hyphens only."
+        )
+
+
+def assays_in(ref_dir: Path) -> list[str]:
+    """The assays that have a log2 CPM file in the reference folder."""
+    if not ref_dir.is_dir():
+        return []
+    return sorted(p.name[: -len("_ref_log2cpm.csv")] for p in ref_dir.glob("*_ref_log2cpm.csv"))
+
+
+def read_reference(ref_dir: Path, assay: str, name: str, index_col=None) -> pd.DataFrame:
+    path = ref_dir / f"{assay}_ref_{name}.csv"
     if not path.exists():
-        raise ProbeError(f"The R reference file {path} was not found.")
+        found = assays_in(ref_dir)
+        hint = f" The folder has these assays: {found}." if found else ""
+        raise ProbeError(f"The R reference file {path} was not found.{hint}")
     return pd.read_csv(path, index_col=index_col)
 
 
-def read_metadata(path: Path | None) -> pd.DataFrame:
+def read_metadata(path: Path | None, assay: str) -> pd.DataFrame:
     """The sample table: one row for each pseudobulk sample of the assay."""
     if path is not None:
         if not path.exists():
@@ -192,7 +222,12 @@ def read_metadata(path: Path | None) -> pd.DataFrame:
         missing = [c for c in [ASSAY_COLUMN, *METADATA_COLUMNS] if c not in obs.columns]
         if missing:
             raise ProbeError(f"{h5ad} has no obs column(s) {missing}.")
-        table = obs.loc[obs[ASSAY_COLUMN].astype(str) == ASSAY, METADATA_COLUMNS]
+        table = obs.loc[obs[ASSAY_COLUMN].astype(str) == assay, METADATA_COLUMNS]
+        if table.empty:
+            known = sorted(str(a) for a in pd.unique(obs[ASSAY_COLUMN]))
+            raise ProbeError(
+                f"{h5ad} has no cell with {ASSAY_COLUMN} equal to {assay!r}. It has {known}."
+            )
 
     missing = [c for c in METADATA_COLUMNS if c not in table.columns]
     if missing:
@@ -208,11 +243,12 @@ def read_metadata(path: Path | None) -> pd.DataFrame:
     return table.set_index("sample_id")
 
 
-def load_inputs(ref_dir: Path, metadata_path: Path | None) -> dict:
-    logcpm = read_reference(ref_dir, "log2cpm", index_col=0)
-    weights = read_reference(ref_dir, "voom_weights", index_col=0)
-    lmer = read_reference(ref_dir, "lmer")
-    satterthwaite = read_reference(ref_dir, "satterthwaite")
+def load_inputs(ref_dir: Path, metadata_path: Path | None, assay: str = ASSAY) -> dict:
+    check_assay_name(assay)
+    logcpm = read_reference(ref_dir, assay, "log2cpm", index_col=0)
+    weights = read_reference(ref_dir, assay, "voom_weights", index_col=0)
+    lmer = read_reference(ref_dir, assay, "lmer")
+    satterthwaite = read_reference(ref_dir, assay, "satterthwaite")
 
     if list(logcpm.columns) != list(weights.columns):
         raise ProbeError("The log2 CPM and weights files do not have the same samples in order.")
@@ -230,26 +266,26 @@ def load_inputs(ref_dir: Path, metadata_path: Path | None) -> dict:
     needed += [f"{kind}_{r}" for kind in ("coef", "stdev_unscaled") for r in COEFFICIENTS.values()]
     missing = [c for c in needed if c not in lmer.columns]
     if missing:
-        raise ProbeError(f"{ASSAY}_ref_lmer.csv has no column(s) {missing}.")
+        raise ProbeError(f"{assay}_ref_lmer.csv has no column(s) {missing}.")
     if lmer["gene"].duplicated().any():
-        raise ProbeError(f"{ASSAY}_ref_lmer.csv names a gene twice.")
+        raise ProbeError(f"{assay}_ref_lmer.csv names a gene twice.")
     lmer = lmer.set_index("gene")
 
     needed = ["gene", *[f"df_residual_{r}" for r in COEFFICIENTS.values()]]
     missing = [c for c in needed if c not in satterthwaite.columns]
     if missing:
-        raise ProbeError(f"{ASSAY}_ref_satterthwaite.csv has no column(s) {missing}.")
+        raise ProbeError(f"{assay}_ref_satterthwaite.csv has no column(s) {missing}.")
     satterthwaite = satterthwaite.set_index("gene")
 
     not_fitted_on = sorted(set(lmer.index) - set(logcpm.index))
     if not_fitted_on:
         raise ProbeError(
-            f"{len(not_fitted_on)} gene(s) of {ASSAY}_ref_lmer.csv are not in the log2 CPM "
+            f"{len(not_fitted_on)} gene(s) of {assay}_ref_lmer.csv are not in the log2 CPM "
             f"file, for example {not_fitted_on[:3]}."
         )
     only_in_one = sorted(set(lmer.index) ^ set(satterthwaite.index))
 
-    metadata = read_metadata(metadata_path)
+    metadata = read_metadata(metadata_path, assay)
     absent = [s for s in logcpm.columns if s not in metadata.index]
     if absent:
         raise ProbeError(
@@ -267,6 +303,7 @@ def load_inputs(ref_dir: Path, metadata_path: Path | None) -> dict:
         metadata[column] = metadata[column].astype(str)
 
     return {
+        "assay": assay,
         "logcpm": logcpm,
         "weights": weights,
         "lmer": lmer,
@@ -413,7 +450,7 @@ def fit_run(inputs: dict, theta_upper: float, n_jobs: int):
         inputs["metadata"],
         weights=inputs["weights"].to_numpy(dtype=float),
         gene_names=np.asarray(inputs["logcpm"].index),
-        assay_name=ASSAY,
+        assay_name=inputs["assay"],
         reml=True,
         ddf="Satterthwaite",
         theta_upper=theta_upper,
@@ -673,18 +710,23 @@ def compare_same_point(run: str, genes: pd.DataFrame) -> list[dict]:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--assay", default=ASSAY, help="default PB")
     parser.add_argument("--ref-dir", type=Path, default=DATA_DIR / "r_ref")
     parser.add_argument("--metadata", type=Path, default=None)
-    parser.add_argument("--out", type=Path, default=DATA_DIR / "pb_at_r_inputs")
+    parser.add_argument("--out", type=Path, default=None, help="default <assay>_at_r_inputs")
     parser.add_argument("--jobs", type=int, default=1)
     args = parser.parse_args(argv)
+    assay = args.assay
 
     try:
-        inputs = load_inputs(args.ref_dir, args.metadata)
+        inputs = load_inputs(args.ref_dir, args.metadata, assay)
     except ProbeError as error:
         print(f"Nothing fitted. {error}", file=sys.stderr)
         return 2
 
+    stem = output_stem(assay)
+    if args.out is None:
+        args.out = DATA_DIR / stem
     logcpm, lmer, metadata = inputs["logcpm"], inputs["lmer"], inputs["metadata"]
     design = dp.build_design(FORMULA, metadata)
     names = list(design.grouping_names)
@@ -698,7 +740,7 @@ def main(argv=None) -> int:
 
     theta_r = r_thetas(lmer, names)
 
-    print(f"Assay {ASSAY}: {logcpm.shape[0]} genes, {logcpm.shape[1]} samples; R has {len(lmer)}.")
+    print(f"Assay {assay}: {logcpm.shape[0]} genes, {logcpm.shape[1]} samples; R has {len(lmer)}.")
     print(f"Samples by {GROUPING[0]}: {metadata[GROUPING[0]].nunique()} levels; "
           f"by {GROUPING[1]}: {metadata[GROUPING[1]].nunique()} levels.")  # fmt: skip
     if inputs["genes_in_one_r_file_only"]:
@@ -712,7 +754,7 @@ def main(argv=None) -> int:
         print(f"\n== Run {run} (theta_upper={theta_upper}) ==")
         fit = fit_run(inputs, theta_upper, args.jobs)
         genes, refit_check = gene_table(inputs, fit, design, theta_r, theta_upper)
-        genes.to_csv(args.out / f"pb_at_r_inputs_genes_{run}.csv")
+        genes.to_csv(args.out / f"{stem}_genes_{run}.csv")
         print(f"Refit check on {refit_check['n']} ordinary genes: largest difference from "
               f"fit_models {refit_check['max_theta_diff']:.2e} in theta, "
               f"{refit_check['max_deviance_diff']:.2e} in the criterion.")  # fmt: skip
@@ -748,10 +790,10 @@ def main(argv=None) -> int:
             "classes": {r["class"]: r["n_genes"] for r in rows if r["group"] == "in_r"},
         }
 
-    pd.DataFrame(summary_rows).to_csv(args.out / "pb_at_r_inputs_summary.csv", index=False)
-    pd.DataFrame(same_rows).to_csv(args.out / "pb_at_r_inputs_same_point.csv", index=False)
+    pd.DataFrame(summary_rows).to_csv(args.out / f"{stem}_summary.csv", index=False)
+    pd.DataFrame(same_rows).to_csv(args.out / f"{stem}_same_point.csv", index=False)
     info = {
-        "assay": ASSAY,
+        "assay": assay,
         "formula": FORMULA,
         "dreampy": getattr(dp, "__version__", "unknown"),
         "numpy": np.__version__,
@@ -767,7 +809,7 @@ def main(argv=None) -> int:
         },
         "runs": info_runs,
     }
-    (args.out / "pb_at_r_inputs_run_info.json").write_text(json.dumps(info, indent=2) + "\n")
+    (args.out / f"{stem}_run_info.json").write_text(json.dumps(info, indent=2) + "\n")
     print(f"\nWritten to {args.out}")
 
     if worst_share > MAX_SHARE_NOT_REPRODUCED:

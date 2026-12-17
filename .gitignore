@@ -250,6 +250,11 @@ validation/data/**/opt_cleanup/
 validation/data/**/reml/
 validation/data/**/7725d6a/
 validation/data/**/sample_names/
+validation/data/**/hessian_counts/
+validation/data/**/pb_starts/
+validation/data/**/pb_at_r_inputs/
+validation/data/**/pdc_at_r_inputs/
+validation/data/**/prolif_at_r_inputs/
 
 validation/data/wells2025/r_ref/cd8_*.csv
 validation/data/wells2025/r_ref/cd3_*.csv
