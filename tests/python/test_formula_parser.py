@@ -422,7 +422,6 @@ def test_a_formula_and_its_terms_cannot_be_changed():
         formula.terms[1].label = "sex"
     assert isinstance(formula.terms, tuple)
     assert isinstance(formula.fixed_terms, tuple)
-    assert not hasattr(formula, "remove_term")
 
 
 def test_column_names_may_be_any_iterable_of_text():

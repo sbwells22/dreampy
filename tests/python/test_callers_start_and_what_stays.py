@@ -1,27 +1,23 @@
 """
-Parts that nothing used are gone.
+A caller's start is the only start of the first run, and what the fitting
+code keeps.
 
-    1. fit_lmm has no restart_edge argument. It acted only when the caller
-       gave a starting theta and the run ended with a theta at zero: the fit
-       was then run again from fit_lmm's own start. A caller's start is now
-       the only start of the first run. The restart after an unclean exit
-       and the boundary check are what act on a fit, and they are tested in
-       test_restart_and_boundary_check.py.
-    2. The record of a fit has no restart_edge_triggered, on the result of
-       fit_lmm or in its diagnostics.
-    3. DEControl is gone from dreampy.de_types. No function read it; the
-       settings it listed are arguments of the fitting functions.
-    4. FeatureFit has no residuals field. It was reserved and never filled:
-       the residuals of a fit are dp.residuals(fit, response), and
-       fit_models(keep="residuals") stores that array on the fit object.
-    5. dreampy.fitting has no KENWARD_ROGER_AVAILABLE. The Kenward-Roger
-       module is part of the package, so the flag was always True, and the
-       label "Satterthwaite (KR unavailable)" could not be given to a fit.
+    1. When fit_lmm is given a starting theta, the first run starts there and
+       nowhere else. A run that ends with a theta at zero is not run again
+       for that reason alone; the restart after an unclean exit and the
+       boundary check are what act on a fit, and they are tested in
+       test_restart_and_boundary_check.py. fit_lmm takes theta_init, and the
+       diagnostics record the start that was used.
+    2. The diagnostics of a fit keep their fields.
+    3. dreampy.de_types keeps DEFit, FeatureFit and FitStatus.
+    4. The fit object and the result of fit_lmm each have a residuals field,
+       the result of one feature keeps its optional fields, and residuals is
+       a function of the package.
+    5. dreampy.fitting keeps the flags of the dependencies that are optional,
+       and compute_kr_adjustment is a name of that module.
 
-What stays is tested beside what goes: the theta_init argument and its
-record, the residuals of the fit object, the residuals fit_lmm computes for
-its own result, the field reserved for the conditional variances of the
-member effects, and the flags of the dependencies that are optional.
+Rules 2 to 5 check that names exist. They were written beside the removal of
+parts that nothing used, to show what the removal left in place.
 
 No optimiser is run in the tests of fit_lmm. Py-BOBYQA is replaced by a
 stand-in that returns a scripted stopping point for each call and records
@@ -47,7 +43,7 @@ N_SAMPLES = N_DONORS * N_PER_DONOR
 CALLERS_START = 0.5
 AWAY_FROM_ZERO = 0.8
 
-# With both off, nothing but the removed argument could make a second run.
+# With both off, nothing makes a second run.
 ONE_RUN_ONLY = {"restart": False, "boundary_check": "none"}
 
 
@@ -126,28 +122,16 @@ def _field_names(cls):
 
 
 # =============================================================================
-# 1. restart_edge
+# 1. A caller's start
 # =============================================================================
 
 
 def test_the_gene_would_start_away_from_zero_without_a_callers_start():
-    # What the removed argument needed in order to act: fit_lmm's own start
-    # for this gene is not at zero.
+    # fit_lmm's own start for this gene is not at zero, so a run from it
+    # would differ from a run from the caller's start.
     y, X, Z, block_sizes = _gene()
 
     assert fitting.compute_starting_theta(y, Z, block_sizes, X)[0] > 1e-5
-
-
-def test_fit_lmm_has_no_restart_edge_argument():
-    assert "restart_edge" not in inspect.signature(fitting.fit_lmm).parameters
-
-
-@pytest.mark.parametrize("value", [True, False])
-def test_fit_lmm_refuses_restart_edge(value):
-    y, X, Z, block_sizes = _gene()
-
-    with pytest.raises(TypeError, match="restart_edge"):
-        fitting.fit_lmm(y, X, Z, block_sizes, reml=True, restart_edge=value)
 
 
 def test_a_run_from_a_callers_start_that_ends_at_zero_is_not_run_again(scripted):
@@ -184,14 +168,6 @@ def test_the_diagnostics_count_one_run(scripted):
     assert result.diagnostics.n_runs == 1
 
 
-def test_the_message_of_the_fit_does_not_name_restart_edge(scripted):
-    scripted(0.0, AWAY_FROM_ZERO)
-
-    result = _fit_from_callers_start(**ONE_RUN_ONLY)
-
-    assert "restart_edge" not in result.message
-
-
 def test_a_run_from_a_callers_start_that_ends_away_from_zero_is_one_run(scripted):
     optimiser = scripted(AWAY_FROM_ZERO)
 
@@ -225,31 +201,8 @@ def test_the_diagnostics_still_record_the_start_that_was_used(scripted):
 
 
 # =============================================================================
-# 2. restart_edge_triggered
+# 2. The diagnostics of a fit
 # =============================================================================
-
-
-@pytest.mark.parametrize(
-    "cls", [fitting.LMMResult, fitting.OptimizationDiagnostics], ids=["result", "diagnostics"]
-)
-def test_the_record_of_a_fit_has_no_restart_edge_field(cls):
-    assert "restart_edge_triggered" not in _field_names(cls)
-
-
-def test_the_result_of_a_fit_has_no_restart_edge_attribute(scripted):
-    scripted(AWAY_FROM_ZERO)
-
-    result = _fit_from_callers_start(**ONE_RUN_ONLY)
-
-    assert not hasattr(result, "restart_edge_triggered")
-
-
-def test_the_diagnostics_of_a_fit_have_no_restart_edge_attribute(scripted):
-    scripted(AWAY_FROM_ZERO)
-
-    result = _fit_from_callers_start(**ONE_RUN_ONLY)
-
-    assert not hasattr(result.diagnostics, "restart_edge_triggered")
 
 
 @pytest.mark.parametrize("name", ["hit_lower_bound", "n_runs", "exit_flags", "theta_optimal"])
@@ -257,40 +210,9 @@ def test_the_other_fields_of_the_diagnostics_stay(name):
     assert name in _field_names(fitting.OptimizationDiagnostics)
 
 
-def test_a_result_in_the_old_dictionary_form_with_the_key_is_still_converted():
-    # Stand-ins in the tests return dictionaries, some with this key. The
-    # converter never read it.
-    converted = FeatureFit.from_dict(
-        {
-            "beta": np.array([1.0, 2.0]),
-            "stdev_unscaled": np.array([0.3, 0.4]),
-            "sigma": 0.5,
-            "df_resid": 10.0,
-            "converged": True,
-            "restart_edge_triggered": False,
-        }
-    )
-
-    assert not hasattr(converted, "restart_edge_triggered")
-    np.testing.assert_array_equal(converted.coefficients, [1.0, 2.0])
-
-
 # =============================================================================
-# 3. DEControl
+# 3. The types of dreampy.de_types
 # =============================================================================
-
-
-def test_the_control_class_is_gone_from_its_module():
-    assert not hasattr(de_types, "DEControl")
-
-
-def test_the_control_class_is_not_in_the_list_of_its_module():
-    assert "DEControl" not in de_types.__all__
-
-
-def test_the_control_class_is_not_in_the_package():
-    assert not hasattr(dp, "DEControl")
-    assert "DEControl" not in dp.__all__
 
 
 @pytest.mark.parametrize("name", ["DEFit", "FeatureFit", "FitStatus"])
@@ -300,36 +222,8 @@ def test_the_other_types_of_the_module_stay(name):
 
 
 # =============================================================================
-# 4. FeatureFit.residuals
+# 4. Residuals and the optional fields
 # =============================================================================
-
-
-def test_the_result_of_one_feature_has_no_residuals_field():
-    assert "residuals" not in _field_names(FeatureFit)
-
-
-def test_the_result_of_one_feature_refuses_residuals():
-    with pytest.raises(TypeError, match="residuals"):
-        FeatureFit(
-            coefficients=np.array([1.0]),
-            stdev_unscaled=np.array([0.3]),
-            sigma=0.5,
-            df_resid=10.0,
-            converged=True,
-            residuals=np.zeros(N_SAMPLES),
-        )
-
-
-def test_a_result_of_one_feature_has_no_residuals_attribute():
-    feature = FeatureFit(
-        coefficients=np.array([1.0]),
-        stdev_unscaled=np.array([0.3]),
-        sigma=0.5,
-        df_resid=10.0,
-        converged=True,
-    )
-
-    assert not hasattr(feature, "residuals")
 
 
 @pytest.mark.parametrize("name", ["random_effect_variances", "fitted_values", "random_effects"])
@@ -351,12 +245,8 @@ def test_residuals_are_still_a_function_of_the_package():
 
 
 # =============================================================================
-# 5. KENWARD_ROGER_AVAILABLE
+# 5. The flags of the fitting module
 # =============================================================================
-
-
-def test_the_fitting_module_has_no_flag_for_the_kenward_roger_module():
-    assert not hasattr(fitting, "KENWARD_ROGER_AVAILABLE")
 
 
 @pytest.mark.parametrize(

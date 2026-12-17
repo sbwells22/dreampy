@@ -20,10 +20,6 @@ Rules held here
 5. A fixed-effects fit is the same with ``reml`` left out, ``True`` or
    ``False``.
 
-A last section checks only a signature: the private Satterthwaite function
-has no default for ``reml``. It is kept apart because it tests that a default
-is gone, not behaviour.
-
 No GitHub issue exists for this change. Seeds are 11.
 """
 
@@ -381,26 +377,3 @@ def test_fixed_effects_fit_is_the_same_whatever_reml_is(function, quantity, reml
     explicit = _fixed(function, reml)[quantity]
     assert np.all(np.isfinite(left_out))
     np.testing.assert_array_equal(left_out, explicit)
-
-
-# ---------------------------------------------------------------------------
-# A default that is gone: the private Satterthwaite function
-#
-# These two check a signature, not behaviour. They are here for the
-# development and are candidates for removal when the tests are gone through
-# before a release.
-# ---------------------------------------------------------------------------
-
-
-def test_private_satterthwaite_function_has_no_default_for_reml():
-    function = fitting._satterthwaite_df_and_hessian_counts
-    parameter = inspect.signature(function).parameters["reml"]
-    assert parameter.default is inspect.Parameter.empty
-
-
-def test_private_satterthwaite_function_refuses_a_call_without_reml():
-    Y, X, Z = _mixed()
-    with pytest.raises(TypeError, match="reml"):
-        fitting._satterthwaite_df_and_hessian_counts(
-            Y[0], X, Z, np.ones(N_SAMPLES), BLOCKS, np.array([1.5]), 0.5
-        )

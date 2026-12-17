@@ -2,11 +2,9 @@
 The summary of several fits, and the one name of each assay.
 
 summarize_fits(fits) takes a dictionary of fit objects by assay name and
-returns one row for each assay. It takes the place of DEResult.summary();
-the class DEResult is gone, since nothing in the package returned one.
+returns one row for each assay.
 
     1. summarize_fits is exported from dreampy and lives in dreampy.results.
-       DEResult is neither in dreampy nor in dreampy.de_types.
     2. The columns, in order: assay, n_genes, n_samples, n_success, n_failed,
        eb_applied, n_boundary. The rows are in the order of the dictionary.
     3. n_success counts the features with a usable fit, boundary fits
@@ -34,7 +32,6 @@ import pandas as pd
 import pytest
 
 import dreampy as dp
-from dreampy import de_types
 from dreampy.de_types import DEFit, FitStatus
 
 SEED = 11
@@ -142,7 +139,7 @@ def _assays():
 
 
 # =============================================================================
-# 1. Where the function is, and that the class is gone
+# 1. Where the function is
 # =============================================================================
 
 
@@ -154,16 +151,6 @@ def test_the_function_lives_with_the_results_functions():
     import dreampy.results as results_module
 
     assert dp.summarize_fits is results_module.summarize_fits
-
-
-def test_the_multi_assay_container_is_not_exported():
-    assert "DEResult" not in dp.__all__
-    assert not hasattr(dp, "DEResult")
-
-
-def test_the_multi_assay_container_is_not_in_its_module():
-    assert not hasattr(de_types, "DEResult")
-    assert "DEResult" not in de_types.__all__
 
 
 # =============================================================================

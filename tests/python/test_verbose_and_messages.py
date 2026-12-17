@@ -661,34 +661,3 @@ def test_the_same_warnings_are_issued_with_and_without_verbose(function, capsys)
     without = _design_warnings(function)
     assert len(without) == 1
     assert _design_warnings(function, verbose=True) == without
-
-
-# =============================================================================
-# Development only: arguments that were removed
-#
-# These tests check that something is gone. They are to be reviewed before
-# release, with the other tests of this kind.
-# =============================================================================
-
-REMOVED = [
-    ("compute_tmm_factors", "quiet"),
-    ("filter_by_expr", "quiet"),
-    ("filter_samples", "quiet"),
-    ("log2cpm", "quiet"),
-    ("estimate_weights", "quiet"),
-    ("fit_models", "show_progress"),
-]
-
-
-@pytest.mark.parametrize("name, argument", REMOVED)
-@pytest.mark.parametrize("value", [True, False])
-def test_a_removed_argument_is_refused(name, argument, value):
-    with pytest.raises(TypeError, match=argument):
-        _run(name, **{argument: value})
-
-
-@pytest.mark.parametrize("value", [True, False])
-def test_build_model_matrices_has_no_verbose(value):
-    """It always issues its warnings, as build_design does."""
-    with pytest.raises(TypeError, match="verbose"):
-        build_model_matrices("~ condition", _metadata(), verbose=value)

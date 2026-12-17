@@ -20,11 +20,10 @@ The rules tested here:
        Kenward-Roger was not used. A feature with no fit has None. Both are
        None when no test degrees of freedom were asked for, and for a
        fixed-effects fit.
-    4. df_satterthwaite is no longer stored. It is read from df_resid_test,
-       gives the dictionary it gave before, and cannot be assigned.
-    5. test_space and design_warnings are gone. FitStatus has no SINGULAR and
-       no NO_VARIANCE, and the other members keep their numbers. DEControl and
-       DEResult are gone.
+    4. df_satterthwaite is read from df_resid_test: a dictionary keyed by
+       test name, which cannot be assigned. It is None without test degrees
+       of freedom and for a fixed-effects fit.
+    5. The members of FitStatus keep their numbers.
     6. A fit object whose names do not match its arrays is refused.
     7. Fields that later work fills exist now.
     8. ebayes() carries every field through.
@@ -344,10 +343,6 @@ def test_fixed_effects_fit_has_no_method(name):
 # -----------------------------------------------------------------------------
 
 
-def test_df_satterthwaite_is_not_stored():
-    assert "df_satterthwaite" not in _field_names(de_types.DEFit)
-
-
 def test_df_satterthwaite_is_keyed_by_test_name():
     assert list(_fit().df_satterthwaite) == COEF_NAMES
 
@@ -362,65 +357,30 @@ def test_df_satterthwaite_is_the_column_of_df_resid_test(column):
 
 def test_df_satterthwaite_cannot_be_assigned():
     fit = _fit()
-    assert "df_satterthwaite" not in _field_names(de_types.DEFit)
     with pytest.raises(AttributeError):
         fit.df_satterthwaite = {}
 
 
 def test_df_satterthwaite_is_none_without_test_degrees_of_freedom():
     fit = _fit(ddf=None)
-    assert "df_satterthwaite" not in _field_names(de_types.DEFit)
     assert fit.df_satterthwaite is None
 
 
 def test_df_satterthwaite_is_none_for_a_fixed_effects_fit():
     fit = _fit(FIXED)
-    assert "df_satterthwaite" not in _field_names(de_types.DEFit)
     assert fit.df_satterthwaite is None
 
 
 # -----------------------------------------------------------------------------
-# 5. What is gone, and what is exported
+# 5. The numbers of the statuses
 # -----------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize("name", ["test_space", "design_warnings"])
-def test_field_is_gone(name):
-    assert name not in _field_names(de_types.DEFit)
-    assert not hasattr(_fit(), name)
-
-
-def test_summary_does_not_speak_of_a_test_space():
-    assert "Test space" not in _fit().summary()
-
-
-@pytest.mark.parametrize("name", ["SINGULAR", "NO_VARIANCE"])
-def test_status_that_nothing_assigned_is_gone(name):
-    assert name not in FitStatus.__members__
 
 
 @pytest.mark.parametrize(
     ("name", "number"), [("SUCCESS", 0), ("FAILED", 1), ("BOUNDARY", 2), ("LOW_DF", 4)]
 )
 def test_status_keeps_its_number(name, number):
-    assert "SINGULAR" not in FitStatus.__members__
     assert int(FitStatus[name]) == number
-
-
-def test_control_class_is_not_exported():
-    assert "DEControl" not in dp.__all__
-    assert not hasattr(dp, "DEControl")
-
-
-def test_control_class_is_gone_from_its_module():
-    assert "DEControl" not in dp.__all__
-    assert not hasattr(de_types, "DEControl")
-
-
-def test_multi_assay_container_is_gone():
-    assert "DEResult" not in dp.__all__
-    assert not hasattr(dp, "DEResult")
-    assert not hasattr(de_types, "DEResult")
 
 
 # -----------------------------------------------------------------------------

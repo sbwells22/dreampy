@@ -33,8 +33,7 @@ The rules tested here:
        "random_effect_variances", which is not available yet; a keep that is
        not names; a diagnostics name for a model without a random effect; the
        surface for a model with two random effects; in estimate_weights,
-       "residuals" and "fitted_values"; and the two arguments that
-       estimate_weights no longer has.
+       "residuals" and "fitted_values".
     7. ebayes() carries the stored arrays through unchanged. A fit object
        refuses stored arrays of the wrong shape.
 
@@ -833,14 +832,6 @@ def test_path_of_the_weights_fit_is_the_path_of_the_same_fit_by_fit_models(mode)
 
 
 # What estimate_weights refuses
-
-
-@pytest.mark.parametrize("mode", MODES)
-@pytest.mark.parametrize("argument", ["diagnostics_surface", "diagnostics_path"])
-@pytest.mark.parametrize("value", [True, False])
-def test_weights_no_longer_take_the_two_arguments(mode, argument, value):
-    with pytest.raises(TypeError, match=argument):
-        mode(ONE, **{argument: value})
 
 
 @pytest.mark.parametrize("mode", MODES)

@@ -33,7 +33,6 @@ The rules tested here, on the private function that takes the rows:
        1 + 8 k + 4 k (k - 1) for the Hessian and 8 k for the gradient, with k
        random effects, and does not depend on the number of coefficients.
        With a variance parameter at zero it is no larger.
-    8. The functions that took one coefficient at a time are gone.
 
 No model is fitted. The variance parameters are given, as the calculation is
 defined at any point and the tests then do not depend on an optimiser.
@@ -408,16 +407,3 @@ def test_a_theta_at_zero_costs_no_more_factorisations(n_random, factorisations):
     _df(problem)
 
     assert 0 < len(factorisations) <= _expected_factorisations(n_random)
-
-
-# ---------------------------------------------------------------------------
-# 8. What is gone
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    "name",
-    ["_compute_var_beta_at_varpar", "_compute_gradient_var_beta", "_compute_varpar_vcov"],
-)
-def test_the_functions_for_one_coefficient_at_a_time_are_gone(name):
-    assert not hasattr(fitting, name)

@@ -9,8 +9,7 @@ returns one row for every feature of the fit, for one tested column.
        ValueError; both list what can be asked for. It may be left out only on
        a fit without contrasts that has exactly one column to test, which is
        its one column other than the intercept, or its only column.
-    2. The arguments p_value, lfc and number are gone, and so is the column
-       "coef": every feature is returned, for the one column asked for.
+    2. Every feature is returned, for the one column asked for.
     3. After ebayes the table holds the fit's own t, p, log-odds and z_std,
        to the last bit.
     4. Without ebayes, t is the estimate over sigma times the unscaled
@@ -291,20 +290,8 @@ def test_coef_left_out_on_a_fit_with_contrasts_raises():
 
 
 # =============================================================================
-# 2. What is gone
+# 2. Every feature has a row
 # =============================================================================
-
-
-@pytest.mark.parametrize("argument", ["p_value", "lfc", "number"])
-def test_the_filters_are_not_arguments_of_get_results(argument):
-    with pytest.raises(TypeError, match=argument):
-        dp.get_results(_fit(), coef=TESTED, **{argument: 1.0})
-
-
-@pytest.mark.parametrize("argument", ["p_value", "lfc", "number"])
-def test_the_filters_are_not_arguments_of_the_multi_assay_function(argument):
-    with pytest.raises(TypeError, match=argument):
-        dp.get_results_multi_assay({"a": _fit()}, coef=TESTED, **{argument: 1.0})
 
 
 @pytest.mark.parametrize("mixed", MODELS)
@@ -315,10 +302,6 @@ def test_every_feature_has_a_row(mixed, ebayes):
     table = _quietly(dp.get_results, fit, coef=TESTED)
 
     assert sorted(table["id"]) == sorted(fit.gene_names)
-
-
-def test_there_is_no_coef_column():
-    assert "coef" not in dp.get_results(_fit(), coef=TESTED).columns
 
 
 # =============================================================================

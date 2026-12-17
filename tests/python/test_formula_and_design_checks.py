@@ -759,13 +759,6 @@ def test_removing_the_intercept_wins_over_asking_for_it(metadata, formula):
 # =============================================================================
 
 
-@pytest.mark.parametrize("argument", ["constant_tol", "corr_tol", "qr_tol"])
-def test_the_tolerances_are_not_arguments(metadata, argument):
-    """The thresholds are fixed. 0.1.2 took three, on scales that no longer apply."""
-    with pytest.raises(TypeError, match=argument):
-        _build("~ age", metadata, **{argument: 1e-3})
-
-
 def test_a_covariate_that_barely_varies_for_its_size_is_removed_as_constant(metadata):
     """
     A column is redundant when what is left of it, after the columns before
