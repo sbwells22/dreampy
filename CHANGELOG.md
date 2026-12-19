@@ -9,12 +9,10 @@ and the public API; a patch release (0.x.y) breaks nothing a script relies on,
 except where the old behaviour was wrong: it holds fixes, and may add to the
 API.
 
-## [Unreleased]
+## [0.2.0] - 2026-12-19
 
-Work towards 0.2.0, the release in which the public API changes. The entries
-below cover what is built so far on the branch `release/0.2.0`. Several
-changes alter results. Read "Breaking changes" and "Behaviour changes"
-before upgrading.
+The release in which the public API changes. Several changes alter results.
+Read "Breaking changes" and "Behaviour changes" before upgrading.
 
 To reproduce the fitting of 0.1.2, pass `restart=False`,
 `boundary_check="none"` and `theta_upper=100` to `estimate_weights` and
@@ -981,6 +979,7 @@ problem into an error. Read "Behaviour changes" before upgrading.
 
 Initial release.
 
+[0.2.0]: https://github.com/sbwells22/dreampy/compare/v0.1.2...v0.2.0
 [0.1.2]: https://github.com/sbwells22/dreampy/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/sbwells22/dreampy/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/sbwells22/dreampy/releases/tag/v0.1.0

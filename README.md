@@ -97,7 +97,7 @@ repository:
 
 ## What to know when fitting
 
-These notes describe the development branch, `release/0.2.0`.
+These notes describe dreampy 0.2.0.
 
 **Formulas**
 
