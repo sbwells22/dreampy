@@ -22,6 +22,7 @@ validation/
 │   │   ├── comparisons/    # reports of compare_runs.py, one folder for each pair of runs
 │   │   ├── pb_at_r_inputs/ # the plasmablast probes (see "The Perez plasmablast assay")
 │   │   ├── pb_starts/
+│   │   ├── pdc_at_r_inputs/  prolif_at_r_inputs/  hessian_counts/   # gitignored (see below)
 │   │   └── timing/
 │   └── wells2025/
 │       ├── r_ref/  v0_1_2/  v0_2_0/  comparisons/  timing/
@@ -38,6 +39,7 @@ validation/
 │   ├── satterthwaite_sensitivity.py
 │   ├── probe_perez_pb_at_r_inputs.py
 │   ├── probe_perez_pb_starts.py
+│   ├── count_hessian_eigenvalues.py
 │   └── limma_contrast_approximation.py
 ├── R/
 │   ├── reference_perez2022.R
@@ -111,7 +113,7 @@ Runs the full dreampy pipeline on the same filtered input and compares against t
 
 Results of 0.2.0, from the metrics files in `v0_2_0/` (runs of 15 Dec 2026; a re-run on 16 Dec, after the sample names changed, gave identical values):
 - Wells: of the 253 comparisons with R that have a pass/fail gate, 236 pass and 17 fail, in four assays: cd8_mait (8), cd4_temra (4), cd8_cm (3) and cd8_temra (2).
-- Perez: nine assays are gated. Of their 177 comparisons, 171 pass and 6 fail: 3 in Prolif and 3 in pDC, each a near miss in the degrees of freedom or in what follows from them. The tenth assay, the plasmablasts (PB), is **reported and not gated**: see "The Perez plasmablast assay" below.
+- Perez: nine assays are gated. Of their 177 comparisons, 171 pass and 6 fail: 3 in Prolif and 3 in pDC, each a near miss in the degrees of freedom or in what follows from them. Four of the six come down to one gene in each assay: see "The failing gates of pDC and Prolif" below. The tenth assay, the plasmablasts (PB), is **reported and not gated**: see "The Perez plasmablast assay" below.
 
 Against 0.1.2 no gate changes state in either dataset.
 
@@ -166,6 +168,33 @@ They need the R reference CSVs of PB. The second also needs a table of the assay
 So the two programs give different, equally defensible answers for about 5% of this assay's genes, and a failed comparison there says nothing about either. `boundary_check="two_start"` brings dreampy to R's result in 15 of the 17 genes where R's criterion is lower; it is not the default.
 
 Up to 0.1.2 dreampy removed the cohort random effect in this assay, which was a defect and is corrected in 0.2.0. A fit with fewer than one residual degree of freedom has the status `low_df` and is not reported, as dreamlet drops it.
+
+## The failing gates of pDC and Prolif
+
+Six gated comparisons of Perez fail, three in pDC (101 samples) and three in Prolif (134). They were looked into on 17 Dec 2026 by giving dreampy R's own log2 CPM and weights for those two assays, with the first plasmablast probe, which takes any assay:
+
+```bash
+python validation/python/probe_perez_pb_at_r_inputs.py --assay pDC
+python validation/python/probe_perez_pb_at_r_inputs.py --assay Prolif
+```
+
+It needs the R reference CSVs of the assay, and writes into `data/perez2022/<assay>_at_r_inputs/`, which is gitignored. What it found:
+
+- **Given R's inputs, dreampy is at R's point.** Of the 2,098 genes of pDC, 2,085 end at R's variance parameters, 12 at R's value of the criterion with other parameters, and for one dreampy's criterion is lower by 2e-6; of the 3,297 genes of Prolif, 3,269, 27 and one, lower by 1e-6. For no gene of either assay is R's criterion the lower.
+- **Four of the six failures are one gene each.** The gates on the test and total degrees of freedom of the intercept in pDC fail on SNAP23, and those of `sle` in Prolif on LCMT1: with the gene left out, the correlation with R is 1.000000 in pDC and 0.999965 in Prolif. End to end the two programs put these genes at different variance components; given R's inputs, dreampy puts each where R does.
+- **So the difference is made before the final fit, in the precision weights,** and not by the fit. Why dreampy's weights differ from R's for these genes is not known; it is left open.
+- The other two failures, the t-statistics of the intercept in pDC and the p-values of `sle` in Prolif, are on a share of the genes and not on one gene, and were not traced.
+
+## The count of Hessian eigenvalues
+
+```bash
+python validation/python/count_hessian_eigenvalues.py --dataset perez2022
+python validation/python/count_hessian_eigenvalues.py --dataset wells2025
+```
+
+The Satterthwaite degrees of freedom need the inverse of a Hessian, which dreampy takes as lmerTest does, over the eigenvalues above 1e-8 only. Every fit records how many eigenvalues that leaves out. This script runs the validation pipeline and tallies those counts; it computes nothing itself and compares nothing with R. It needs the filtered h5ad of the dataset and writes into `data/<dataset>/hessian_counts/`, which is gitignored.
+
+Run on 17 Dec 2026: in the 13 assays of Wells and the nine gated assays of Perez, 150,774 fitted features, the rule leaves out no eigenvalue of any feature. In the plasmablast assay it does so for 192 of 1,025 features: 191 with the status `low_df`, which report nothing, and one that is reported, BSG.
 
 ## Standalone scripts
 

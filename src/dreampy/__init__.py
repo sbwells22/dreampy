@@ -27,9 +27,14 @@ Quick start
 ...     assay_pb = dp.estimate_weights(assay_pb, formula=formula)
 ...     fit = dp.fit_models(assay_pb, formula=formula)
 ...     fit = dp.ebayes(fit)
-...     results = dp.get_results(fit, assay_name=name)
+...     # One tested column to a table. coef can be left out only when the
+...     # model has one coefficient besides the intercept;
+...     # dp.coef_names(formula, assay_pb.obs) lists the names.
+...     results = dp.get_results(fit, coef="condition_treated", assay_name=name)
 
-See ``notebooks/tutorial.ipynb`` for a complete walkthrough.
+See ``notebooks/tutorial.ipynb`` for a complete walkthrough, and
+``notebooks/tutorial_contrasts.ipynb`` for a factor of three levels compared
+with contrasts.
 
 Public API
 ----------

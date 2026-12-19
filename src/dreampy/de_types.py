@@ -761,6 +761,14 @@ def create_de_fit_from_results(
         the assay. Without it, the first method a result names is used.
     assay_name : str, optional
         Name of assay/cell type for multi-assay pipelines
+    contrast_matrix : np.ndarray (n_coef, n_contrasts), optional
+        The contrasts the results were fitted with: one row for each
+        coefficient and one column for each contrast. Given together with
+        contrast_names or not at all; a shape that does not match the two
+        lists of names raises ValueError.
+    contrast_names : list of str, optional
+        The name of each contrast. The tested columns of the fit,
+        ``test_names``, are these names and then coef_names.
 
     Returns
     -------

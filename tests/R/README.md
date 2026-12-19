@@ -448,6 +448,98 @@ Written to `tests/data/lme4_reference/`:
 
 Read by `tests/python/test_member_effects.py`.
 
+## dream reference values for contrasts: `generate_design_d_refs.R` (Design D)
+
+This script is separate from the others and needs no input files. It
+simulates a small repeated-measures dataset (200 genes; 12 donors with 3
+samples each, one at each of the stages `control`, `early` and `late`; 4
+batches crossed with donor and with stage; an age for each donor), fits it
+with `variancePartition::dream` with a matrix of contrasts from
+`makeContrastsDream`, applies `eBayes`, and records the inputs and every
+result. The first 18 samples, of the 6 first donors, are the small dataset.
+
+Eleven configurations:
+
+| Configuration | Samples | Model |
+|---|---|---|
+| `fixed_unweighted` | 36 | `~ stage + age` |
+| `fixed_weighted` | 36 | the same, with precision weights |
+| `fixed_no_intercept` | 36 | `~ 0 + stage + age` |
+| `one_sat_unweighted` | 36 | `~ stage + age + (1 \| donor)` |
+| `one_sat_weighted` | 36 | the same, with precision weights |
+| `two_sat_unweighted` | 36 | `~ stage + age + (1 \| donor) + (1 \| batch)` |
+| `one_kr_unweighted` | 18 | `~ stage + age + (1 \| donor)` |
+| `one_kr_weighted` | 18 | the same, with precision weights |
+| `two_kr_unweighted` | 18 | `~ stage + age + (1 \| donor) + (1 \| batch)` |
+| `one_kr_collinear` | 18 | `~ age + age_shadow + (1 \| donor)` |
+| `one_kr_months` | 18 | `~ stage + age_months + (1 \| donor)` |
+
+The mixed models are fitted by REML. Those of 36 samples ask dream for
+Satterthwaite degrees of freedom and those of 18 for Kenward-Roger; the
+method is given by name each time and never left to dream's `"adaptive"`
+rule. Three contrasts are fitted with every configuration but
+`one_kr_collinear`, which has two of its own: `late_vs_early`,
+`disease_vs_control` and `late_vs_ten_years`.
+
+The last two configurations make dream go back from Kenward-Roger to
+Satterthwaite, each for a different reason. In `one_kr_collinear` two
+covariates are almost perfectly correlated; it is fitted for the 40 first
+genes only. `one_kr_months` is `one_kr_unweighted` with age in months in
+place of years: the same model, for which dream's rule, applied to the
+covariance matrix in the units of the data, gives another answer. The header
+of the script says how the noise of the first and the unit of the second
+were chosen so that dream fits them at all.
+
+What a reader of the files should know about R is in the header of the
+script too: for a fixed-effects fit with weights, the unscaled standard
+deviation that limma's `contrasts.fit` gives a contrast is approximate, so
+the three contrast columns of `fixed_weighted` hold R's approximation; and
+each mixed-model gene is also fitted with `lme4::lmer` directly, to record
+what dream does not return, theta and the whole covariance matrix of the
+coefficients, unadjusted and Kenward-Roger adjusted.
+
+### Environment
+
+The recorded environment for 0.2.0, as for `generate_d14_refs.R` above. The
+script stops unless variancePartition is 1.40.2 and lme4 is 2.0-6. The
+versions of lmerTest, pbkrtest, Matrix and limma are recorded in
+`design_d_provenance.csv` and not enforced.
+
+### Usage
+
+```bash
+# from the repository root, with the R environment active
+Rscript tests/R/generate_design_d_refs.R
+```
+
+A different output folder can be given as the first argument. The seed is
+fixed and no date is written, so a rerun in the same environment should
+leave the files unchanged.
+
+### Output
+
+Written to `tests/data/dream_reference/`:
+
+| File | Holds |
+|---|---|
+| `design_d_expression.csv` | Genes in rows, the 36 samples in columns, with 17 significant digits |
+| `design_d_weights.csv` | The same shape: the precision weights as given |
+| `design_d_metadata.csv` | `sample`, `donor`, `batch`, `stage`, `age`, `age_months`, `age_shadow`, `in_small` |
+| `design_d_contrasts.csv` | `model`, `contrast`, `coefficient`, `weight`: the contrast matrix of each model, as `makeContrastsDream` made it |
+| `design_d_fit.csv` | One row per configuration, gene and column: `kind` (contrast or coefficient), `estimate`, `stdev_unscaled`, `df_residual`, `df_total`, `t`, `p_value`, `lods` |
+| `design_d_gene.csv` | One row per configuration and gene: `sigma`, `rdf`, `s2_post`, and for a mixed model the variance components, theta, the number dream's model check computes, and the Kenward-Roger checks |
+| `design_d_cov.csv` | One row per configuration, gene and kind (`vcov` or `vcov_adj`): the upper triangle of the covariance matrix of the coefficients, from the direct `lmer` fit. Mixed models only |
+| `design_d_scalars.csv` | `configuration`, `key`, `value` |
+| `design_d_conditions.csv` | One row per warning: `step`, `kind`, `message` |
+| `design_d_provenance.csv` | `key`, `value` |
+| `design_d_session_info.txt` | `sessionInfo()`, for people to read |
+
+Read by `tests/python/test_design_d_against_dream.py` and
+`tests/python/test_design_d_kenward_roger_against_dream.py`, and for single
+configurations by `test_fit_with_contrasts.py`,
+`test_kenward_roger_contrasts.py`, `test_kenward_roger_degrees_of_freedom.py`
+and `test_design_object.py`.
+
 ## dream reference values for REML weights: `generate_reml_weights_refs.R`
 
 This script is separate from the others and needs no input files. It

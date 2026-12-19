@@ -100,7 +100,7 @@ except ImportError:
 #     → _PARAM_FLOOR (1e-10)      : positivity guarantee for optimization
 #     → _THETA_EFFECTIVELY_ZERO   : model class boundary (LMM → LM fallback)
 #     → _THETA_SNAP_ZERO (1e-6)   : post-optimization snap to exact 0.0
-#     → _BOUNDARY_TOL_DEFAULT     : boundary detection for restart logic
+#     → _BOUNDARY_TOL_DEFAULT     : boundary detection (a theta counted as at zero)
 #
 # The ordering is load-bearing: floor < effectively_zero < snap < boundary_tol.
 # Violating it causes optimizer oscillation, RDF branch instability, and
@@ -126,12 +126,10 @@ _CHOLESKY_REG = 1e-8
 _THETA_EFFECTIVELY_ZERO = 1e-8
 
 # Post-optimization: snap theta values below this to exact 0.0.
-# Also used to floor starting theta in restart-edge logic (starting below
-# the snap threshold is pointless since the result would be snapped anyway).
 _THETA_SNAP_ZERO = 1e-6
 
-# Default tolerance for detecting boundary convergence (theta ≈ 0).
-# Used in fit_lmm's restart-edge logic.
+# Default tolerance for detecting boundary convergence (theta ≈ 0): the
+# default of fit_lmm's boundary_tol, behind hit_boundary in its result.
 _BOUNDARY_TOL_DEFAULT = 1e-5
 
 # Values of the boundary_check setting of fit_lmm.
@@ -901,7 +899,7 @@ def profile_loglik(
     Compute profile deviance for k>=1 random intercept terms.
 
     This generalizes the lme4pureR plsJSS algorithm to handle:
-    - k=1: Single random effect (backward compatible with weighted_lmm.py)
+    - k=1: Single random effect
     - k>1: Multiple crossed random intercepts
 
     Parameters
@@ -2159,6 +2157,10 @@ def compute_satterthwaite_df_from_matrices(
         When provided, eliminates redundant factorizations for evaluations
         at the optimal varpar (f0 in Hessian, Var(beta_j) for each j).
         Duck-typed: must have .L, .RZX, .RXtRX attributes.
+    hypotheses : np.ndarray (r, p), optional
+        One row for each linear combination of the coefficients to give
+        degrees of freedom for, in place of the coefficients themselves. A
+        row with a single 1 is that coefficient.
 
     Returns
     -------
@@ -2959,6 +2961,13 @@ def fit_lmm(
         dreampy 0.1.2 stopped at 100. A value that is not a positive number
         raises ValueError. With no bound Py-BOBYQA is given 1e20, its own
         value for a parameter without one.
+    contrasts : np.ndarray, optional
+        Weights on the coefficients: one row for each of the p coefficients
+        and one column for each contrast; a vector is one contrast. The
+        result then has contrast_estimate and contrast_stdev_unscaled, and
+        its test degrees of freedom have the contrasts first and the
+        coefficients after them. Only the shape is checked, and a wrong
+        shape raises ValueError; fit_models() checks contrasts in full.
 
     Notes
     -----
@@ -3493,6 +3502,12 @@ def fit_lm(
     weights : np.ndarray (n,), optional
         Observation-level precision weights. Default is all ones.
         For the FE path these should be raw voom weights (NOT rescaled).
+    contrasts : np.ndarray, optional
+        Weights on the coefficients: one row for each of the p coefficients
+        and one column for each contrast; a vector is one contrast. The
+        result then has contrast_estimate and contrast_stdev_unscaled, as
+        described above. Only the shape is checked, and a wrong shape
+        raises ValueError; fit_models() checks contrasts in full.
 
     Returns
     -------
@@ -3725,6 +3740,12 @@ def fit_gene(
         tolerances. Default 1e-8. RE path only; see fit_lmm. Not a number
         raises TypeError, and not finite or not above zero ValueError, also
         for a model with no random effect.
+    contrasts : np.ndarray, optional
+        Weights on the coefficients: one row for each of the p coefficients
+        and one column for each contrast; a vector is one contrast. Every
+        per-column array of the result then has the contrasts first and the
+        coefficients after them. Only the shape is checked, and a wrong
+        shape raises ValueError; fit_models() checks contrasts in full.
     **kwargs
         Arguments of fit_lmm that have no name here, passed on as given (RE
         path only): theta_init, theta_bounds, boundary_tol, rhobeg,
@@ -4166,6 +4187,9 @@ def fit_genes_parallel(
         tolerances. Default 1e-8. RE path only; see fit_lmm. Not a number
         raises TypeError, and not finite or not above zero ValueError, also
         for a model with no random effect.
+    contrasts : np.ndarray, optional
+        Weights on the coefficients, (p, k), given to every gene; see
+        fit_gene.
     **kwargs
         Arguments of fit_lmm that have no name here, passed on as given;
         see fit_gene. Any other name raises TypeError before any gene is
@@ -4179,8 +4203,9 @@ def fit_genes_parallel(
 
     Returns
     -------
-    List[Dict]
-        List of fitted model results, one per gene (order preserved)
+    list of FeatureFit
+        The result of each gene, in the order of the rows of Y; see
+        fit_gene.
     """
     # Checked here, once, because fit_gene would otherwise raise in every worker.
     _validate_boundary_check(boundary_check)
