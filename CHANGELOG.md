@@ -101,6 +101,13 @@ To reproduce the fitting of 0.1.2, pass `restart=False`,
     the error as its message, and `fit_lmm` called directly raises. 0.1.2
     warned and fitted the feature with L-BFGS-B.
   - L-BFGS-B runs only with `optimizer="lbfgsb"`.
+- **`span="auto"` needs scikit-misc, and no other span is used in its
+  place.** `"auto"` is the default of `estimate_weights` and chooses the span
+  of the mean-variance trend as dreamlet does. Without scikit-misc, a
+  declared dependency of dreampy, `estimate_weights` raises `ImportError`
+  before any feature is fitted, and `lowess_smooth` and `loess_auto` raise it
+  when called. 0.1.2 warned and smoothed with `span=0.5`, which gives other
+  weights. A span given as a number does not need scikit-misc.
 - **`optimizer` is `"bobyqa"` (the default) or `"lbfgsb"`.** `fit_lmm` took
   `"auto"`, its default, which meant Py-BOBYQA if installed and L-BFGS-B
   otherwise; `"auto"` now raises `ValueError`, as any other unknown value

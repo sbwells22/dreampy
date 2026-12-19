@@ -34,6 +34,27 @@ from ._messages import progress_messages as _progress_messages
 # =============================================================================
 
 
+def _require_smoother():
+    """
+    Return the loess class of scikit-misc, which span='auto' needs.
+
+    Raises
+    ------
+    ImportError
+        If scikit-misc cannot be imported. Nothing is used in its place.
+    """
+    try:
+        from skmisc.loess import loess
+    except ImportError as err:
+        raise ImportError(
+            "span='auto' chooses the span of the mean-variance trend with the loess "
+            "of scikit-misc, which could not be imported. Install it with "
+            "'conda install -c conda-forge scikit-misc', or give a number for span, "
+            "for example span=0.5."
+        ) from err
+    return loess
+
+
 def loess_auto(
     x: np.ndarray,
     y: np.ndarray,
@@ -83,7 +104,8 @@ def loess_auto(
     where traceL is the trace of the hat matrix (effective df).
     """
     from scipy.optimize import minimize_scalar
-    from skmisc.loess import loess
+
+    loess = _require_smoother()
 
     x = np.asarray(x, dtype=np.float64)
     y = np.asarray(y, dtype=np.float64)
@@ -434,23 +456,14 @@ def lowess_smooth(
     When span='auto', this replicates dreamlet's behavior which uses
     fANCOVA::loess.as() for automatic smoothing parameter selection.
 
-    When span='auto' and skmisc is not available, falls back to span=0.5
-    with a warning.
+    span='auto' needs scikit-misc. Without it ImportError is raised; no
+    other span is used in its place. A span given as a number does not
+    need it.
     """
     if isinstance(span, str) and span == "auto":
-        try:
-            # Use fANCOVA::loess.as equivalent
-            x_out, y_out, _optimal_span = loess_auto(x, y, degree=1, criterion="aicc")
-            return x_out, y_out
-        except ImportError:
-            warnings.warn(
-                "skmisc not available for automatic span selection. "
-                "Falling back to span=0.5. Install with: pip install scikit-misc",
-                stacklevel=2,
-            )
-            return lowess_r(x, y, f=0.5, nsteps=3, delta=None)
+        x_out, y_out, _optimal_span = loess_auto(x, y, degree=1, criterion="aicc")
+        return x_out, y_out
     else:
-        # Use R's lowess
         return lowess_r(x, y, f=float(span), nsteps=3, delta=None)
 
 
@@ -1600,7 +1613,10 @@ def estimate_weights(
         Original counts for all-zero gene detection.
         AnnData mode: reads from pb.layers['counts'] if not provided
     span : float or 'auto'
-        Lowess smoothing parameter. Default 'auto' uses AICc selection.
+        Lowess smoothing parameter. Default 'auto' uses AICc selection, which
+        needs scikit-misc: without it ImportError is raised before any
+        feature is fitted, and no other span is used in its place. A number
+        does not need scikit-misc.
     reml : bool
         Fit the first, unweighted models by REML (True) or by maximum
         likelihood (False). Default True. dreamlet fits this step by
@@ -1739,6 +1755,9 @@ def estimate_weights(
     _validate_theta_upper(theta_upper)
     _validate_optimizer_settings(optimizer, maxiter, tol)
     _names_to_keep(keep, "estimate_weights", _KEEP_DIAGNOSTICS)
+    if isinstance(span, str) and span == "auto":
+        # Before anything is fitted: the smoothing comes after the first fits.
+        _require_smoother()
 
     # Check if input is AnnData
     is_anndata = hasattr(data, "X") and hasattr(data, "obs")
