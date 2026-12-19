@@ -42,7 +42,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from dreampy.de_types import DEResult, FitStatus, create_de_fit_from_results
+import dreampy as dp
+from dreampy.de_types import FitStatus, create_de_fit_from_results
 from dreampy.ebayes import ebayes
 from dreampy.preprocessing import estimate_weights
 
@@ -397,14 +398,11 @@ def test_multi_assay_summary_counts_boundary_fits_as_successes():
     after them.
     """
     mixed, _, _ = _mixed_fit()
-    result = DEResult(
-        fits={"mixed": mixed, "clean": _clean_fit()},
-        assay_order=["mixed", "clean"],
-    )
+    result = dp.summarize_fits({"mixed": mixed, "clean": _clean_fit()})
 
-    summary = result.summary().set_index("assay")
+    summary = result.set_index("assay")
 
-    assert list(result.summary().columns) == [
+    assert list(result.columns) == [
         "assay",
         "n_genes",
         "n_samples",
@@ -485,7 +483,7 @@ def test_estimate_weights_reports_nan_components_for_a_gene_with_no_estimate(mon
     monkeypatch.setattr("dreampy.fitting.fit_genes_parallel", stand_in_fitter)
 
     weights, info = estimate_weights(
-        log2_cpm, "~ condition + (1|donor)", metadata, lib_size, span=0.5, quiet=True
+        log2_cpm, "~ condition + (1|donor)", metadata, lib_size, span=0.5
     )
 
     assert weights.shape == (n_genes, n_samples)

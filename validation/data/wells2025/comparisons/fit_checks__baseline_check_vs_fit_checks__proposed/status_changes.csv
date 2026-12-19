@@ -1,0 +1,3 @@
+assay,gene,status_a,status_b,boundary_components_a,boundary_components_b,message_a,message_b
+cd4_naive,IGHG1,failed,boundary,,tissue_abbrev,no weights: the first fit in estimate_weights did not succeed,
+cd8_naive,POFUT2,boundary,success,tissue_abbrev,,,

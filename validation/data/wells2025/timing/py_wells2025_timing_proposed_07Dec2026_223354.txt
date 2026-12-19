@@ -1,0 +1,27 @@
+preprocessing: 171.2 sec
+model_fitting: 180.1 sec
+total: 351.4 sec
+n_assays: 13
+config: proposed
+restart: True
+boundary_check: step
+theta_upper: none
+weights_estimator: ML
+dreampy: 0.1.2
+
+per_assay_fitting:
+  cd3_gd: 6932 genes, 11.5 sec
+  cd4_cm: 10000 genes, 17.7 sec
+  cd4_naive: 9376 genes, 16.3 sec
+  cd4_tem: 7995 genes, 13.5 sec
+  cd4_temra: 5813 genes, 9.4 sec
+  cd4_treg: 8139 genes, 14.0 sec
+  cd4_trm: 9041 genes, 16.2 sec
+  cd8_cm: 5134 genes, 8.2 sec
+  cd8_mait: 5062 genes, 8.0 sec
+  cd8_naive: 8148 genes, 14.0 sec
+  cd8_tem: 7185 genes, 12.0 sec
+  cd8_temra: 7275 genes, 12.5 sec
+  cd8_trm: 8073 genes, 14.7 sec
+
+timestamp: 2026-12-07T22:33:54.217650

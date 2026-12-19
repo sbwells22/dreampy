@@ -12,6 +12,7 @@ These functions can be used standalone or composed into custom pipelines.
 
 from __future__ import annotations
 
+import logging
 import warnings
 from typing import TYPE_CHECKING
 
@@ -25,9 +26,33 @@ import numpy as np
 from scipy import sparse
 from scipy.interpolate import interp1d
 
+from ._messages import logger as _log
+from ._messages import progress_messages as _progress_messages
+
 # =============================================================================
 # Lowess Smoothing (ported from R)
 # =============================================================================
+
+
+def _require_smoother():
+    """
+    Return the loess class of scikit-misc, which span='auto' needs.
+
+    Raises
+    ------
+    ImportError
+        If scikit-misc cannot be imported. Nothing is used in its place.
+    """
+    try:
+        from skmisc.loess import loess
+    except ImportError as err:
+        raise ImportError(
+            "span='auto' chooses the span of the mean-variance trend with the loess "
+            "of scikit-misc, which could not be imported. Install it with "
+            "'conda install -c conda-forge scikit-misc', or give a number for span, "
+            "for example span=0.5."
+        ) from err
+    return loess
 
 
 def loess_auto(
@@ -79,7 +104,8 @@ def loess_auto(
     where traceL is the trace of the hat matrix (effective df).
     """
     from scipy.optimize import minimize_scalar
-    from skmisc.loess import loess
+
+    loess = _require_smoother()
 
     x = np.asarray(x, dtype=np.float64)
     y = np.asarray(y, dtype=np.float64)
@@ -430,23 +456,14 @@ def lowess_smooth(
     When span='auto', this replicates dreamlet's behavior which uses
     fANCOVA::loess.as() for automatic smoothing parameter selection.
 
-    When span='auto' and skmisc is not available, falls back to span=0.5
-    with a warning.
+    span='auto' needs scikit-misc. Without it ImportError is raised; no
+    other span is used in its place. A span given as a number does not
+    need it.
     """
     if isinstance(span, str) and span == "auto":
-        try:
-            # Use fANCOVA::loess.as equivalent
-            x_out, y_out, _optimal_span = loess_auto(x, y, degree=1, criterion="aicc")
-            return x_out, y_out
-        except ImportError:
-            warnings.warn(
-                "skmisc not available for automatic span selection. "
-                "Falling back to span=0.5. Install with: pip install scikit-misc",
-                stacklevel=2,
-            )
-            return lowess_r(x, y, f=0.5, nsteps=3, delta=None)
+        x_out, y_out, _optimal_span = loess_auto(x, y, degree=1, criterion="aicc")
+        return x_out, y_out
     else:
-        # Use R's lowess
         return lowess_r(x, y, f=float(span), nsteps=3, delta=None)
 
 
@@ -493,7 +510,7 @@ def compute_tmm_factors(
     *,
     assay_col: str | None = "assays",
     inplace: bool = False,
-    quiet: bool = False,
+    verbose: bool = False,
 ) -> np.ndarray | AnnData | None:
     """
     Compute normalization factors for RNA-seq count data.
@@ -530,8 +547,10 @@ def compute_tmm_factors(
     inplace : bool, default=False
         If True and data is AnnData, modify in place. If False, return copy.
         Ignored when data is array.
-    quiet : bool, default=False
-        If True, suppress progress messages. Only applies to AnnData input.
+    verbose : bool, default=False
+        If True, show this function's progress messages on standard error
+        for the length of the call. They are always sent to the "dreampy"
+        logger at level INFO, whatever this is; warnings do not depend on it.
 
     Returns
     -------
@@ -572,19 +591,20 @@ def compute_tmm_factors(
     is_anndata = hasattr(data, "X") and hasattr(data, "obs")
 
     if is_anndata:
-        return _compute_tmm_factors_anndata(
-            data,
-            method=method,
-            ref_column=ref_column,
-            log_ratio_trim=log_ratio_trim,
-            sum_trim=sum_trim,
-            do_weighting=do_weighting,
-            acutoff=acutoff,
-            p=p,
-            assay_col=assay_col,
-            inplace=inplace,
-            quiet=quiet,
-        )
+        with _progress_messages(verbose):
+            return _compute_tmm_factors_anndata(
+                data,
+                method=method,
+                ref_column=ref_column,
+                log_ratio_trim=log_ratio_trim,
+                sum_trim=sum_trim,
+                do_weighting=do_weighting,
+                acutoff=acutoff,
+                p=p,
+                assay_col=assay_col,
+                inplace=inplace,
+                verbose=verbose,
+            )
     else:
         # Array path (original implementation)
         return _compute_tmm_factors_array(
@@ -603,7 +623,7 @@ def _compute_tmm_factors_anndata(
     p: float = 0.75,
     assay_col: str | None = "assays",
     inplace: bool = False,
-    quiet: bool = False,
+    verbose: bool = False,
 ) -> AnnData | None:
     """Compute TMM factors for AnnData, optionally per-assay."""
 
@@ -630,8 +650,8 @@ def _compute_tmm_factors_anndata(
         norm_factors = _compute_tmm_factors_array(
             counts, lib_size, method, ref_column, log_ratio_trim, sum_trim, do_weighting, acutoff, p
         )
-        if not quiet:
-            print(f"compute_tmm_factors: {method} normalization complete ({n_samples} samples)")
+        if _log.isEnabledFor(logging.INFO):
+            _log.info(f"compute_tmm_factors: {method} normalization complete ({n_samples} samples)")
     else:
         # Per-assay normalization
         assays = pb.obs[assay_col].values
@@ -656,8 +676,8 @@ def _compute_tmm_factors_anndata(
 
             norm_factors[mask] = assay_factors
 
-        if not quiet:
-            print(
+        if _log.isEnabledFor(logging.INFO):
+            _log.info(
                 f"compute_tmm_factors: {method} normalization complete ({len(unique_assays)} assays, {n_samples} samples)"
             )
 
@@ -862,7 +882,7 @@ def filter_by_expr(
     *,
     assay_col: str | None = "assays",
     inplace: bool = False,
-    quiet: bool = False,
+    verbose: bool = False,
 ) -> np.ndarray | AnnData | dict[str, AnnData] | None:
     """
     Filter genes by expression levels.
@@ -896,8 +916,10 @@ def filter_by_expr(
     inplace : bool, default=False
         If True and data is AnnData with assay_col=None, modify in place.
         Ignored when assay_col is provided (always returns new objects).
-    quiet : bool, default=False
-        If True, suppress progress messages showing genes retained/lost.
+    verbose : bool, default=False
+        If True, show this function's progress messages on standard error
+        for the length of the call. They are always sent to the "dreampy"
+        logger at level INFO, whatever this is; warnings do not depend on it.
 
     Returns
     -------
@@ -940,18 +962,19 @@ def filter_by_expr(
     is_anndata = hasattr(data, "X") and hasattr(data, "obs")
 
     if is_anndata:
-        return _filter_by_expr_anndata(
-            data,
-            lib_size=lib_size,
-            norm_factors=norm_factors,
-            min_count=min_count,
-            min_total_count=min_total_count,
-            large_n=large_n,
-            min_prop=min_prop,
-            assay_col=assay_col,
-            inplace=inplace,
-            quiet=quiet,
-        )
+        with _progress_messages(verbose):
+            return _filter_by_expr_anndata(
+                data,
+                lib_size=lib_size,
+                norm_factors=norm_factors,
+                min_count=min_count,
+                min_total_count=min_total_count,
+                large_n=large_n,
+                min_prop=min_prop,
+                assay_col=assay_col,
+                inplace=inplace,
+                verbose=verbose,
+            )
     else:
         # Array path (original implementation)
         return _filter_by_expr_array(
@@ -969,7 +992,7 @@ def _filter_by_expr_anndata(
     min_prop: float = 0.4,
     assay_col: str | None = "assays",
     inplace: bool = False,
-    quiet: bool = False,
+    verbose: bool = False,
 ) -> AnnData | dict[str, AnnData] | None:
     """Filter genes in AnnData, optionally per-assay."""
 
@@ -1004,8 +1027,8 @@ def _filter_by_expr_anndata(
                 stacklevel=2,
             )
 
-        if not quiet:
-            print(
+        if _log.isEnabledFor(logging.INFO):
+            _log.info(
                 f"filter_by_expr: {n_kept}/{n_genes_input} genes retained ({n_lost} filtered out)"
             )
 
@@ -1020,8 +1043,8 @@ def _filter_by_expr_anndata(
         unique_assays = np.unique(assays)
 
         result = {}
-        if not quiet:
-            print(f"filter_by_expr: filtering {len(unique_assays)} assays")
+        if _log.isEnabledFor(logging.INFO):
+            _log.info(f"filter_by_expr: filtering {len(unique_assays)} assays")
 
         for assay in unique_assays:
             mask = assays == assay
@@ -1058,8 +1081,10 @@ def _filter_by_expr_anndata(
                     stacklevel=2,
                 )
 
-            if not quiet:
-                print(f"  {assay}: {n_kept}/{n_genes_input} genes retained ({n_lost} filtered out)")
+            if _log.isEnabledFor(logging.INFO):
+                _log.info(
+                    f"  {assay}: {n_kept}/{n_genes_input} genes retained ({n_lost} filtered out)"
+                )
 
             # Subset to kept genes
             result[assay] = assay_pb[:, keep].copy()
@@ -1132,7 +1157,7 @@ def filter_samples(
     assay_col: str | None = "assays",
     n_cells_col: str = "n_cells",
     inplace: bool = False,
-    quiet: bool = False,
+    verbose: bool = False,
 ) -> AnnData | None:
     """
     Filter pseudobulk samples by minimum cell count.
@@ -1159,8 +1184,10 @@ def filter_samples(
         Column in pb.obs containing cell counts per sample.
     inplace : bool, default=False
         If True, modify pb in place. If False, return filtered copy.
-    quiet : bool, default=False
-        If False, print filtering summary.
+    verbose : bool, default=False
+        If True, show this function's progress messages on standard error
+        for the length of the call. They are always sent to the "dreampy"
+        logger at level INFO, whatever this is; warnings do not depend on it.
 
     Returns
     -------
@@ -1200,82 +1227,89 @@ def filter_samples(
     """
 
     # Validate inputs
-    if n_cells_col not in pb.obs.columns:
-        raise ValueError(f"n_cells_col '{n_cells_col}' not found in pb.obs")
+    with _progress_messages(verbose):
+        if n_cells_col not in pb.obs.columns:
+            raise ValueError(f"n_cells_col '{n_cells_col}' not found in pb.obs")
 
-    if assay_col is not None and assay_col not in pb.obs.columns:
-        raise ValueError(f"assay_col '{assay_col}' not found in pb.obs")
+        if assay_col is not None and assay_col not in pb.obs.columns:
+            raise ValueError(f"assay_col '{assay_col}' not found in pb.obs")
 
-    n_cells = pb.obs[n_cells_col].values
-    n_samples_input = pb.n_obs
+        n_cells = pb.obs[n_cells_col].values
+        n_samples_input = pb.n_obs
 
-    # Step 1: Filter by min_cells
-    cells_mask = n_cells >= min_cells
-    n_dropped_cells = n_samples_input - np.sum(cells_mask)
+        # Step 1: Filter by min_cells
+        cells_mask = n_cells >= min_cells
+        n_dropped_cells = n_samples_input - np.sum(cells_mask)
 
-    if not quiet and n_dropped_cells > 0:
-        print(f"filter_samples: {n_dropped_cells} samples dropped (n_cells < {min_cells})")
+        if n_dropped_cells > 0:
+            _log.info(f"filter_samples: {n_dropped_cells} samples dropped (n_cells < {min_cells})")
 
-    # Step 2: Apply min_samples threshold
-    if assay_col is None:
-        # Global filtering (single-assay mode)
-        sample_mask = cells_mask
-        n_samples_retained = np.sum(sample_mask)
+        # Step 2: Apply min_samples threshold
+        if assay_col is None:
+            # Global filtering (single-assay mode)
+            sample_mask = cells_mask
+            n_samples_retained = np.sum(sample_mask)
 
-        if n_samples_retained < min_samples:
-            raise ValueError(
-                f"Only {n_samples_retained} samples have >= {min_cells} cells, "
-                f"but min_samples={min_samples} required."
-            )
+            if n_samples_retained < min_samples:
+                raise ValueError(
+                    f"Only {n_samples_retained} samples have >= {min_cells} cells, "
+                    f"but min_samples={min_samples} required."
+                )
 
-        if not quiet:
-            print(f"filter_samples: {n_samples_retained}/{n_samples_input} samples retained")
+            if _log.isEnabledFor(logging.INFO):
+                _log.info(
+                    f"filter_samples: {n_samples_retained}/{n_samples_input} samples retained"
+                )
 
-    else:
-        # Per-assay filtering (multi-assay mode)
-        assays = pb.obs[assay_col].values
-        unique_assays = np.unique(assays)
+        else:
+            # Per-assay filtering (multi-assay mode)
+            assays = pb.obs[assay_col].values
+            unique_assays = np.unique(assays)
 
-        # Count samples per assay after min_cells filtering
-        assays_to_keep = []
-        assays_dropped = []
+            # Count samples per assay after min_cells filtering
+            assays_to_keep = []
+            assays_dropped = []
 
-        for assay in unique_assays:
-            assay_cells_mask = (assays == assay) & cells_mask
-            n_assay_samples = np.sum(assay_cells_mask)
+            for assay in unique_assays:
+                assay_cells_mask = (assays == assay) & cells_mask
+                n_assay_samples = np.sum(assay_cells_mask)
 
-            if n_assay_samples >= min_samples:
-                assays_to_keep.append(assay)
-                if not quiet:
-                    print(f"  {assay}: {n_assay_samples} samples retained")
-            else:
-                assays_dropped.append((assay, n_assay_samples))
-                if not quiet:
-                    print(f"  {assay}: DROPPED ({n_assay_samples} samples < {min_samples})")
+                if n_assay_samples >= min_samples:
+                    assays_to_keep.append(assay)
+                    if _log.isEnabledFor(logging.INFO):
+                        _log.info(f"  {assay}: {n_assay_samples} samples retained")
+                else:
+                    assays_dropped.append((assay, n_assay_samples))
+                    warnings.warn(
+                        f"filter_samples: assay '{assay}' is dropped: it has {n_assay_samples} "
+                        f"samples after filtering, fewer than min_samples={min_samples}.",
+                        UserWarning,
+                        stacklevel=2,
+                    )
 
-        if len(assays_to_keep) == 0:
-            raise ValueError(
-                f"No assays have >= {min_samples} samples after filtering. "
-                f"Dropped: {[f'{a} ({n})' for a, n in assays_dropped]}"
-            )
+            if len(assays_to_keep) == 0:
+                raise ValueError(
+                    f"No assays have >= {min_samples} samples after filtering. "
+                    f"Dropped: {[f'{a} ({n})' for a, n in assays_dropped]}"
+                )
 
-        # Build final mask: passes min_cells AND belongs to kept assay
-        sample_mask = cells_mask & np.isin(assays, assays_to_keep)
+            # Build final mask: passes min_cells AND belongs to kept assay
+            sample_mask = cells_mask & np.isin(assays, assays_to_keep)
 
-        if not quiet:
-            n_retained = np.sum(sample_mask)
-            print(
-                f"filter_samples: {n_retained}/{n_samples_input} samples, "
-                f"{len(assays_to_keep)} assays retained, {len(assays_dropped)} dropped"
-            )
+            if _log.isEnabledFor(logging.INFO):
+                n_retained = np.sum(sample_mask)
+                _log.info(
+                    f"filter_samples: {n_retained}/{n_samples_input} samples, "
+                    f"{len(assays_to_keep)} assays retained, {len(assays_dropped)} dropped"
+                )
 
-    # Apply filter
-    if inplace:
-        # Modify in place by subsetting
-        pb._inplace_subset_obs(sample_mask)
-        return None
-    else:
-        return pb[sample_mask].copy()
+        # Apply filter
+        if inplace:
+            # Modify in place by subsetting
+            pb._inplace_subset_obs(sample_mask)
+            return None
+        else:
+            return pb[sample_mask].copy()
 
 
 # =============================================================================
@@ -1290,7 +1324,7 @@ def log2cpm(
     prior_count: float = 0.5,
     *,
     inplace: bool = False,
-    quiet: bool = False,
+    verbose: bool = False,
 ) -> np.ndarray | AnnData | None:
     """
     Transform count data to log2 counts per million (log2 CPM).
@@ -1310,8 +1344,10 @@ def log2cpm(
     inplace : bool, default=False
         If True and data is AnnData, replace .X in place. If False, return copy.
         Ignored when data is array.
-    quiet : bool, default=False
-        If True, suppress progress messages. Only applies to AnnData input.
+    verbose : bool, default=False
+        If True, show this function's progress messages on standard error
+        for the length of the call. They are always sent to the "dreampy"
+        logger at level INFO, whatever this is; warnings do not depend on it.
 
     Returns
     -------
@@ -1351,14 +1387,15 @@ def log2cpm(
     is_anndata = hasattr(data, "X") and hasattr(data, "obs")
 
     if is_anndata:
-        return _log2cpm_anndata(
-            data,
-            lib_size=lib_size,
-            norm_factors=norm_factors,
-            prior_count=prior_count,
-            inplace=inplace,
-            quiet=quiet,
-        )
+        with _progress_messages(verbose):
+            return _log2cpm_anndata(
+                data,
+                lib_size=lib_size,
+                norm_factors=norm_factors,
+                prior_count=prior_count,
+                inplace=inplace,
+                verbose=verbose,
+            )
     else:
         # Array path (original implementation)
         return _log2cpm_array(data, lib_size, norm_factors, prior_count)
@@ -1401,7 +1438,7 @@ def _log2cpm_anndata(
     norm_factors: np.ndarray | None = None,
     prior_count: float = 0.5,
     inplace: bool = False,
-    quiet: bool = False,
+    verbose: bool = False,
 ) -> AnnData | None:
     """Transform AnnData counts to log2 CPM, replacing .X."""
 
@@ -1450,8 +1487,8 @@ def _log2cpm_anndata(
     # Replace .X with transformed data (transpose back to samples × genes)
     pb.X = log2_cpm.T
 
-    if not quiet:
-        print(f"log2cpm: transformation complete ({pb.n_obs} samples, {pb.n_vars} genes)")
+    if _log.isEnabledFor(logging.INFO):
+        _log.info(f"log2cpm: transformation complete ({pb.n_obs} samples, {pb.n_vars} genes)")
 
     if inplace:
         return None
@@ -1514,15 +1551,23 @@ def estimate_weights(
     span: str | float = "auto",
     reml: bool = True,
     n_jobs: int = 1,
-    diagnostics_surface: bool = False,
-    diagnostics_path: bool = False,
-    quiet: bool = False,
+    keep=None,
+    verbose: bool = False,
+    restart: bool = True,
+    boundary_check: str = "step",
+    on_redundant: str = "drop",
+    theta_upper: float = np.inf,
+    optimizer: str = "bobyqa",
+    maxiter: int = 100,
+    tol: float = 1e-8,
 ) -> tuple[np.ndarray, dict] | AnnData:
     """
     Estimate voom precision weights from mean-variance trend.
 
     This is the KEY step that makes dreamlet/voom work. It:
-    1. Fits an initial linear mixed model to each gene (no weights)
+    1. Fits an initial linear mixed model to each gene (no weights). No test
+       degrees of freedom are computed for these fits; the weights do not
+       use them.
     2. Extracts residual variance (sigma) and fitted values
     3. Fits a lowess trend to the mean-variance relationship
     4. Computes observation-level precision weights
@@ -1538,7 +1583,7 @@ def estimate_weights(
     **AnnData mode:**
         pb = estimate_weights(
             pb, formula, span='auto', n_jobs=4,
-            diagnostics_surface=True
+            keep=["diagnostics_path"]
         )
 
     Parameters
@@ -1546,11 +1591,18 @@ def estimate_weights(
     data : AnnData or np.ndarray
         If AnnData: Pseudobulk with log2 CPM in .X (samples × genes)
         If ndarray: log2 CPM matrix (genes × samples)
-    formula : str or Formula
-        Model formula, e.g. "~ disease + (1|donor) + (1|batch)"
+        Every value must be finite.
+    formula : str, Formula or Design
+        Model formula, e.g. "~ disease + (1|donor) + (1|batch)", or a design
+        built from one by build_design(). A design is used as it is: nothing
+        is checked or cleaned again and no warning about it is issued. The
+        same design can then be passed to fit_models().
     metadata : pd.DataFrame, optional
-        Array mode only: Sample metadata with formula variables.
-        AnnData mode: reads from pb.obs
+        Array mode only: Sample metadata with formula variables, one row per
+        sample, in the order of the samples of the data.
+        AnnData mode: reads from pb.obs. Passing metadata with an AnnData
+        raises: it would not be read.
+        Must not be given with a design.
     lib_size : np.ndarray, optional
         Library sizes (samples,).
         AnnData mode: reads from pb.obs['lib_size'] if not provided
@@ -1561,29 +1613,123 @@ def estimate_weights(
         Original counts for all-zero gene detection.
         AnnData mode: reads from pb.layers['counts'] if not provided
     span : float or 'auto'
-        Lowess smoothing parameter. Default 'auto' uses AICc selection.
+        Lowess smoothing parameter. Default 'auto' uses AICc selection, which
+        needs scikit-misc: without it ImportError is raised before any
+        feature is fitted, and no other span is used in its place. A number
+        does not need scikit-misc.
     reml : bool
-        Use REML (True) or ML (False) for variance estimation. Default True.
-        Dreamlet's default is False.
+        Fit the first, unweighted models by REML (True) or by maximum
+        likelihood (False). Default True. dreamlet fits this step by
+        maximum likelihood: pass reml=False to reproduce its weights.
     n_jobs : int
         Number of parallel jobs for gene fitting. Default 1.
-    diagnostics_surface : bool
-        Compute log-likelihood surface for each gene. Default False.
-    diagnostics_path : bool
-        Record optimization path for each gene. Default False.
-    quiet : bool
-        Suppress progress messages. Default False.
+    keep : list of str, optional
+        What to keep of each gene's first fit beyond the basic diagnostics.
+        Default None: nothing. Mixed models only.
+        - "diagnostics_path": the variance parameters the optimizer visited
+          and the criterion at each. Any number of random effects.
+        - "diagnostics_surface": the criterion on a grid of 100 values of the
+          variance parameter from 0 to 5. Exactly one random effect. One
+          hundred evaluations more for each gene.
+        They are stored in each gene's entry of 'gene_diagnostics'. One name
+        may be given as a string. "residuals" and "fitted_values" are names
+        for fit_models(). A name that is not known, or one the fitted model
+        cannot have, raises before anything is fitted. In 0.1.2 these were
+        the arguments diagnostics_path and diagnostics_surface.
+    verbose : bool, default=False
+        If True, show this function's progress messages on standard error
+        for the length of the call. They are always sent to the "dreampy"
+        logger at level INFO, whatever this is; warnings do not depend on it.
+    restart : bool
+        If True (default), a gene whose optimizer run exits uncleanly is run
+        once more from the point at which it stopped, and counts as converged
+        if the second run exits cleanly or reaches the same criterion. If
+        False, convergence is judged as in 0.1.2. Mixed models only.
+    boundary_check : str
+        What is done with a converged fit that has a variance parameter at
+        exactly zero. Mixed models only.
+        - "step" (default): a small step off zero is tried for each such
+          parameter, and the gene is fitted once more only if that lowers the
+          criterion.
+        - "two_start": every such gene is fitted once more from a second
+          starting point, and the better of the two fits is kept. On the
+          Wells 2025 and Perez 2022 validation data this took 20 to 45% more
+          function evaluations in the fitting step and changed about one fit
+          in ten thousand.
+        - "none": nothing.
+        restart=False with boundary_check="none" gives the fitting of 0.1.2.
+        Under any setting a few fits in ten thousand can stop at a local
+        optimum, as they can in lme4, and a fit can differ slightly between
+        one process and parallel workers.
+    on_redundant : {"drop", "raise"}
+        What to do when a term or a column of the formula adds nothing to the
+        model. "drop" (default) removes it and issues a DesignWarning.
+        "raise" makes every such removal an error, before anything is fitted.
+        See build_design(). No effect with a design, which keeps the setting
+        it was built with.
+    theta_upper : float
+        Upper bound on the variance parameters the optimizer searches over.
+        Default infinity: no bound, as in lme4. dreampy 0.1.2 stopped at
+        100. A value that is not a positive number raises ValueError. Mixed
+        models only. See fit_models().
+    optimizer : {"bobyqa", "lbfgsb"}
+        The optimiser of the variance parameters. Mixed models only.
+        "bobyqa" (default) is Py-BOBYQA, which has to be installed for a
+        mixed model: ImportError otherwise, before any gene is fitted, and
+        nothing falls back to "lbfgsb". "lbfgsb" is scipy's L-BFGS-B and
+        runs only when asked for by name. Any other value raises ValueError,
+        also for a formula with no random effect. See fit_models().
+    maxiter : int
+        The budget of one run of the optimiser. Default 100: up to ten
+        times this number of evaluations for Py-BOBYQA, this number of
+        iterations for L-BFGS-B. Mixed models only. Not a whole number
+        raises TypeError, and below 1 ValueError.
+    tol : float
+        When a run of the optimiser stops. Default 1e-8. Mixed models only.
+        Not a number raises TypeError, and not finite or not above zero
+        ValueError.
+
+    Raises
+    ------
+    ImportError
+        For a mixed model with optimizer="bobyqa" when Py-BOBYQA is not
+        installed.
+    ValueError
+        Before any gene is fitted: if the data are not two-dimensional or
+        have a value that is NaN or infinite; if metadata is passed with an
+        AnnData or with a design; if the metadata or the library sizes do
+        not match the samples; whatever build_design() raises for the
+        formula. After the trend is fitted: if a weight computed from it is
+        not positive and finite.
 
     Returns
     -------
     If array mode: Tuple[np.ndarray, Dict]
         - weights: Precision weights (genes × samples)
-        - trend_info: Dict with 'xy' and 'line' coordinates
+        - trend_info: Dict with 'xy' and 'line' coordinates, the per-gene
+          results of the first fit, and 'no_weights'
     If AnnData mode: AnnData
         Input pb with added:
         - .layers['weights']: Precision weights (samples × genes)
         - .uns['voom_info']: Dict with Amean, sigma, fitted_vals, trend_xy,
-          trend_line, span, converged, gene_diagnostics (if enabled)
+          trend_line, span, converged, no_weights, gene_diagnostics (the
+          basic diagnostics of each gene's first fit, with what keep named)
+
+    Notes
+    -----
+    A gene whose first fit gives no usable residual variance takes no part
+    in the trend and gets no weights: its weights are NaN in every sample,
+    it is True in 'no_weights', and one warning gives the number of such
+    genes. fit_models() reports a gene without weights as a failed gene.
+    dreampy 0.1.2 gave such a gene a weight of 1 in every sample;
+    variancePartition removes it from the data. The first fit is unusable
+    when it raises an error, does not converge, or has a residual variance
+    that is zero or not finite; when the gene's values have a variance below
+    1e-5; and when the fixed-effect columns reproduce them to rounding.
+
+    With fewer than three usable first fits there is no trend to fit. Every
+    weight is then 1, with a warning; array mode returns an empty dict, and
+    AnnData mode stores the weights and removes .uns['voom_info'].
 
     Examples
     --------
@@ -1595,49 +1741,92 @@ def estimate_weights(
     >>> pb = dp.estimate_weights(pb, "~ disease + (1|donor)")
     >>> # Weights now in pb.layers['weights']
     """
+    # Late import to avoid circular dependency
+    from .design import Design
+    from .fitting import (
+        _KEEP_DIAGNOSTICS,
+        _names_to_keep,
+        _validate_boundary_check,
+        _validate_optimizer_settings,
+        _validate_theta_upper,
+    )
+
+    _validate_boundary_check(boundary_check)
+    _validate_theta_upper(theta_upper)
+    _validate_optimizer_settings(optimizer, maxiter, tol)
+    _names_to_keep(keep, "estimate_weights", _KEEP_DIAGNOSTICS)
+    if isinstance(span, str) and span == "auto":
+        # Before anything is fitted: the smoothing comes after the first fits.
+        _require_smoother()
+
     # Check if input is AnnData
     is_anndata = hasattr(data, "X") and hasattr(data, "obs")
 
     if is_anndata:
-        return _estimate_weights_anndata(
-            data,
-            formula=formula,
-            lib_size=lib_size,
-            norm_factors=norm_factors,
-            span=span,
-            reml=reml,
-            n_jobs=n_jobs,
-            diagnostics_surface=diagnostics_surface,
-            diagnostics_path=diagnostics_path,
-            quiet=quiet,
-        )
+        # The metadata of an AnnData is its .obs. Metadata passed beside it
+        # would not be read, so the weights could come from one table and the
+        # model fit from another. With a design the error is raised further on.
+        if metadata is not None and not isinstance(formula, Design):
+            raise ValueError(
+                "estimate_weights: metadata was passed together with an AnnData. The "
+                "metadata of an AnnData is read from its .obs, so metadata passed beside "
+                "it would be ignored. Put the columns in .obs, or pass arrays with "
+                "metadata."
+            )
+        with _progress_messages(verbose):
+            return _estimate_weights_anndata(
+                data,
+                formula=formula,
+                lib_size=lib_size,
+                norm_factors=norm_factors,
+                span=span,
+                reml=reml,
+                n_jobs=n_jobs,
+                keep=keep,
+                verbose=verbose,
+                restart=restart,
+                boundary_check=boundary_check,
+                on_redundant=on_redundant,
+                metadata_given=metadata,
+                theta_upper=theta_upper,
+                optimizer=optimizer,
+                maxiter=maxiter,
+                tol=tol,
+            )
     else:
         # Array mode
-        if metadata is None:
+        if metadata is None and not isinstance(formula, Design):
             raise ValueError(
                 "metadata is required for array mode. "
                 "For AnnData input, metadata is read from pb.obs automatically."
             )
-        return _estimate_weights_array(
-            Y=data,
-            formula=formula,
-            metadata=metadata,
-            lib_size=lib_size,
-            norm_factors=norm_factors,
-            counts=counts,
-            span=span,
-            reml=reml,
-            n_jobs=n_jobs,
-            diagnostics_surface=diagnostics_surface,
-            diagnostics_path=diagnostics_path,
-            quiet=quiet,
-        )
+        with _progress_messages(verbose):
+            return _estimate_weights_array(
+                Y=data,
+                formula=formula,
+                metadata=metadata,
+                lib_size=lib_size,
+                norm_factors=norm_factors,
+                counts=counts,
+                span=span,
+                reml=reml,
+                n_jobs=n_jobs,
+                keep=keep,
+                verbose=verbose,
+                restart=restart,
+                boundary_check=boundary_check,
+                on_redundant=on_redundant,
+                theta_upper=theta_upper,
+                optimizer=optimizer,
+                maxiter=maxiter,
+                tol=tol,
+            )
 
 
 def _estimate_weights_array(
     Y: np.ndarray,
     formula: str | Formula,
-    metadata: pd.DataFrame,
+    metadata: pd.DataFrame | None,
     lib_size: np.ndarray,
     *,
     norm_factors: np.ndarray | None = None,
@@ -1645,9 +1834,17 @@ def _estimate_weights_array(
     span: str | float = "auto",
     reml: bool = True,
     n_jobs: int = 1,
-    diagnostics_surface: bool = False,
-    diagnostics_path: bool = False,
-    quiet: bool = False,
+    keep=None,
+    verbose: bool = False,
+    restart: bool = True,
+    boundary_check: str = "step",
+    on_redundant: str = "drop",
+    sample_names=None,
+    stacklevel: int = 4,
+    theta_upper: float = np.inf,
+    optimizer: str = "bobyqa",
+    maxiter: int = 100,
+    tol: float = 1e-8,
 ) -> tuple[np.ndarray, dict]:
     """
     Array-mode implementation of estimate_weights.
@@ -1656,10 +1853,10 @@ def _estimate_weights_array(
     ----------
     Y : np.ndarray (genes × samples)
         Log2 CPM expression matrix
-    formula : str or Formula
-        Model formula
-    metadata : pd.DataFrame
-        Sample metadata (rows = samples)
+    formula : str, Formula or Design
+        Model formula, or a design
+    metadata : pd.DataFrame or None
+        Sample metadata (rows = samples). None with a design.
     lib_size : np.ndarray (samples,)
         Library sizes
     norm_factors : np.ndarray (samples,), optional
@@ -1672,25 +1869,46 @@ def _estimate_weights_array(
         REML estimation
     n_jobs : int
         Parallel jobs
-    diagnostics_surface, diagnostics_path : bool
-        Diagnostic options
-    quiet : bool
-        Suppress messages
+    keep : list of str, optional
+        See estimate_weights
+    verbose : bool
+        Passed on by estimate_weights(); see there.
+    restart, boundary_check, theta_upper
+        Passed to the fitter; see estimate_weights
+    on_redundant : str
+        See estimate_weights
+    sample_names : sequence, optional
+        The sample names of the data, if the data carry them. Compared with
+        those of a design.
+    stacklevel : int
+        Where a DesignWarning points; 4 is the caller of estimate_weights
+        when this function is called from it directly.
 
     Returns
     -------
     weights : np.ndarray (genes × samples)
-        Precision weights
+        Precision weights. NaN in every sample for a gene without weights.
     trend_info : Dict
-        Trend fitting information
+        Trend fitting information, with 'no_weights', a boolean per gene.
+        Empty when there were too few usable fits for a trend.
     """
 
     # Late import to avoid circular dependency
-    # Import design matrix builder
-    from .design import build_model_matrices
-    from .fitting import fit_genes_parallel
+    from .de_types import FeatureFit
+    from .design import Design, _design_for_call
+    from .fitting import (
+        _KEEP_DIAGNOSTICS,
+        _check_keep_against_design,
+        _check_response,
+        _count,
+        _failed_feature,
+        _features_not_to_fit,
+        _names_to_keep,
+        fit_genes_parallel,
+    )
 
-    # Validate inputs
+    # Validate inputs. The data: two-dimensional and finite, or nothing is fitted.
+    Y = _check_response(Y, "estimate_weights")
     n_genes, n_samples = Y.shape
 
     if lib_size is None:
@@ -1700,7 +1918,7 @@ def _estimate_weights_array(
     if len(lib_size) != n_samples:
         raise ValueError(f"lib_size length ({len(lib_size)}) must match n_samples ({n_samples})")
 
-    if len(metadata) != n_samples:
+    if not isinstance(formula, Design) and len(metadata) != n_samples:
         raise ValueError(f"metadata has {len(metadata)} rows but Y has {n_samples} samples")
 
     # Default norm_factors
@@ -1711,35 +1929,80 @@ def _estimate_weights_array(
 
     effective_lib_size = lib_size * norm_factors
 
-    # Build all model matrices once for this assay
-    formula_str = formula if isinstance(formula, str) else formula.original
-    X, _coef_names, Z, block_sizes, re_names, formula_clean, cleaning_warnings = (
-        build_model_matrices(formula_str, metadata, verbose=not quiet)
+    # The design: built once for this assay from the formula, or used as given.
+    # Each message about a formula is issued here, once, as a DesignWarning
+    # that points at the caller of estimate_weights.
+    design = _design_for_call(
+        formula,
+        metadata,
+        on_redundant,
+        n_samples,
+        function="estimate_weights",
+        sample_names=sample_names,
+        stacklevel=stacklevel,
     )
-
-    # Emit cleaning warnings if any
-    for w in cleaning_warnings:
-        if "dropped" in w.lower() or "collinear" in w.lower():
-            warnings.warn(w, stacklevel=2)
+    # What to keep, checked against the model that will be fitted, before
+    # anything is fitted.
+    kept = _names_to_keep(keep, "estimate_weights", _KEEP_DIAGNOSTICS)
+    _check_keep_against_design(kept, design, "estimate_weights")
+    # Copies, so that nothing in the fitting code can write to the design.
+    X = np.array(design.X)
+    Z = np.array(design.Z) if design.is_mixed else None
+    block_sizes = list(design.block_sizes) if design.is_mixed else None
+    re_names = list(design.grouping_names) if design.is_mixed else None
+    formula_str = design.formula_given.original
+    formula_clean = design.formula.to_string()
 
     # Fit models to get sigma, Amean, fitted_values
-    if not quiet:
-        print(f"estimate_weights: Fitting {n_genes} genes with formula '{formula_clean}'...")
+    if _log.isEnabledFor(logging.INFO):
+        _log.info(f"estimate_weights: Fitting {n_genes} genes with formula '{formula_clean}'...")
 
-    results = fit_genes_parallel(
-        Y=Y,
-        X=X,
-        Z=Z,
-        block_sizes=block_sizes,
-        weights_matrix=None,  # No weights on first pass
-        re_names=re_names,
-        reml=reml,
-        n_jobs=n_jobs,
-        backend="loky",
-        verbose=not quiet,
-        diagnostics_surface=diagnostics_surface,
-        diagnostics_path=diagnostics_path,
-    )
+    # Genes that cannot be fitted whatever the model: next to no variance, or
+    # reproduced by the fixed-effect columns. They are not fitted, take no part
+    # in the trend and get no weights.
+    not_fitted = _features_not_to_fit(Y, X)
+    to_fit = [i for i in range(n_genes) if i not in not_fitted]
+
+    if to_fit:
+        fitted = fit_genes_parallel(
+            Y=Y if len(to_fit) == n_genes else Y[to_fit],
+            X=X,
+            Z=Z,
+            block_sizes=block_sizes,
+            weights_matrix=None,  # No weights on first pass
+            re_names=re_names,
+            reml=reml,
+            n_jobs=n_jobs,
+            backend="loky",
+            verbose=verbose,
+            **(
+                {
+                    "diagnostics_surface": "diagnostics_surface" in kept,
+                    "diagnostics_path": "diagnostics_path" in kept,
+                }
+                if Z is not None
+                else {}
+            ),
+            restart=restart,
+            boundary_check=boundary_check,
+            theta_upper=theta_upper,
+            optimizer=optimizer,
+            maxiter=maxiter,
+            tol=tol,
+            # The weights use sigma and the fitted values only: no test
+            # degrees of freedom are computed for these fits.
+            ddf=None,
+        )
+    else:
+        fitted = []
+
+    # One result per gene, in the order of Y.
+    results = [None] * n_genes
+    for j, i in enumerate(to_fit):
+        results[i] = fitted[j]
+    for i, reason in not_fitted.items():
+        results[i] = _failed_feature(n_samples, X.shape[1], Y[i], error=reason, mixed=Z is not None)
+    results = [FeatureFit.from_dict(result) for result in results]
 
     # Extract results
     sigma = np.zeros(n_genes)
@@ -1761,22 +2024,21 @@ def _estimate_weights_array(
             sigma_u_dict[name] = np.full(n_genes, np.nan)
 
     for i, fit in enumerate(results):
-        sigma[i] = fit["sigma"]
-        Amean[i] = fit["Amean"]
-        fitted_vals[i, :] = fit["fitted_values"]
-        converged[i] = fit.get("converged", True)
-        hit_lower_bound[i] = fit.get("hit_lower_bound", False)
-        gene_diagnostics.append(fit.get("diagnostics", None))
+        sigma[i] = fit.sigma
+        Amean[i] = fit.ave_expr
+        fitted_vals[i, :] = np.nan if fit.fitted_values is None else fit.fitted_values
+        converged[i] = fit.converged
+        hit_lower_bound[i] = fit.at_boundary
+        gene_diagnostics.append(fit.diagnostics)
 
-        # Collect per-RE theta and sigma_u
-        theta_val = fit.get("theta", {})
-        if isinstance(theta_val, dict):
-            for name, val in theta_val.items():
+        # theta and sigma_u per grouping variable. A fit that gives no usable
+        # estimate reports NaN: its numbers are not estimates.
+        usable = fit.converged and np.isfinite(fit.sigma) and fit.sigma > 0
+        if usable:
+            for name, val in (fit.theta or {}).items():
                 if name in theta_dict:
                     theta_dict[name][i] = val
-        sigma_u_val = fit.get("sigma_u", {})
-        if isinstance(sigma_u_val, dict):
-            for name, val in sigma_u_val.items():
+            for name, val in (fit.sigma_u or {}).items():
                 if name in sigma_u_dict:
                     sigma_u_dict[name][i] = val
 
@@ -1784,8 +2046,8 @@ def _estimate_weights_array(
     keep_genes = np.isfinite(sigma) & (sigma > 0) & converged
     n_kept = np.sum(keep_genes)
 
-    if not quiet:
-        print(f"estimate_weights: {n_kept}/{n_genes} genes converged with valid sigma")
+    if _log.isEnabledFor(logging.INFO):
+        _log.info(f"estimate_weights: {n_kept}/{n_genes} genes converged with valid sigma")
 
     if n_kept < 3:
         warnings.warn(
@@ -1831,14 +2093,37 @@ def _estimate_weights_array(
     fitted_logcount = np.log2(fitted_count)
 
     # w = 1 / f(fitted_logcount)^4
-    weights_kept = 1.0 / (f_interp(fitted_logcount) ** 4)
+    with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+        weights_kept = 1.0 / (f_interp(fitted_logcount) ** 4)
 
-    # Expand weights to all genes (non-converged get weight=1.0)
-    weights = np.ones((n_genes, n_samples))
+    # A weight this function computes has to be usable by the fit that follows.
+    unusable = ~(np.isfinite(weights_kept) & (weights_kept > 0))
+    if unusable.any():
+        raise ValueError(
+            f"estimate_weights: {_count(int(unusable.sum()), 'weight')} computed from the "
+            f"mean-variance trend, in {_count(int(unusable.any(axis=1).sum()), 'feature')}, "
+            f"{'is' if unusable.sum() == 1 else 'are'} not positive and finite. The fitted "
+            "trend is zero or not finite at those fitted values. Try another span."
+        )
+
+    # Expand weights to all genes. A gene whose first fit was not usable has no
+    # weights: NaN in every sample, which fit_models() reports as a failed gene.
+    weights = np.full((n_genes, n_samples), np.nan)
     weights[keep_genes, :] = weights_kept
 
+    n_without = int(n_genes - n_kept)
+    if n_without > 0:
+        warnings.warn(
+            f"estimate_weights: {n_without} of {_count(n_genes, 'feature')} "
+            f"{'has' if n_without == 1 else 'have'} no weights, because the first fit did not "
+            "give a usable residual variance. Such a feature has NaN for every weight and is "
+            "True in 'no_weights'; fit_models() reports it as a failed feature.",
+            UserWarning,
+            stacklevel=stacklevel - 1,
+        )
+
     # Check for extreme weights
-    max_weight = np.max(weights)
+    max_weight = np.max(weights_kept)
     if max_weight > 1e8:
         warnings.warn(
             f"Maximum precision weight is {max_weight:.2e}, suggesting poor smoothing. "
@@ -1859,6 +2144,7 @@ def _estimate_weights_array(
         "theta": theta_dict if theta_dict else None,
         "sigma_u": sigma_u_dict if sigma_u_dict else None,
         "gene_diagnostics": gene_diagnostics,
+        "no_weights": ~keep_genes,
     }
 
     return weights, trend_info
@@ -1873,9 +2159,16 @@ def _estimate_weights_anndata(
     span: str | float = "auto",
     reml: bool = True,
     n_jobs: int = 1,
-    diagnostics_surface: bool = False,
-    diagnostics_path: bool = False,
-    quiet: bool = False,
+    keep=None,
+    verbose: bool = False,
+    restart: bool = True,
+    boundary_check: str = "step",
+    on_redundant: str = "drop",
+    metadata_given=None,
+    theta_upper: float = np.inf,
+    optimizer: str = "bobyqa",
+    maxiter: int = 100,
+    tol: float = 1e-8,
 ) -> AnnData:
     """
     AnnData-mode implementation of estimate_weights.
@@ -1898,16 +2191,26 @@ def _estimate_weights_anndata(
         REML estimation
     n_jobs : int
         Parallel jobs
-    diagnostics_surface, diagnostics_path : bool
-        Diagnostic options
-    quiet : bool
-        Suppress messages
+    keep : list of str, optional
+        See estimate_weights
+    verbose : bool
+        Passed on by estimate_weights(); see there.
+    restart, boundary_check, theta_upper
+        Passed to the fitter; see estimate_weights
+    on_redundant : str
+        See estimate_weights
+    metadata_given : pd.DataFrame, optional
+        The metadata argument of estimate_weights. Not used with a formula,
+        for which the metadata is pb.obs; an error with a design.
 
     Returns
     -------
     AnnData
         Modified pb with .layers['weights'] and .uns['voom_info']
     """
+    from .design import Design
+
+    has_design = isinstance(formula, Design)
 
     # Validate AnnData has required data
     if pb.X is None:
@@ -1921,8 +2224,9 @@ def _estimate_weights_anndata(
     else:
         Y = pb.X.T  # (genes × samples)
 
-    # Get metadata from pb.obs
-    metadata = pb.obs
+    # Get metadata from pb.obs. A design needs none; metadata passed beside
+    # one is handed on so that the error for it is raised.
+    metadata = metadata_given if has_design else pb.obs
 
     # Get lib_size
     if lib_size is None:
@@ -1974,14 +2278,31 @@ def _estimate_weights_anndata(
         span=span,
         reml=reml,
         n_jobs=n_jobs,
-        diagnostics_surface=diagnostics_surface,
-        diagnostics_path=diagnostics_path,
-        quiet=quiet,
+        keep=keep,
+        verbose=verbose,
+        restart=restart,
+        boundary_check=boundary_check,
+        on_redundant=on_redundant,
+        sample_names=pb.obs.index,
+        stacklevel=5,
+        theta_upper=theta_upper,
+        optimizer=optimizer,
+        maxiter=maxiter,
+        tol=tol,
     )
 
     # Store results in AnnData
     # Weights: transpose back to (samples × genes)
     pb.layers["weights"] = weights.T
+
+    # Too few usable fits for a trend: the weights are uniform and there is no
+    # trend to describe. A description left by an earlier call would be of
+    # other weights, so it is removed.
+    if not trend_info:
+        pb.uns.pop("voom_info", None)
+        if _log.isEnabledFor(logging.INFO):
+            _log.info("estimate_weights: Uniform weights stored in .layers['weights']")
+        return pb
 
     # Store voom info
     pb.uns["voom_info"] = {
@@ -1998,11 +2319,12 @@ def _estimate_weights_anndata(
         "theta": trend_info["theta"],
         "sigma_u": trend_info["sigma_u"],
         "gene_diagnostics": trend_info["gene_diagnostics"],
+        "no_weights": trend_info["no_weights"],
     }
 
-    if not quiet:
-        print("estimate_weights: Weights stored in .layers['weights']")
-        print("estimate_weights: Voom info stored in .uns['voom_info']")
+    if _log.isEnabledFor(logging.INFO):
+        _log.info("estimate_weights: Weights stored in .layers['weights']")
+        _log.info("estimate_weights: Voom info stored in .uns['voom_info']")
 
     return pb
 

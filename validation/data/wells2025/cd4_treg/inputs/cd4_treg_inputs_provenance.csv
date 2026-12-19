@@ -1,0 +1,14 @@
+key,value
+script,validation/python/export_cd4_treg_inputs.py
+dataset,wells2025_filtered.h5ad
+assay,cd4_treg
+groupby,MMoCHi_annotation;donor_id;tissue_abbrev
+min_cells,20
+min_samples,4
+seed,11
+n_subset,500
+n_samples,135
+n_genes,18842
+n_kept_genes,8139
+dreampy_version,0.1.2
+numpy_version,2.4.2

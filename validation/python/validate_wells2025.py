@@ -19,27 +19,59 @@ Validation strategy:
   - voom weights through eBayes: validation_metrics (7-metric report) +
     assert_agreement (correlation floor + fraction-based tolerance gate)
 
-Outputs:
+Settings, read from the environment:
+  DREAMPY_FIT_CONFIG         which fit settings to run. Default: proposed.
+                               baseline   restart=False, boundary_check="none",
+                                          theta_upper=100 (the fitting of 0.1.2)
+                               proposed   restart=True, boundary_check="step"
+                               two_start  restart=True, boundary_check="two_start"
+  DREAMPY_WEIGHTS_ESTIMATOR  ML or REML, for the weights step. Default: ML,
+                             which is what the R reference used. With REML the
+                             pipeline runs and writes its outputs, and every
+                             comparison with R is skipped: there is no R
+                             reference for that combination.
+  WELLS2025_REF            folder of the R reference CSVs.
+                             Default: validation/data/wells2025/r_ref
+  WELLS2025_OUT            folder the outputs are written to. Default:
+                             validation/data/wells2025/<folder of the config>,
+                             which is baseline_check, proposed or two_start,
+                             with a subfolder reml_weights when the weights
+                             are fitted by REML.
+
+  The input is validation/data/wells2025/wells2025_filtered.h5ad. It is not read
+  from the environment.
+
+Outputs, in the output folder:
+  - <assay>_py_*.csv: every intermediate quantity, mirroring the R reference
   - wells2025_validation_metrics.csv: one row per (assay, quantity,
-    coefficient) with all 7 metrics + gate results, for the paper
-  - py_wells2025_timing_{timestamp}.txt: per-assay timing breakdown
+    coefficient) with all 7 metrics + gate results, for the paper. Not written
+    when the comparison with R is skipped.
+  - wells2025_fit_status_summary.csv: status counts per assay
+  - run_info.json: the settings of the run and its timings
+Output, in validation/data/wells2025/timing:
+  - py_wells2025_timing_<label>_<timestamp>.txt: per-assay timing breakdown.
+    The label is the config, with _reml_weights added for REML weights.
+
+The stored outputs of 0.1.2, in v0_1_2, and the R references are never written
+to: the script stops if the output folder is one of them or the dataset folder.
 
 Prerequisites:
   1. preprocess_wells2025.py has produced wells2025_filtered.h5ad
-  2. reference_wells2025.R has produced *_ref_*.csv files in DATADIR
-
-Environment:
-  INPUT_H5AD  — path to wells2025_filtered.h5ad (required)
-  WELLS2025_REF   — path to reference CSV directory (optional, defaults to
-                     ../data/wells2025 relative to this file)
+  2. reference_wells2025.R has produced *_ref_*.csv files, now kept in r_ref
 
 Usage:
   pytest validation/python/validate_wells2025.py -v
 
-  # Override input path:
-  INPUT_H5AD=/path/to/wells2025_filtered.h5ad pytest validation/python/validate_wells2025.py -v
+  # The fitting of 0.1.2, into baseline_check:
+  DREAMPY_FIT_CONFIG=baseline pytest validation/python/validate_wells2025.py -v
+
+  # Default usage, REML weights, into proposed/reml_weights:
+  DREAMPY_WEIGHTS_ESTIMATOR=REML pytest validation/python/validate_wells2025.py -v
+
+Two runs are compared with validation/python/compare_runs.py.
 """
 
+import json
 import os
 import numpy as np
 import pandas as pd
@@ -81,6 +113,10 @@ AGREE_LODS = dict(corr_min=0.999, atol=0.5, frac_max=0.02)
 
 # --- Scalars: simple relative tolerance ---
 TOL_S2_PRIOR = dict(rtol=0.005)
+
+# Of the genes dreampy gives the status LOW_DF (fewer than one residual degree
+# of freedom), the share that must be genes R's fit-level reference lacks.
+LOW_DF_DROPPED_BY_R_MIN = 0.9
 TOL_DF_PRIOR = dict(rtol=0.005)
 
 # =============================================================================
@@ -92,13 +128,83 @@ TOL_DF_PRIOR = dict(rtol=0.005)
 SCRIPT_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPT_DIR.parent.parent  # dreampy/
 
-INPUT_H5AD = str(REPO_ROOT / "validation/data/wells2025/wells2025_filtered.h5ad")
-REF_DIR = Path(
-    os.environ.get(
-        "WELLS2025_REF",
-        Path(__file__).parent.parent / "data" / "wells2025",
+DATASET = "wells2025"
+DATA_DIR = REPO_ROOT / "validation" / "data" / DATASET
+
+INPUT_H5AD = str(DATA_DIR / f"{DATASET}_filtered.h5ad")
+
+# =============================================================================
+# Run settings, from the environment
+# =============================================================================
+
+# The fit settings a run can use, and the folder each writes to.
+FIT_CONFIGS = {
+    # The fitting of 0.1.2, which also stopped theta at 100. The other two
+    # leave theta_upper at its default: no bound.
+    "baseline": dict(restart=False, boundary_check="none", theta_upper=100.0),
+    "proposed": dict(restart=True, boundary_check="step"),
+    "two_start": dict(restart=True, boundary_check="two_start"),
+}
+CONFIG_FOLDERS = {
+    "baseline": "baseline_check",
+    "proposed": "proposed",
+    "two_start": "two_start",
+}
+
+FIT_CONFIG = os.environ.get("DREAMPY_FIT_CONFIG", "proposed").strip()
+if FIT_CONFIG not in FIT_CONFIGS:
+    raise ValueError(
+        f"DREAMPY_FIT_CONFIG={FIT_CONFIG!r} is not one of {sorted(FIT_CONFIGS)}"
     )
-)
+FIT_SETTINGS = FIT_CONFIGS[FIT_CONFIG]
+
+# The R reference fitted the weights by ML. REML is dreampy's default usage and
+# has no R reference, so a run with REML weights is not compared with R.
+WEIGHTS_ESTIMATOR = os.environ.get("DREAMPY_WEIGHTS_ESTIMATOR", "ML").strip().upper()
+if WEIGHTS_ESTIMATOR not in ("ML", "REML"):
+    raise ValueError(
+        f"DREAMPY_WEIGHTS_ESTIMATOR={WEIGHTS_ESTIMATOR!r} is not ML or REML"
+    )
+WEIGHTS_REML = WEIGHTS_ESTIMATOR == "REML"
+COMPARE_WITH_R = not WEIGHTS_REML
+
+RUN_LABEL = FIT_CONFIG + ("_reml_weights" if WEIGHTS_REML else "")
+
+REF_DIR = Path(os.environ.get("WELLS2025_REF", DATA_DIR / "r_ref"))
+
+_default_out = DATA_DIR / CONFIG_FOLDERS[FIT_CONFIG]
+if WEIGHTS_REML:
+    _default_out = _default_out / "reml_weights"
+OUT_DIR = Path(os.environ.get("WELLS2025_OUT", _default_out))
+
+TIMING_DIR = DATA_DIR / "timing"
+
+# Folders a run must never write into.
+STORED_DIR = DATA_DIR / "v0_1_2"
+
+
+def _check_out_dir():
+    """Stop before anything is written to the stored outputs or the references."""
+    out = OUT_DIR.resolve()
+    for protected, what in (
+        (STORED_DIR, "the stored outputs of 0.1.2"),
+        (REF_DIR, "the R references"),
+        (TIMING_DIR, "the timing files"),
+    ):
+        protected = Path(protected).resolve()
+        if out == protected or protected in out.parents:
+            raise RuntimeError(
+                f"The output folder {OUT_DIR} is, or is inside, {what} ({protected}). "
+                f"Set WELLS2025_OUT to another folder."
+            )
+    if out == DATA_DIR.resolve():
+        raise RuntimeError(
+            f"The output folder {OUT_DIR} is the dataset folder itself. Outputs go "
+            f"in a folder of their own; set WELLS2025_OUT or leave it unset."
+        )
+
+
+_check_out_dir()
 
 # =============================================================================
 # Pipeline constants — must match reference_wells2025.R exactly
@@ -383,7 +489,7 @@ def _write_metrics_csv():
     """Write METRICS_LOG to CSV for the paper."""
     if not METRICS_LOG:
         return
-    csv_path = REF_DIR / "wells2025_validation_metrics.csv"
+    csv_path = OUT_DIR / "wells2025_validation_metrics.csv"
     try:
         df = pd.DataFrame(METRICS_LOG)
         df.to_csv(csv_path, index=False, float_format="%.6f")
@@ -405,15 +511,18 @@ def _save_fit_status(assay_name, fit, fit_eb, ref_dir):
 
     Writes {assay}_py_fit_status.csv with one row per gene:
       gene                 gene name
-      status               success, boundary or failed (the FitStatus name)
+      status               success, boundary, failed or low_df (the FitStatus name)
       boundary_components  random effects whose theta is at the boundary,
                            separated by ";" (empty if none)
       sigma                residual standard deviation as stored on the fit
       t_finite             whether every moderated t-statistic is finite
-      message              the stored fit message (empty unless the fit failed)
+      message              the stored fit message (empty unless the fit failed
+                           or is low_df)
 
-    The three status counts are exclusive and sum to n_genes. They count the
-    status codes as stored, so "success" here does not include boundary fits.
+    The status counts are exclusive and sum to n_genes. They count the status
+    codes as stored, so "success" here does not include boundary fits, and
+    "failed" does not include low_df: a fit that ran, with fewer than one
+    residual degree of freedom.
 
     Returns a dict for STATUS_LOG. Never raises: a problem is printed and the
     returned row carries what could be counted.
@@ -468,8 +577,13 @@ def _save_fit_status(assay_name, fit, fit_eb, ref_dir):
         row["n_status_success"] = int(np.sum(names == "success"))
         row["n_status_boundary"] = int(np.sum(names == "boundary"))
         row["n_status_failed"] = int(np.sum(names == "failed"))
+        row["n_status_low_df"] = int(np.sum(names == "low_df"))
         row["n_status_other"] = int(
-            n_genes - row["n_status_success"] - row["n_status_boundary"] - row["n_status_failed"]
+            n_genes
+            - row["n_status_success"]
+            - row["n_status_boundary"]
+            - row["n_status_failed"]
+            - row["n_status_low_df"]
         )
         row["n_t_not_finite"] = int(np.sum(~t_finite))
         sigma = np.asarray(fit.sigma, dtype=float)
@@ -506,7 +620,7 @@ def _write_status_csv():
     # Blank, not 0, for an assay with no comparison in this session.
     df["max_genes_not_compared"] = [not_compared.get(a, "") for a in df["assay"]]
 
-    csv_path = REF_DIR / "wells2025_fit_status_summary.csv"
+    csv_path = OUT_DIR / "wells2025_fit_status_summary.csv"
     try:
         df.to_csv(csv_path, index=False)
         print(f"\nFit status summary written to: {csv_path}")
@@ -529,6 +643,10 @@ def _write_status_csv():
 
 def load_ref(assay, ref_type, index_col=None):
     """Load an R reference CSV: {assay}_ref_{ref_type}.csv"""
+    if not COMPARE_WITH_R:
+        pytest.skip(
+            "weights fitted by REML: there is no R reference for this combination"
+        )
     path = REF_DIR / f"{assay}_ref_{ref_type}.csv"
     if not path.exists():
         pytest.skip(f"Reference file not found: {path.name}")
@@ -540,17 +658,19 @@ def py_sample_to_r_sample(py_name):
     Convert dreampy sample name to R-style donor_id_tissue_abbrev string.
 
     dreampy aggregate_pseudobulk with groupby=[assay, donor_id, tissue_abbrev]
-    produces obs_names like "('cd3_gd', '582C', 'spl')".
+    produces obs_names like "cd3_gd:582C:spl".
     R's aggregateToPseudoBulk uses sample_id = "donor_id_tissue_abbrev", giving
     plain strings like "582C_spl".
 
-    Extracts the last two components (donor, tissue) and joins with '_'.
+    Drops the first component (the assay) and joins the rest with '_'.
     """
-    s = str(py_name)
-    if s.startswith("("):
-        parts = s.strip("()").replace("'", "").split(", ")
-        return "_".join(parts[1:])
-    return s
+    parts = str(py_name).split(":")
+    if len(parts) < 2:
+        raise ValueError(
+            f"Sample name {py_name!r} is not '<assay>:<value>[:<value>...]'. "
+            f"It was not made by aggregate_pseudobulk with the GROUPBY of this script."
+        )
+    return "_".join(parts[1:])
 
 
 def intersect_genes(py_genes, ref_index, assay, ref_name):
@@ -765,6 +885,18 @@ def pipeline():
     if len(ASSAYS) == 0:
         pytest.skip(f"No reference CSVs found in {REF_DIR}")
 
+    _check_out_dir()
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    print(
+        f"\n╔══ Run settings ══╗\n"
+        f"║  config: {FIT_CONFIG} {FIT_SETTINGS}\n"
+        f"║  weights fitted by {WEIGHTS_ESTIMATOR}; fit by REML\n"
+        f"║  references: {REF_DIR}\n"
+        f"║  outputs:    {OUT_DIR}\n"
+        f"║  compared with R: {COMPARE_WITH_R}\n"
+        f"╚══════════════════╝"
+    )
+
     # --- Load filtered data ---
     ad = sc.read_h5ad(INPUT_H5AD)
 
@@ -811,7 +943,8 @@ def pipeline():
         rec["log2cpm"] = assay_pb.X.copy()
 
         assay_pb = dp.estimate_weights(
-            assay_pb, formula=FORMULA, reml=False, n_jobs=-1, span=0.5
+            assay_pb, formula=FORMULA, reml=WEIGHTS_REML, n_jobs=-1, span=0.5,
+            **FIT_SETTINGS,
         )
         assert "weights" in assay_pb.layers, (
             f"{assay_name}: weights layer missing after estimate_weights"
@@ -849,6 +982,7 @@ def pipeline():
             reml=True,
             assay_name=assay_name,
             ddf="Satterthwaite",
+            **FIT_SETTINGS,
         )
         rec["fit"] = fit
 
@@ -862,10 +996,10 @@ def pipeline():
         print(f"  {assay_name}: {n_genes} genes, {t_assay:.1f} sec")
 
         results_table = dp.get_results(fit_eb, assay_name=assay_name)
-        results_table.to_csv(REF_DIR / f"{assay_name}_py_results.csv")
+        results_table.to_csv(OUT_DIR / f"{assay_name}_py_results.csv")
 
-        _save_py_outputs(assay_name, rec, all_gene_names, REF_DIR)
-        STATUS_LOG.append(_save_fit_status(assay_name, fit, fit_eb, REF_DIR))
+        _save_py_outputs(assay_name, rec, all_gene_names, OUT_DIR)
+        STATUS_LOG.append(_save_fit_status(assay_name, fit, fit_eb, OUT_DIR))
 
     t_fitting = time.perf_counter() - t0_fitting
     print(
@@ -878,13 +1012,20 @@ def pipeline():
     # -- Write timing file --
     from datetime import datetime
     timestamp = datetime.now().strftime("%d%b%Y_%H%M%S")
-    timing_path = REF_DIR / f"py_wells2025_timing_{timestamp}.txt"
+    timing_path = TIMING_DIR / f"py_wells2025_timing_{RUN_LABEL}_{timestamp}.txt"
     try:
+        TIMING_DIR.mkdir(parents=True, exist_ok=True)
         timing_lines = [
             f"preprocessing: {t_preproc:.1f} sec",
             f"model_fitting: {t_fitting:.1f} sec",
             f"total: {t_preproc + t_fitting:.1f} sec",
             f"n_assays: {n_assays}",
+            f"config: {FIT_CONFIG}",
+            f"restart: {FIT_SETTINGS['restart']}",
+            f"boundary_check: {FIT_SETTINGS['boundary_check']}",
+            f"theta_upper: {FIT_SETTINGS.get('theta_upper', 'none')}",
+            f"weights_estimator: {WEIGHTS_ESTIMATOR}",
+            f"dreampy: {getattr(dp, '__version__', 'unknown')}",
             "",
             "per_assay_fitting:",
         ]
@@ -897,6 +1038,37 @@ def pipeline():
         print(f"Timing written to: {timing_path}")
     except OSError as e:
         print(f"WARNING: Could not write timing file: {e}")
+
+    # -- Record the settings of this run beside its outputs --
+    run_info = {
+        "dataset": DATASET,
+        "config": FIT_CONFIG,
+        "label": RUN_LABEL,
+        "restart": FIT_SETTINGS["restart"],
+        "boundary_check": FIT_SETTINGS["boundary_check"],
+        # None: no upper bound on theta.
+        "theta_upper": FIT_SETTINGS.get("theta_upper"),
+        "weights_estimator": WEIGHTS_ESTIMATOR,
+        "fit_estimator": "REML",
+        "compared_with_r": COMPARE_WITH_R,
+        "formula": FORMULA,
+        "n_jobs": -1,
+        "dreampy_version": getattr(dp, "__version__", "unknown"),
+        "ref_dir": str(REF_DIR),
+        "out_dir": str(OUT_DIR),
+        "timestamp": datetime.now().isoformat(timespec="seconds"),
+        "seconds": {
+            "preprocessing": round(t_preproc, 1),
+            "model_fitting": round(t_fitting, 1),
+            "total": round(t_preproc + t_fitting, 1),
+        },
+        "per_assay_fitting_seconds": {a: round(t, 1) for a, t in assay_timings.items()},
+        "n_genes": {a: len(results[a]["gene_names"]) for a in assay_timings},
+    }
+    try:
+        (OUT_DIR / "run_info.json").write_text(json.dumps(run_info, indent=2) + "\n")
+    except OSError as e:
+        print(f"WARNING: Could not write run_info.json: {e}")
 
     # --- Yield results, write CSV on teardown ---
     yield results
@@ -967,12 +1139,20 @@ class TestWellsTcells:
 
     @pytest.mark.parametrize("assay", ASSAYS)
     def test_voom_weights_positive(self, pipeline, assay):
-        """All voom weights must be strictly positive."""
+        """
+        All voom weights must be strictly positive and finite. The exception
+        is a gene with no weights: NaN in every sample, which is how
+        estimate_weights marks a gene whose first fit did not succeed.
+        """
         if assay not in pipeline:
             pytest.skip(f"Assay {assay} not in pipeline results")
-        w = pipeline[assay]["weights"]
-        assert (w > 0).all(), (
-            f"{assay}: found {(w <= 0).sum()} non-positive voom weights"
+        w = np.asarray(pipeline[assay]["weights"], dtype=float)  # samples x genes
+        no_weights = np.all(np.isnan(w), axis=0)
+        rest = w[:, ~no_weights]
+        usable = np.isfinite(rest) & (rest > 0)
+        assert usable.all(), (
+            f"{assay}: found {(~usable).sum()} voom weights that are not positive and finite, "
+            f"outside the {int(no_weights.sum())} genes with no weights"
         )
 
     @pytest.mark.parametrize("assay", ASSAYS)
@@ -1008,7 +1188,9 @@ class TestWellsTcells:
         """LMM df_resid_eb should vary across genes (unlike fixed-effects)."""
         if assay not in pipeline:
             pytest.skip(f"Assay {assay} not in pipeline results")
-        rdf = pipeline[assay]["fit"].df_resid_eb
+        rdf = np.asarray(pipeline[assay]["fit"].df_resid_eb, dtype=float)
+        rdf = rdf[np.isfinite(rdf)]  # a gene with no usable fit has NaN
+        assert rdf.size > 0, f"{assay}: no gene has a residual df"
         assert rdf.min() < rdf.max(), (
             f"{assay}: df_resid_eb is constant ({rdf[0]}) -- expected variation"
         )
@@ -1018,7 +1200,11 @@ class TestWellsTcells:
         """
         Allow boundary convergence, flag only hard failures.
         For real data, some genes may hit boundaries -- that's expected.
-        Fail if > 5% of genes truly failed (not boundary).
+        Fail if > 5% of genes have the status FAILED: a fit that could not be
+        made. A fit with fewer than one residual degree of freedom (LOW_DF)
+        ran, and is not counted here; in an assay with few samples and two
+        random effects there can be many. test_low_df_genes_are_genes_r_drops
+        checks those against R.
         """
         if assay not in pipeline:
             pytest.skip(f"Assay {assay} not in pipeline results")
@@ -1028,9 +1214,7 @@ class TestWellsTcells:
         fit = pipeline[assay]["fit"]
         n_genes = len(pipeline[assay]["gene_names"])
 
-        failed = fit.fit_status != FitStatus.SUCCESS
-        boundary = fit.fit_status == FitStatus.BOUNDARY
-        truly_failed = failed & ~boundary
+        truly_failed = np.asarray(fit.fit_status) == FitStatus.FAILED
         n_failed = truly_failed.sum()
 
         threshold = max(1, int(0.05 * n_genes))
@@ -1040,6 +1224,45 @@ class TestWellsTcells:
                 f"{assay}: {n_failed}/{n_genes} genes failed (>{threshold} threshold). "
                 f"First 10: {list(failed_genes[:10])}"
             )
+
+    @pytest.mark.parametrize("assay", ASSAYS)
+    def test_low_df_genes_are_genes_r_drops(self, pipeline, assay):
+        """
+        A fit with fewer than one residual degree of freedom has the status
+        LOW_DF in dreampy. dreamlet drops such a gene after the fit (rdf >= 1
+        is kept), so it is absent from R's fit-level reference. Most of
+        dreampy's LOW_DF genes should therefore be genes R's reference lacks.
+
+        The two will not agree gene for gene: where two random effects explain
+        nearly the same variation the criterion has more than one optimum, and
+        R and dreampy do not always stop at the same one.
+        """
+        if assay not in pipeline:
+            pytest.skip(f"Assay {assay} not in pipeline results")
+
+        from dreampy import FitStatus
+
+        fit = pipeline[assay]["fit"]
+        genes = np.asarray([str(g) for g in pipeline[assay]["gene_names"]])
+        low_df = np.asarray(fit.fit_status) == FitStatus.LOW_DF
+        n_low_df = int(low_df.sum())
+        if n_low_df == 0:
+            return  # nothing to compare
+
+        ref = load_ref(assay, "lmer", index_col=None)
+        in_r = np.isin(genes, np.asarray([str(g) for g in ref["gene"]]))
+        n_also_dropped = int((low_df & ~in_r).sum())
+        n_dropped_by_r = int((~in_r).sum())
+        fraction = n_also_dropped / n_low_df
+        print(
+            f"\n{assay}: {n_low_df} LOW_DF genes, {n_also_dropped} of them absent from R's "
+            f"reference ({fraction:.1%}); R's reference lacks {n_dropped_by_r} of "
+            f"{len(genes)} genes."
+        )
+        assert fraction >= LOW_DF_DROPPED_BY_R_MIN, (
+            f"{assay}: only {n_also_dropped} of {n_low_df} LOW_DF genes ({fraction:.1%}) are "
+            f"genes R's reference lacks; expected at least {LOW_DF_DROPPED_BY_R_MIN:.0%}"
+        )
 
     # =================================================================
     # TMM normalization (Tier 1 -- exact match)

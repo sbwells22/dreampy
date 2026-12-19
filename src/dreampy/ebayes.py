@@ -271,7 +271,8 @@ def _fit_f_dist(
     very small df_prior is returned as it is.
 
     With fewer than two usable genes nothing can be estimated, and
-    (1.0, 0.0) is returned, which squeezeVar treats as no shrinkage.
+    (nan, nan) is returned, on which squeezeVar raises. squeezeVar does not
+    call this function in that case; the return is for a direct caller.
 
     Reference: limma/R/fitFDist.R::fitFDist
     """
@@ -281,7 +282,7 @@ def _fit_f_dist(
     # Filter valid observations. A NaN in either array compares False.
     valid = np.isfinite(df) & (df > 0) & np.isfinite(sigma_sq) & (sigma_sq > -1e-15)
     if np.sum(valid) < 2:
-        return 1.0, 0.0  # No shrinkage possible
+        return np.nan, np.nan  # Nothing to estimate from
 
     d = df[valid]
 
@@ -545,24 +546,50 @@ def squeezeVar(
 
     This matters for LMMs where trace-based rdf varies per gene.
 
+    A gene is usable for the prior when its df is finite and above zero and
+    its variance is finite and not negative. A variance of exactly zero is
+    usable.
+
     Edge case handling, as in limma 3.66.0 unless stated:
-    - Fewer than three variances: returned unshrunk, df_prior = 0. limma
-      returns the variances themselves as the prior variance; this function
-      returns their median, which is the value limma::eBayes goes on to use.
+    - Fewer than three variances in total: returned unshrunk, df_prior = 0,
+      and never an error. limma returns the variances themselves as the prior
+      variance; this function returns the median over the usable genes, which
+      for usable input is the value limma::eBayes goes on to use, and NaN
+      where no gene is usable. A gene with missing df gets NaN (see below).
+    - Three or more variances, fewer than two usable genes: ValueError. This
+      is stricter than limma 3.66.0 ON PURPOSE. limma raises the same error
+      with no usable gene and returns the variances unshrunk, df.prior 0,
+      with exactly one. One gene says nothing about how variances are spread,
+      and dreampy does not hand back a result that looks like empirical Bayes
+      and is not. Do not "restore" limma's behaviour here in a parity pass.
+    - Two or more usable genes, but the estimator has no value: the same
+      ValueError, as in limma. This is the unequal-df path with fewer than
+      two positive variances.
     - df_prior = inf: every gene gets s2_prior (full shrinkage). This happens
       when the variances are no more spread out than sampling predicts.
-    - df_prior = 0: s2_post = s2 (no shrinkage)
-    - df <= 0: the gene is left out of the prior and gets s2_post = s2_prior
     - Variance missing, df > 0: the gene is left out of the prior and its
       s2_post is NaN
     - Exact-zero variances are kept and floored when the prior is estimated;
       see _apply_variance_floor for the equal-df path and
       _fit_f_dist_unequal_df1 for the unequal-df path. The gene's own s2_post
       is computed from its original value.
-    - df missing (NaN): the gene is left out of the prior and its s2_post is
-      always NaN, under an infinite prior too. dreampy marks a failed fit this
-      way. This is dreampy's own rule. limma has no such gene; given one, it
-      chooses the equal-df estimator even when the other df differ.
+
+    The two ways for a gene to be without degrees of freedom are different
+    things and are treated differently:
+    - df missing (NaN) means a missing or failed fit. The gene is left out of
+      the prior and its s2_post is always NaN: under a finite prior, under an
+      infinite prior, and among fewer than three variances. This is dreampy's
+      own rule. limma has no such gene; given one, it chooses the equal-df
+      estimator even when the other df differ.
+    - df of zero (or below) means zero residual information. The gene is left
+      out of the prior and is shrunk all the way to it: s2_post = s2_prior, as
+      in limma. Among fewer than three variances nothing is shrunk, and the
+      gene keeps its own variance, as in limma.
+
+    Raises
+    ------
+    ValueError
+        "Could not estimate prior df ...", in the two cases above.
 
     Warns
     -----
@@ -572,37 +599,52 @@ def squeezeVar(
 
     Reference: limma/R/squeezeVar.R
     """
-    sigma_sq = np.asarray(sigma_sq)
-    df = np.asarray(df)
+    sigma_sq = np.asarray(sigma_sq, dtype=np.float64)
+    df = np.asarray(df, dtype=np.float64)
 
     if robust:
         raise NotImplementedError("Robust squeezeVar not yet implemented")
 
+    # Usable for the prior. A NaN in either array compares False.
+    usable = np.isfinite(df) & (df > 0) & np.isfinite(sigma_sq) & (sigma_sq >= 0)
+    n_usable = int(np.sum(usable))
+
     # =========================================================================
-    # Fewer than three variances: no empirical Bayes
+    # Fewer than three variances: no empirical Bayes, and no error
     # =========================================================================
     # limma: if(n < 3L) return(list(var.post=var,var.prior=var,df.prior=0))
     # The count is of all the values, not only the usable ones.
     if sigma_sq.size < 3:
-        finite = sigma_sq[np.isfinite(sigma_sq)]
-        median_s2 = float(np.median(finite)) if finite.size > 0 else 1.0
-        return sigma_sq.copy(), median_s2, 0.0
+        s2_prior = float(np.median(sigma_sq[usable])) if n_usable > 0 else np.nan
+        # Nothing is shrunk. A gene with missing df was not fitted and gets
+        # no variance; any other gene keeps its own, as in limma.
+        s2_post = np.where(np.isnan(df), np.nan, sigma_sq)
+        return s2_post, s2_prior, 0.0
+
+    # =========================================================================
+    # Three or more variances: two usable genes are needed
+    # =========================================================================
+    # Stricter than limma 3.66.0 on purpose: limma returns the variances
+    # unshrunk when exactly one gene is usable. See the docstring.
+    if n_usable < 2:
+        raise ValueError(
+            f"Could not estimate prior df: {n_usable} of {sigma_sq.size} features are "
+            "usable, and at least two are needed. A feature is usable when its residual "
+            "degrees of freedom are finite and above zero and its variance is finite and "
+            "not negative. (limma 3.66.0 returns the variances unshrunk when exactly one "
+            "feature is usable; dreampy raises.)"
+        )
 
     # =========================================================================
     # Determine whether to use legacy mode (all df identical) or unequal df1
     # =========================================================================
     # This matches limma's logic:
     #   legacy <- identical(min(dfp), max(dfp))
-    # where dfp = df[df > 0]
+    # where dfp = df[df > 0]. A NaN df compares False and is left out.
 
     df_valid = df[df > 0]
 
-    if len(df_valid) < 2:
-        # Not enough valid observations - return no shrinkage
-        median_s2 = float(np.median(sigma_sq[sigma_sq > 0])) if np.any(sigma_sq > 0) else 1.0
-        return sigma_sq.copy(), median_s2, 0.0
-
-    # Check if all df values are identical (within numerical tolerance)
+    # Check if all df values are identical
     df_min = np.min(df_valid)
     df_max = np.max(df_valid)
     legacy = df_min == df_max  # Use exact equality like R's identical()
@@ -618,12 +660,20 @@ def squeezeVar(
         s2_prior, df_prior = _fit_f_dist_unequal_df1(sigma_sq, df)
 
     # =========================================================================
-    # Handle fitting failures
+    # The estimator had no value to return
     # =========================================================================
+    # limma: if(anyNA(df.prior)) stop("Could not estimate prior df")
     if np.isnan(s2_prior) or np.isnan(df_prior):
-        # Fitting failed - return no shrinkage
-        median_s2 = float(np.median(sigma_sq[sigma_sq > 0])) if np.any(sigma_sq > 0) else 1.0
-        return sigma_sq.copy(), median_s2, 0.0
+        how = (
+            "the degrees of freedom are equal"
+            if legacy
+            else "the degrees of freedom are unequal, in which case at least two "
+            "positive variances are needed"
+        )
+        raise ValueError(
+            f"Could not estimate prior df: the estimate from {n_usable} usable features "
+            f"of {sigma_sq.size} has no value ({how})."
+        )
 
     # =========================================================================
     # Compute posterior variances
@@ -633,15 +683,13 @@ def squeezeVar(
         # limma's .squeezeVar fills every position; a gene with missing df was
         # not fitted and stays NaN (see the docstring).
         s2_post = np.where(np.isnan(df), np.nan, float(s2_prior))
-    elif df_prior == 0:
-        # No shrinkage
-        s2_post = sigma_sq.copy()
     else:
-        # Normal case: weighted average
+        # Normal case: weighted average. Neither estimator returns a prior df
+        # of zero, so there is no unshrunk case here.
         # s2_post = (df * s2 + df_prior * s2_prior) / (df + df_prior)
         df_safe = np.maximum(df, 0)
         s2_post = (df_safe * sigma_sq + df_prior * s2_prior) / (df_safe + df_prior)
-        # For genes with df <= 0, use prior
+        # For genes with df <= 0, use prior. A NaN df stays NaN.
         s2_post = np.where(df <= 0, s2_prior, s2_post)
 
     return s2_post, s2_prior, df_prior
@@ -788,6 +836,69 @@ def tmixture_matrix(
     return v0
 
 
+def t_statistic_and_p_value(
+    estimate: np.ndarray,
+    stdev_unscaled: np.ndarray,
+    variance: np.ndarray,
+    df: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray]:
+    """
+    The t-statistic of each estimate and its two-sided p-value.
+
+    The one place a statistic is made from an estimate: eBayes() calls it
+    with the posterior variances and the total degrees of freedom.
+
+        se = stdev_unscaled * sqrt(variance)
+        t  = estimate / se
+        p  = 2 * P(T_df > |t|)
+
+    Parameters
+    ----------
+    estimate : np.ndarray
+        (n_genes, n_columns) estimates: coefficients or contrasts.
+    stdev_unscaled : np.ndarray
+        (n_genes, n_columns) unscaled standard deviations.
+    variance : np.ndarray
+        (n_genes,) variance of each gene, or any shape that broadcasts
+        against estimate. A posterior variance gives a moderated statistic,
+        a residual variance an ordinary one.
+    df : np.ndarray
+        Degrees of freedom of each test: a scalar, (n_genes,), or
+        (n_genes, n_columns).
+
+    Returns
+    -------
+    t : np.ndarray
+        (n_genes, n_columns). NaN where the standard error is not a positive
+        finite number: zero, whatever the estimate, negative, infinite or
+        NaN. limma would report an infinite t for a standard error of zero.
+    p_value : np.ndarray
+        (n_genes, n_columns). NaN where t is NaN, and where the degrees of
+        freedom are NaN, zero or negative; t is still reported there.
+        Infinite degrees of freedom give the normal distribution. The
+        p-value is not floored: it is zero where it underflows.
+    """
+    estimate = np.asarray(estimate, dtype=np.float64)
+    stdev_unscaled = np.asarray(stdev_unscaled, dtype=np.float64)
+    variance = np.asarray(variance, dtype=np.float64)
+    if estimate.ndim == 2 and variance.ndim == 1:
+        variance = variance[:, np.newaxis]
+    df = np.asarray(df, dtype=np.float64)
+    if estimate.ndim == 2 and df.ndim == 1:
+        df = df[:, np.newaxis]
+    df = np.broadcast_to(df, estimate.shape)
+
+    with np.errstate(divide="ignore", invalid="ignore"):
+        se = np.sqrt(variance) * stdev_unscaled
+        usable = (se > 0) & np.isfinite(se)
+        t = np.where(usable, estimate / np.where(usable, se, 1.0), np.nan)
+
+    # Degrees of freedom must be positive. NaN compares False, so it is excluded too.
+    valid_df = df > 0
+    p_value = 2.0 * t_dist.sf(np.abs(t), df=np.where(valid_df, df, 1.0))
+    return t, np.where(valid_df, p_value, np.nan)
+
+
 @dataclass
 class EBayesResult:
     """
@@ -869,7 +980,7 @@ def eBayes(
 
     Reference: limma/R/ebayes.R::eBayes
     """
-    n_genes, n_coef = coefficients.shape
+    _n_genes, n_coef = coefficients.shape
 
     # Squeeze variances (uses scalar df_resid per gene)
     s2_post, s2_prior, df_prior = squeezeVar(sigma_sq, df_resid, robust=robust)
@@ -880,37 +991,22 @@ def eBayes(
     if df_resid_test is None:
         df_resid_test = np.tile(df_resid[:, np.newaxis], (1, n_coef))
 
-    # Total degrees of freedom with pooled cap (Bug #23 fix)
+    # Total degrees of freedom with pooled cap
     # limma: df.total <- pmin(df.residual + df.prior, sum(df.residual))
     # Now (n_genes, n_coef) shape
     df_total = df_resid_test + df_prior
     df_pooled = np.nansum(df_resid)  # Pool uses scalar df for shrinkage
     df_total = np.minimum(df_total, df_pooled)
 
-    # Compute moderated t-statistics
-    # t = beta / (sqrt(s2_post) * stdev_unscaled)
-    # Broadcast: (n_genes,) -> (n_genes, 1) for element-wise ops
-    se = np.sqrt(s2_post[:, np.newaxis]) * stdev_unscaled
-    # No statistic without a usable standard error. This covers failed genes,
-    # whose inputs are NaN. A standard error of exactly zero also gives NaN;
-    # limma would report an infinite t there.
-    with np.errstate(divide="ignore", invalid="ignore"):
-        t = np.where(se > 0, coefficients / se, np.nan)
-
-    # Compute p-values from moderated t
-    # Each gene AND coefficient has its own df_total
-    p_value = np.zeros_like(t)
-    for i in range(n_genes):
-        for j in range(n_coef):
-            if df_total[i, j] > 0:
-                p_value[i, j] = 2 * t_dist.sf(np.abs(t[i, j]), df=df_total[i, j])
-            else:
-                p_value[i, j] = np.nan
+    # Moderated t-statistics and their p-values: each gene AND coefficient
+    # has its own df_total. No statistic without a usable standard error,
+    # which covers failed genes, whose inputs are NaN.
+    t, p_value = t_statistic_and_p_value(coefficients, stdev_unscaled, s2_post, df_total)
 
     # Compute standardized z-scores for cross-assay comparison
     z_std = _compute_z_std(t, df_total)
 
-    # Compute coefficient prior variance for B statistic (Bug #21 fix)
+    # Compute coefficient prior variance for B statistic
     # limma: var.prior.lim <- stdev.coef.lim^2 / median(s2.prior)
     s2_prior_median = np.median(s2_prior) if np.ndim(s2_prior) > 0 else s2_prior
     if s2_prior_median > 0:
@@ -933,7 +1029,7 @@ def eBayes(
         var_prior = np.where(np.isnan(var_prior), fallback, var_prior)
 
     # Compute log-odds of DE (B statistic) using correct limma formula
-    # Bug #54 fix: In R's variancePartition eBayes for MArrayLM2, lods is
+    # In R's variancePartition eBayes for MArrayLM2, lods is
     # computed inside limma::eBayes (Phase 2) using scalar rdf + df_prior,
     # NOT per-coefficient Satterthwaite df. The Satterthwaite df_total is
     # only used for t-statistics and p-values (Phase 3). Since lods is never
@@ -1053,8 +1149,9 @@ def _compute_lods(
 
     Reference: limma/R/ebayes.R::.ebayes lines 66-86
     """
-    n_genes, n_coef = t.shape
-    lods = np.zeros_like(t)
+    t = np.asarray(t, dtype=np.float64)
+    stdev_unscaled = np.asarray(stdev_unscaled, dtype=np.float64)
+    df_total = np.asarray(df_total, dtype=np.float64)
 
     # Prior odds
     log_prior_odds = np.log(proportion / (1 - proportion))
@@ -1063,40 +1160,25 @@ def _compute_lods(
     # r = (stdev_unscaled^2 + var_prior) / stdev_unscaled^2
     # var_prior is (n_coef,), broadcast to (n_genes, n_coef)
     stdev_sq = stdev_unscaled**2
-    # Broadcast var_prior: (n_coef,) -> (1, n_coef) -> (n_genes, n_coef)
-    r = (stdev_sq + var_prior[np.newaxis, :]) / stdev_sq
-    # Handle division by zero
-    r = np.where(stdev_sq > 0, r, 1.0)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        r = (stdev_sq + var_prior[np.newaxis, :]) / stdev_sq
+        # Handle division by zero
+        r = np.where(stdev_sq > 0, r, 1.0)
 
-    t2 = t**2
+        t2 = t**2
 
-    # Check if df_prior is essentially infinite
-    Infdf = df_prior > 1e6
+        if df_prior > 1e6:
+            # df.prior essentially infinite: kernel = t^2 * (1 - 1/r) / 2
+            kernel = t2 * (1 - 1 / r) / 2
+        else:
+            # kernel = (1+df.total)/2 * log((t^2+df.total) / (t^2/r+df.total))
+            kernel = (1 + df_total) / 2 * np.log((t2 + df_total) / (t2 / r + df_total))
 
-    for i in range(n_genes):
-        for j in range(n_coef):
-            if df_total[i, j] > 0:
-                if Infdf:
-                    # Simplified kernel for infinite df.prior
-                    # kernel = t^2 * (1 - 1/r) / 2
-                    kernel = t2[i, j] * (1 - 1 / r[i, j]) / 2
-                else:
-                    # Full kernel formula
-                    # kernel = (1+df.total)/2 * log((t^2+df.total) / (t^2/r+df.total))
-                    kernel = (
-                        (1 + df_total[i, j])
-                        / 2
-                        * np.log(
-                            (t2[i, j] + df_total[i, j]) / (t2[i, j] / r[i, j] + df_total[i, j])
-                        )
-                    )
+        # lods = log(p/(1-p)) - log(r)/2 + kernel
+        lods = log_prior_odds - np.log(r) / 2 + kernel
 
-                # lods = log(p/(1-p)) - log(r)/2 + kernel
-                lods[i, j] = log_prior_odds - np.log(r[i, j]) / 2 + kernel
-            else:
-                lods[i, j] = np.nan
-
-    return lods
+    # Degrees of freedom must be positive. NaN compares False, so it is excluded too.
+    return np.where(df_total > 0, lods, np.nan)
 
 
 # =============================================================================
@@ -1151,8 +1233,12 @@ def ebayes(
     Raises
     ------
     ValueError
-        If fit has no genes, or if stdev_unscaled/df_resid_eb are all NaN
-        (indicating Bug #12 fix was not applied).
+        If fit has no genes, or if stdev_unscaled or df_resid_eb is empty or
+        all NaN.
+        "Could not estimate prior df ...", from squeezeVar, if the fit has
+        three or more genes and fewer than two of them have a variance and
+        residual degrees of freedom to estimate the prior from. A fit of one
+        or two genes is not an error: nothing is shrunk and df_prior is 0.
     NotImplementedError
         If robust=True (not yet implemented).
 
@@ -1160,7 +1246,7 @@ def ebayes(
     --------
     >>> fit = fit_models(adata, formula, metadata)
     >>> fit = ebayes(fit)
-    >>> results = top_table(fit, coef="treatment")
+    >>> results = get_results(fit, coef="treatment")
 
     Notes
     -----
@@ -1189,29 +1275,17 @@ def ebayes(
 
     # Check stdev_unscaled has real values
     if fit.stdev_unscaled.size == 0:
-        raise ValueError(
-            "DEFit.stdev_unscaled is empty. "
-            "Ensure Bug #12 fix is applied (fitting.py must compute stdev_unscaled)."
-        )
+        raise ValueError("DEFit.stdev_unscaled is empty.")
 
     if np.all(np.isnan(fit.stdev_unscaled)):
-        raise ValueError(
-            "DEFit.stdev_unscaled is all NaN. "
-            "All gene fits may have failed, or Bug #12 fix is not applied."
-        )
+        raise ValueError("DEFit.stdev_unscaled is all NaN. Every feature may have failed to fit.")
 
     # Check df_resid_eb has real values
     if fit.df_resid_eb.size == 0:
-        raise ValueError(
-            "DEFit.df_resid_eb is empty. "
-            "Ensure Bug #12 fix is applied (fitting.py must compute df_resid)."
-        )
+        raise ValueError("DEFit.df_resid_eb is empty.")
 
     if np.all(np.isnan(fit.df_resid_eb)):
-        raise ValueError(
-            "DEFit.df_resid_eb is all NaN. "
-            "All gene fits may have failed, or Bug #12 fix is not applied."
-        )
+        raise ValueError("DEFit.df_resid_eb is all NaN. Every feature may have failed to fit.")
 
     # Check sigma has some finite values
     if fit.sigma.size == 0:

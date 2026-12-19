@@ -38,8 +38,8 @@ def test_no_intercept_fit_matches_intercept_fit(metadata):
     group_means = metadata["disease"].map({"ctrl": 5.0, "ra": 7.0, "sle": 6.0}).to_numpy()
     expression = group_means + rng.normal(0, 0.3, size=(50, len(metadata)))
 
-    fit_reference = dp.fit_models(expression, "~ disease", metadata, show_progress=False)
-    fit_means = dp.fit_models(expression, "~ 0 + disease", metadata, show_progress=False)
+    fit_reference = dp.fit_models(expression, "~ disease", metadata)
+    fit_means = dp.fit_models(expression, "~ 0 + disease", metadata)
 
     assert fit_means.coef_names == ["disease_ctrl", "disease_ra", "disease_sle"]
 
@@ -72,9 +72,7 @@ def test_no_intercept_fit_matches_intercept_fit(metadata):
 )
 def test_design_matrix_columns(metadata, formula, expected_columns):
     """Formulas produce the expected columns, at full rank, with nothing dropped."""
-    X, coef_names, _, _, _, _, cleaning_warnings = build_model_matrices(
-        formula, metadata, verbose=False
-    )
+    X, coef_names, _, _, _, _, cleaning_warnings = build_model_matrices(formula, metadata)
 
     assert coef_names == expected_columns
     assert X.shape == (len(metadata), len(expected_columns))
@@ -95,9 +93,7 @@ def test_unused_category_levels_are_ignored(metadata, formula, expected_columns)
         metadata["disease"], categories=["healthy", "ctrl", "ra", "sle"]
     )
 
-    _, coef_names, _, _, _, _, cleaning_warnings = build_model_matrices(
-        formula, metadata, verbose=False
-    )
+    _, coef_names, _, _, _, _, cleaning_warnings = build_model_matrices(formula, metadata)
 
     assert coef_names == expected_columns
     assert cleaning_warnings == []
@@ -127,10 +123,10 @@ def test_no_intercept_weights_match_intercept_weights(metadata):
     log2_cpm = np.log2((counts + 0.5) / (lib_size + 1.0) * 1e6)
 
     weights_reference, _ = dp.estimate_weights(
-        log2_cpm, "~ disease", metadata, lib_size, counts=counts, span=0.5, quiet=True
+        log2_cpm, "~ disease", metadata, lib_size, counts=counts, span=0.5
     )
     weights_means, _ = dp.estimate_weights(
-        log2_cpm, "~ 0 + disease", metadata, lib_size, counts=counts, span=0.5, quiet=True
+        log2_cpm, "~ 0 + disease", metadata, lib_size, counts=counts, span=0.5
     )
 
     assert weights_means.shape == (n_genes, n_samples)
@@ -153,13 +149,13 @@ def test_no_intercept_weights_match_intercept_weights(metadata):
 def test_unusable_formula_terms_raise(metadata, formula, message):
     """A term that cannot be used raises an error; it is never dropped from the model."""
     with pytest.raises(ValueError, match=re.escape(message)):
-        build_model_matrices(formula, metadata, verbose=False)
+        build_model_matrices(formula, metadata)
 
 
 def test_all_unusable_terms_are_reported_together(metadata):
     """One error lists every problem in the formula, not only the first."""
     with pytest.raises(ValueError) as error:
-        build_model_matrices("~ agee + disease:age", metadata, verbose=False)
+        build_model_matrices("~ agee + disease:age", metadata)
 
     assert "'agee' is not a column in the metadata" in str(error.value)
     assert "interaction terms are not supported" in str(error.value)
@@ -175,10 +171,8 @@ def test_all_unusable_terms_are_reported_together(metadata):
 )
 def test_minus_one_suppresses_the_intercept(metadata, formula_minus_one, formula_zero):
     """'- 1' and '0 +' are two spellings of the same no-intercept model."""
-    X_minus, names_minus, Z_minus, *_ = build_model_matrices(
-        formula_minus_one, metadata, verbose=False
-    )
-    X_zero, names_zero, Z_zero, *_ = build_model_matrices(formula_zero, metadata, verbose=False)
+    X_minus, names_minus, Z_minus, *_ = build_model_matrices(formula_minus_one, metadata)
+    X_zero, names_zero, Z_zero, *_ = build_model_matrices(formula_zero, metadata)
 
     assert names_minus == names_zero
     np.testing.assert_array_equal(X_minus, X_zero)
@@ -192,7 +186,7 @@ def test_column_name_containing_a_hyphen_is_usable(metadata):
     """A hyphen inside a column name is part of the name, not a request to remove a term."""
     metadata["cell-type"] = metadata["disease"]
 
-    _, coef_names, *_ = build_model_matrices("~ cell-type", metadata, verbose=False)
+    _, coef_names, *_ = build_model_matrices("~ cell-type", metadata)
 
     assert coef_names == ["(Intercept)", "cell-type_ra", "cell-type_sle"]
 
@@ -204,14 +198,14 @@ def test_missing_values_in_formula_variables_raise(metadata, variable):
     metadata.loc[metadata.index[[0, 5]], variable] = np.nan
 
     with pytest.raises(ValueError, match=re.escape(f"'{variable}' (2 of 24 samples)")):
-        build_model_matrices("~ disease + age + (1|donor)", metadata, verbose=False)
+        build_model_matrices("~ disease + age + (1|donor)", metadata)
 
 
 def test_missing_values_in_unused_columns_are_ignored(metadata):
     """Only variables that appear in the formula are checked for missing values."""
     metadata.loc[metadata.index[0], "sex"] = np.nan
 
-    _, coef_names, *_ = build_model_matrices("~ disease + age", metadata, verbose=False)
+    _, coef_names, *_ = build_model_matrices("~ disease + age", metadata)
 
     assert coef_names == ["(Intercept)", "disease_ra", "disease_sle", "age"]
 
@@ -224,9 +218,7 @@ def test_fitting_functions_reject_unusable_formula(metadata):
     message = re.escape("'agee' is not a column in the metadata")
 
     with pytest.raises(ValueError, match=message):
-        dp.fit_models(expression, "~ disease + agee", metadata, show_progress=False)
+        dp.fit_models(expression, "~ disease + agee", metadata)
 
     with pytest.raises(ValueError, match=message):
-        dp.estimate_weights(
-            expression, "~ disease + agee", metadata, lib_size, span=0.5, quiet=True
-        )
+        dp.estimate_weights(expression, "~ disease + agee", metadata, lib_size, span=0.5)

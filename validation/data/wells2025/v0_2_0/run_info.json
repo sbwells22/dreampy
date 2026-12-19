@@ -1,0 +1,52 @@
+{
+  "dataset": "wells2025",
+  "config": "proposed",
+  "label": "proposed",
+  "restart": true,
+  "boundary_check": "step",
+  "theta_upper": null,
+  "weights_estimator": "ML",
+  "fit_estimator": "REML",
+  "compared_with_r": true,
+  "formula": "~ age_groups + (1|donor_id) + (1|tissue_abbrev)",
+  "n_jobs": -1,
+  "dreampy_version": "0.1.2",
+  "ref_dir": "/Users/sw2233/code/single-cell/projects/dreampy/validation/data/wells2025/r_ref",
+  "out_dir": "validation/data/wells2025/v0_2_0",
+  "timestamp": "2026-12-15T16:04:07",
+  "seconds": {
+    "preprocessing": 126.9,
+    "model_fitting": 158.0,
+    "total": 285.0
+  },
+  "per_assay_fitting_seconds": {
+    "cd3_gd": 9.9,
+    "cd4_cm": 15.6,
+    "cd4_naive": 14.2,
+    "cd4_tem": 11.5,
+    "cd4_temra": 8.1,
+    "cd4_treg": 11.8,
+    "cd4_trm": 14.1,
+    "cd8_cm": 7.6,
+    "cd8_mait": 7.1,
+    "cd8_naive": 11.9,
+    "cd8_tem": 10.2,
+    "cd8_temra": 11.0,
+    "cd8_trm": 12.9
+  },
+  "n_genes": {
+    "cd3_gd": 6932,
+    "cd4_cm": 10000,
+    "cd4_naive": 9376,
+    "cd4_tem": 7995,
+    "cd4_temra": 5813,
+    "cd4_treg": 8139,
+    "cd4_trm": 9041,
+    "cd8_cm": 5134,
+    "cd8_mait": 5062,
+    "cd8_naive": 8148,
+    "cd8_tem": 7185,
+    "cd8_temra": 7275,
+    "cd8_trm": 8073
+  }
+}

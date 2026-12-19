@@ -1,0 +1,4 @@
+assay,coefficient,gene,change,adj_p_a,adj_p_b,t_a,t_b
+NK,(Intercept),METAP2,gained_in_b,,4.294869872714378e-12,,95.88586693969624
+PB,(Intercept),ARL5A,gained_in_b,,1.230578689388582e-14,,26.102569709754412
+PB,(Intercept),CARHSP1,lost_in_b,3.494343011974784e-13,,19.899390038599847,

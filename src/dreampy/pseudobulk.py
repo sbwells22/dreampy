@@ -20,6 +20,10 @@ Notes
 - First column in groupby defines assay labels (values become `assays` column)
 - Remaining columns define sample replicates within each assay
 - For single-assay analysis, add a constant column as the first groupby element
+
+**Sample names:**
+- A pseudobulk sample is named by its groupby values, joined with ":" in the
+  order of groupby, e.g. "Tcell:donor_01". A groupby value may not contain ":".
 """
 
 import warnings
@@ -28,6 +32,13 @@ import numpy as np
 import pandas as pd
 from anndata import AnnData
 from scipy import sparse
+
+# The groupby values of a pseudobulk sample are joined with this to make its
+# name. A groupby value may not contain it: see _check_values_can_be_joined().
+SAMPLE_NAME_SEPARATOR = ":"
+
+# The most offending values one error message lists for a column.
+_MAX_VALUES_IN_MESSAGE = 5
 
 # =============================================================================
 # Validation Functions
@@ -120,6 +131,51 @@ def validate_assay(ad: AnnData, assay: str | None) -> None:
 # =============================================================================
 
 
+def _check_values_can_be_joined(values: pd.DataFrame) -> None:
+    """
+    Raise if a groupby value contains the separator of the sample names.
+
+    The name of a pseudobulk sample is its groupby values joined with
+    SAMPLE_NAME_SEPARATOR. If a value contained the separator, a name could
+    not be taken apart into its values again, and two samples could come to
+    the same name: ("a:b", "c") and ("a", "b:c") would both be "a:b:c".
+
+    Parameters
+    ----------
+    values : pd.DataFrame
+        The groupby columns of the cells, already as text. Only the values
+        that occur are looked at, so an unused category is not a value.
+
+    Raises
+    ------
+    ValueError
+        If any value of any column contains the separator. The message names
+        every such column and its values, up to _MAX_VALUES_IN_MESSAGE each.
+    """
+    problems = []
+    for column in values.columns:
+        occurring = values[column].unique()
+        offending = sorted(value for value in occurring if SAMPLE_NAME_SEPARATOR in value)
+        if not offending:
+            continue
+
+        shown = ", ".join(repr(value) for value in offending[:_MAX_VALUES_IN_MESSAGE])
+        n_more = len(offending) - _MAX_VALUES_IN_MESSAGE
+        if n_more > 0:
+            shown += f" and {n_more} more"
+        problems.append(f"column {column!r}: {shown}")
+
+    if problems:
+        raise ValueError(
+            f"A groupby value contains {SAMPLE_NAME_SEPARATOR!r}, which is not allowed: "
+            f"{'; '.join(problems)}. The name of a pseudobulk sample is its groupby "
+            f"values joined with {SAMPLE_NAME_SEPARATOR!r}, so a value that contains "
+            f"it would give a name that cannot be read back, and could give two "
+            f"samples the same name. Rename the values before aggregating, for "
+            f"example with ad.obs[column].str.replace({SAMPLE_NAME_SEPARATOR!r}, '_')."
+        )
+
+
 def aggregate_pseudobulk(ad: AnnData, groupby: list[str], layer: str | None = None) -> AnnData:
     """
     Aggregate single-cell data to pseudobulk samples.
@@ -143,6 +199,9 @@ def aggregate_pseudobulk(ad: AnnData, groupby: list[str], layer: str | None = No
         Example: `groupby=["celltype", "donor"]` creates samples for each
         celltype-donor combination, with `assays` containing celltype values.
 
+        The values are read as text, and none may contain ":", which
+        joins them into the name of a sample (see Returns).
+
         .. note::
             If you want all samples in a single assay (e.g., pre-filtered
             data for one cell type), add a constant column first::
@@ -159,12 +218,23 @@ def aggregate_pseudobulk(ad: AnnData, groupby: list[str], layer: str | None = No
         Pseudobulk AnnData object with:
 
         - **X**: Summed counts (samples × genes), integer dtype
+        - **obs_names**: The name of each sample: its groupby values, joined
+          with ":" in the order of `groupby`, e.g. "Tcell:donor_01". With one
+          groupby column the name is the value. The samples are sorted by
+          the first groupby value, then the second, and so on.
         - **obs**: Sample metadata including:
           - `assays`: Assay labels (from first groupby column values)
           - `n_cells`: Number of cells aggregated per sample
           - `total_counts`: Sum of counts per sample
           - All constant metadata columns from input
         - **var**: Gene metadata (copied from input)
+
+    Raises
+    ------
+    ValueError
+        If a groupby value contains ":". The message names the column and
+        the value. A colon in any other column, in a cell name or in a gene
+        name is no obstacle, and neither is an unused category.
 
     Examples
     --------
@@ -178,6 +248,7 @@ def aggregate_pseudobulk(ad: AnnData, groupby: list[str], layer: str | None = No
     ... )
     >>> pb.obs['assays'].unique()  # ['Bcell', 'Tcell', ...]
     >>> pb.shape  # (n_celltype_donor_combinations, n_genes)
+    >>> pb.obs_names[:2]  # ['Bcell:donor_01', 'Bcell:donor_02']
 
     Single-assay aggregation (pre-filtered to one cell type):
 
@@ -198,31 +269,38 @@ def aggregate_pseudobulk(ad: AnnData, groupby: list[str], layer: str | None = No
     **Groupby column order matters:**
 
     The first column in `groupby` determines the `assays` column in the
-    output, which is used by downstream functions like `de()` to identify
-    cell types for multi-assay analysis. Values from this column become
-    the assay labels.
+    output, which identifies the cell types when each assay is analysed in
+    turn. Values from this column become the assay labels.
 
     If you want all samples in a single assay, add a constant column:
     ``ad.obs['assay'] = 'MyAssay'`` then include it as the first groupby column.
 
+    **Sample names:**
+
+    Up to 0.1.2 a sample was named by the text of a Python tuple,
+    ``"('Tcell', 'donor_01')"``. To take a name apart, use
+    ``name.split(":")``; the parts are in the order of `groupby`.
+
     **Downstream usage:**
 
     The returned AnnData can be passed directly to:
-    - `de(pb, formula, assay_col="assays")` for multi-assay DE
-    - `de_assay(pb[pb.obs['assays'] == 'Tcell'], formula)` for single-assay DE
-    - Tier 1 functions after extracting `.X` and `.obs`
+    - `estimate_weights()` and then `fit_models()`, one assay at a time,
+      e.g. on `pb[pb.obs['assays'] == 'Tcell']`
+    - the array forms of those functions, after extracting `.X` and `.obs`
 
     See Also
     --------
     filter_samples : Filter pseudobulk samples by cell count
-    de : Multi-assay differential expression
-    de_assay : Single-assay differential expression
+    estimate_weights : Precision weights for one assay
+    fit_models : Model fits for one assay
     """
     # Validation
     validate_columns(ad, groupby, context="groupby")
     validate_assay(ad, layer)
 
-    obs = ad.obs[groupby].copy()
+    # The groupby values as text. They make the groups and the sample names.
+    obs = ad.obs[groupby].astype(str)
+    _check_values_can_be_joined(obs)
 
     # Get expression matrix
     if layer is None:
@@ -250,7 +328,7 @@ def aggregate_pseudobulk(ad: AnnData, groupby: list[str], layer: str | None = No
         )
 
     # Create group identifiers
-    group_ids = obs.astype(str).apply(tuple, axis=1)
+    group_ids = obs.apply(tuple, axis=1)
 
     # Find unique groups and their indices
     group_indices, unique_groups = pd.factorize(group_ids, sort=True)
@@ -284,8 +362,12 @@ def aggregate_pseudobulk(ad: AnnData, groupby: list[str], layer: str | None = No
     # Add assays column (always uses values from first groupby column)
     obs_dict["assays"] = obs_dict[groupby[0]]
 
+    # Name each sample by its groupby values. The groups stay in the order
+    # of the sorted tuples, which is not always the sorted order of the names.
+    sample_names = [SAMPLE_NAME_SEPARATOR.join(group) for group in unique_groups]
+
     # Make obs and var DataFrames
-    pb_obs = pd.DataFrame(obs_dict, index=unique_groups)
+    pb_obs = pd.DataFrame(obs_dict, index=pd.Index(sample_names))
     pb_var = ad.var.copy()
 
     # Reorder pb_obs to place assays and groupby columns in front
