@@ -1,0 +1,4 @@
+assay,coefficient,gene,change,adj_p_a,adj_p_b,t_a,t_b
+alpha,(Intercept),ga01,lost_in_b,0.02,0.07,-0.268210921491972,-0.268210921491972
+alpha,cond1,ga03,lost_in_b,0.04,0.0599999999999999,2.390015540785954,2.390015540785954
+alpha,cond1,ga05,gained_in_b,0.06,0.049,1.0161418094644077,1.0161418094644077

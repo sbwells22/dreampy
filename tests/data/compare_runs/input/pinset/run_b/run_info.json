@@ -1,0 +1,12 @@
+{
+  "dataset": "pinset",
+  "config": "proposed",
+  "label": "lab_b",
+  "restart": true,
+  "boundary_check": "step",
+  "theta_upper": null,
+  "weights_estimator": "ML",
+  "fit_estimator": "REML",
+  "dreampy_version": "0.2.0",
+  "timestamp": "2026-12-21T12:00:00"
+}

@@ -1,0 +1,5 @@
+assay,gene,status_a,status_b,boundary_components_a,boundary_components_b,message_a,message_b
+alpha,ga00,boundary,success,donor,,,
+alpha,ga02,success,boundary,,donor,,
+alpha,ga08,success,failed,,,,the optimiser raised
+alpha,ga09,success,low_df,,,,
