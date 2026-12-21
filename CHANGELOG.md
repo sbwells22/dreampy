@@ -9,6 +9,25 @@ and the public API; a patch release (0.x.y) breaks nothing a script relies on,
 except where the old behaviour was wrong: it holds fixes, and may add to the
 API.
 
+## [Unreleased]
+
+### Changed
+
+- **A mixed-model fit with fewer than one residual degree of freedom gets no
+  test degrees of freedom computed.** Such a fit has the status
+  `FitStatus.LOW_DF` in `fit_models`, where its degrees of freedom were
+  computed and then masked. Neither Satterthwaite nor Kenward-Roger is now
+  computed for it, nor the Kenward-Roger fall-back. In `fit_models` nothing
+  that is reported changes; in `fit.diagnostics` the four counts of the
+  Satterthwaite calculation (`hessian_negative`, `hessian_near_zero`,
+  `df_not_computed`, `df_at_lower_limit`) of such a feature are `None`
+  instead of numbers.
+- **`fit_gene` and `fit_genes_parallel` mark such a fit.** Their result has
+  `FeatureFit.low_df` True, `df_test` and `ddf_method` `None`, and the four
+  counts `None`, and keeps its coefficients, standard deviations, sigma and
+  theta. In 0.2.0 only `fit_models` set `low_df`, and these two functions
+  returned the fit's test degrees of freedom and method.
+
 ## [0.2.0] - 2026-12-19
 
 The release in which the public API changes. Several changes alter results.
@@ -979,6 +998,7 @@ problem into an error. Read "Behaviour changes" before upgrading.
 
 Initial release.
 
+[Unreleased]: https://github.com/sbwells22/dreampy/compare/v0.2.0...HEAD
 [0.2.0]: https://github.com/sbwells22/dreampy/compare/v0.1.2...v0.2.0
 [0.1.2]: https://github.com/sbwells22/dreampy/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/sbwells22/dreampy/compare/v0.1.0...v0.1.1

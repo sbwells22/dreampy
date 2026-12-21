@@ -588,8 +588,9 @@ class FeatureFit:
         Whether any theta is at zero.
     df_test : np.ndarray (p,) or None
         Degrees of freedom for testing each coefficient. None when none were
-        asked for, for a fixed-effects fit, and for a fit that did not
-        converge or has no usable residual variance.
+        asked for, for a fixed-effects fit, for a fit that did not converge
+        or has no usable residual variance, and for a fit with fewer than one
+        residual degree of freedom (low_df).
     ddf_method : str or None
         The method asked for, or the one used in its place. None where
         df_test is None for one of the reasons above.
@@ -601,8 +602,11 @@ class FeatureFit:
         The text of an error the fitter raised, or the reason fit_models()
         did not fit or set aside the feature.
     low_df : bool
-        Set by fit_models() for a fit with fewer than one residual degree of
-        freedom.
+        True for a mixed-model fit with fewer than one residual degree of
+        freedom. Set by fit_gene(), and so by fit_genes_parallel(), on a
+        result that keeps the fit's numbers; and by fit_models() on the
+        result that replaces it, with every number NaN. False in a result
+        converted from a dictionary that does not say.
     random_effects : dict of str to np.ndarray (members,), or None
         For each grouping variable, the effect of each of its members, in
         the order of the members' columns of Z. None for a model without a
