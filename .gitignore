@@ -255,6 +255,7 @@ validation/data/**/pdc_at_r_inputs/
 validation/data/**/prolif_at_r_inputs/
 validation/data/**/smoother/
 validation/data/**/f5_check/
+validation/data/**/pseudobulk/
 
 validation/data/wells2025/r_ref/cd8_*.csv
 validation/data/wells2025/r_ref/cd3_*.csv
