@@ -176,6 +176,114 @@ def _check_values_can_be_joined(values: pd.DataFrame) -> None:
         )
 
 
+# =============================================================================
+# Groups and their metadata
+# =============================================================================
+
+
+def _holds_whole_numbers_only(dtype: np.dtype) -> bool:
+    """Whether every value of this dtype is a whole number: integers and booleans."""
+    return bool(np.issubdtype(dtype, np.integer) or np.issubdtype(dtype, np.bool_))
+
+
+class _Groups:
+    """
+    The groups of the cells, sorted.
+
+    group_of_cell[i] is the group of cell i. order lists the cells group by
+    group, in the order of the groups, and within a group in the order of the
+    cells. starts[g] is where group g begins in order, and group_of_sorted[j]
+    is the group of cell order[j]. values[g] is the tuple of group g's text
+    values, in the order of groupby.
+    """
+
+    def __init__(self, group_of_cell, order, starts, group_of_sorted, values):
+        self.group_of_cell = group_of_cell
+        self.order = order
+        self.starts = starts
+        self.group_of_sorted = group_of_sorted
+        self.values = values
+        self.n_groups = len(values)
+
+
+def _group_cells(text: pd.DataFrame) -> _Groups:
+    """
+    Group the cells by their rows of text values, the rows sorted as tuples.
+
+    Each column is coded by the rank of its value among the column's sorted
+    values; sorting the rows of codes column by column is then sorting the
+    tuples of text, since tuples compare element by element. The sort is
+    stable, so within a group the cells keep their order.
+
+    Parameters
+    ----------
+    text : pd.DataFrame
+        The groupby columns of the cells, as text.
+    """
+    n_cells = len(text)
+    codes, uniques = [], []
+    for column in range(text.shape[1]):
+        column_codes, column_uniques = pd.factorize(
+            text.iloc[:, column], sort=True, use_na_sentinel=False
+        )
+        codes.append(column_codes)
+        uniques.append(column_uniques)
+
+    if n_cells == 0:
+        empty = np.zeros(0, dtype=np.intp)
+        return _Groups(empty, empty, empty, empty, [])
+
+    # np.lexsort sorts by its last key first.
+    order = np.lexsort(codes[::-1])
+    sorted_codes = np.column_stack([column_codes[order] for column_codes in codes])
+    starts_group = np.ones(n_cells, dtype=bool)
+    starts_group[1:] = np.any(sorted_codes[1:] != sorted_codes[:-1], axis=1)
+    starts = np.flatnonzero(starts_group)
+    group_of_sorted = np.cumsum(starts_group) - 1
+    group_of_cell = np.empty(n_cells, dtype=np.intp)
+    group_of_cell[order] = group_of_sorted
+
+    first_codes = sorted_codes[starts]
+    values = [
+        tuple(uniques[column][first_codes[g, column]] for column in range(len(uniques)))
+        for g in range(len(starts))
+    ]
+    return _Groups(group_of_cell, order, starts, group_of_sorted, values)
+
+
+def _value_of_each_group(column: pd.Series, groups: _Groups) -> list | None:
+    """
+    The value of a metadata column in each group, or None if some group has two.
+
+    Two values are one when Series.unique counts them as one: NaN with NaN,
+    1 with 1.0 and with True; but not None with NaN. A group's value is that
+    of its first cell, as Series.unique()[0] gives it.
+
+    The test runs on the codes of pd.factorize over the whole column. That
+    can count as one what unique counts as two (None and NaN), never the
+    reverse; so when the two give the same number of distinct values over
+    the whole column, they divide it the same way and the codes decide. Only
+    when they do not is each group tested with Series.unique on its cells.
+    """
+    if groups.n_groups == 0:
+        return []
+
+    codes, uniques = pd.factorize(column, use_na_sentinel=False)
+    sorted_codes = codes[groups.order]
+    first_codes = sorted_codes[groups.starts]
+    if not np.array_equal(sorted_codes, first_codes[groups.group_of_sorted]):
+        return None  # two codes in a group: two values to unique too
+
+    if len(uniques) != len(column.unique()):
+        ends = np.append(groups.starts[1:], len(groups.order))
+        for start, end in zip(groups.starts, ends, strict=True):
+            if len(column.iloc[groups.order[start:end]].unique()) != 1:
+                return None
+
+    array = column.array
+    return [array[int(cell)] for cell in groups.order[groups.starts]]
+
+
 def aggregate_pseudobulk(ad: AnnData, groupby: list[str], layer: str | None = None) -> AnnData:
     """
     Aggregate single-cell data to pseudobulk samples.
@@ -314,10 +422,13 @@ def aggregate_pseudobulk(ad: AnnData, groupby: list[str], layer: str | None = No
     else:
         X_sparse = X.tocsr() if not isinstance(X, sparse.csr_matrix) else X
 
-    # Check for non-integer values and warn
+    # Check for non-integer values and warn. An integer or boolean dtype holds
+    # whole numbers only, so the check could not fire for it and is skipped:
+    # on a large matrix it is seconds and a temporary as large as the data.
     if (
         hasattr(X_sparse, "data")
         and len(X_sparse.data) > 0
+        and not _holds_whole_numbers_only(X_sparse.data.dtype)
         and not np.allclose(X_sparse.data, np.round(X_sparse.data))
     ):
         warnings.warn(
@@ -327,34 +438,21 @@ def aggregate_pseudobulk(ad: AnnData, groupby: list[str], layer: str | None = No
             stacklevel=2,
         )
 
-    # Create group identifiers
-    group_ids = obs.apply(tuple, axis=1)
-
-    # Find unique groups and their indices
-    group_indices, unique_groups = pd.factorize(group_ids, sort=True)
-    n_groups = len(unique_groups)
+    # The groups: one per distinct row of groupby values, as text, in the
+    # order of those rows sorted column by column (_group_cells).
+    groups = _group_cells(obs)
+    group_indices = groups.group_of_cell
+    n_groups = groups.n_groups
 
     # Count the number of cells in each group
     group_sizes = np.bincount(group_indices, minlength=n_groups)
 
-    # Build observation metadata
+    # Build observation metadata: the columns with one value in every group
     obs_dict = {}
     for col in ad.obs.columns:
-        obs_dict[col] = []
-        is_constant = True
-
-        for group_idx in range(n_groups):
-            mask = group_indices == group_idx
-            group_values = ad.obs.loc[mask, col].unique()
-
-            if len(group_values) == 1:
-                obs_dict[col].append(group_values[0])
-            else:
-                is_constant = False
-                break
-
-        if not is_constant:
-            del obs_dict[col]
+        values = _value_of_each_group(ad.obs[col], groups)
+        if values is not None:
+            obs_dict[col] = values
 
     # Add number of cells per group
     obs_dict["n_cells"] = group_sizes
@@ -363,8 +461,9 @@ def aggregate_pseudobulk(ad: AnnData, groupby: list[str], layer: str | None = No
     obs_dict["assays"] = obs_dict[groupby[0]]
 
     # Name each sample by its groupby values. The groups stay in the order
-    # of the sorted tuples, which is not always the sorted order of the names.
-    sample_names = [SAMPLE_NAME_SEPARATOR.join(group) for group in unique_groups]
+    # of the sorted rows of values, which is not always the sorted order of
+    # the names.
+    sample_names = [SAMPLE_NAME_SEPARATOR.join(group) for group in groups.values]
 
     # Make obs and var DataFrames
     pb_obs = pd.DataFrame(obs_dict, index=pd.Index(sample_names))

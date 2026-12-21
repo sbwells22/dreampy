@@ -27,6 +27,11 @@ API.
   counts `None`, and keeps its coefficients, standard deviations, sigma and
   theta. In 0.2.0 only `fit_models` set `low_df`, and these two functions
   returned the fit's test degrees of freedom and method.
+- **`aggregate_pseudobulk` is faster.** It finds the groups and the sample
+  metadata without a pass over every cell for each group and column, and does
+  not check an integer or boolean matrix for values that are not whole
+  numbers, which it cannot hold. Its result is unchanged: the samples, their
+  names and order, the metadata with its dtypes, and the counts.
 
 ## [0.2.0] - 2026-12-19
 
