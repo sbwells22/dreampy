@@ -26,13 +26,15 @@ validation/
 │   │   └── timing/
 │   └── wells2025/
 │       ├── r_ref/  v0_1_2/  v0_2_0/  comparisons/  timing/
-│       └── cd4_treg/       # the cd4_treg validation: inputs/, r_ref/, v0_2_0/
+│       └── cd4_treg/       # the cd4_treg validation: inputs/, r_ref/, v0_2_0/,
+│                           # comparisons/; any other folder is a development run (gitignored)
 ├── python/
 │   ├── preprocess_perez2022.py
 │   ├── preprocess_wells2025.py
 │   ├── validate_perez2022.py
 │   ├── validate_wells2025.py
 │   ├── compare_runs.py
+│   ├── run_folders.py      # the check every validation script makes before it writes
 │   ├── export_cd4_treg_inputs.py
 │   ├── validate_cd4_treg.py
 │   ├── sensitivity_perez2022.py
@@ -54,9 +56,34 @@ validation/
 
 The h5ad downloads, the R reference CSVs of Perez, and the per-gene outputs of a run are gitignored; the scripts regenerate them from the public data sources. What is committed under `data/`: each run's validation metrics, fit status summary and run information; the comparison reports; the timing files; and the whole of `wells2025/cd4_treg/`, which needs nothing else to run.
 
-A run writes into a folder of its own. `v0_1_2/` holds the stored outputs of 0.1.2 and is never written to; `v0_2_0/` holds those of 0.2.0.
+A run writes into a folder of its own. `v0_1_2/` holds the stored outputs of 0.1.2 and is never written to; `v0_2_0/` holds those of 0.2.0. See "Output folders and the guard" below.
 
 **Sample names.** From 0.2.0, `aggregate_pseudobulk` names a pseudobulk sample by its groupby values joined with `:`, for example `cd4_treg:582C:spl`. R names the same sample `582C_spl`. The validation scripts convert the first to the second.
+
+## Output folders and the guard
+
+Each validation script writes into one output folder, and checks it before it writes anything, timing files included. The check is `validation/python/run_folders.py`, shared by the three scripts; its tests are in `tests/tooling/` and need none of the scientific packages (`pytest tests/tooling`).
+
+| Script | Output folder, set by | Default | Switch |
+|---|---|---|---|
+| `validate_wells2025.py` | `WELLS2025_OUT` | `data/wells2025/<config>/`: `baseline_check`, `proposed` or `two_start`, with `reml_weights/` inside when the weights are fitted by REML | `WELLS2025_OVERWRITE` |
+| `validate_perez2022.py` | `PEREZ2022_OUT` | `data/perez2022/<config>/`, as for Wells | `PEREZ2022_OVERWRITE` |
+| `validate_cd4_treg.py` | `CD4_TREG_OUT` | `data/wells2025/cd4_treg/v<installed version>/` (see Step 6) | `CD4_TREG_OVERWRITE` |
+
+An empty `*_OUT`, or an empty `WELLS2025_REF` or `PEREZ2022_REF`, is taken as unset, not as the current folder.
+
+**The stored outputs of a release.** A folder named `v` and three numbers joined by underscores, such as `v0_2_0`, holds the outputs of a release once it exists and holds anything (a hidden file or an empty folder counts). A run refuses such a folder as its output folder, and any folder inside one, below the dataset's data folder. A new or empty release folder is written to, so a release's folder is made by its first run. To write into a release's folder that holds outputs, set the script's switch to `1`:
+
+```bash
+WELLS2025_OVERWRITE=1 WELLS2025_OUT=validation/data/wells2025/v0_2_1 \
+    pytest validation/python/validate_wells2025.py -v
+```
+
+The switch is off when unset or empty, and on at `1`. Any other value, `true` or `0` included, stops the run with an error that names the variable, whatever the folder.
+
+**Never written, whatever the switch.** The dataset's data folder itself, and the folders a script names as refused, with anything inside them: for Wells and Perez, `v0_1_2/`, `r_ref/` and `timing/`; for cd4_treg, its `inputs/` and `r_ref/` and the R references of Wells 2025.
+
+Paths are compared once symbolic links are followed, so a link to a stored folder is refused like the folder. The check creates, changes and removes nothing. Not handled: a run interrupted after it began writing into a new release folder leaves a folder that holds outputs, which the next run refuses; the switch is the way out. Nothing stops a folder being written into by hand.
 
 ## Prerequisites
 
@@ -119,7 +146,7 @@ Against 0.1.2 no gate changes state in either dataset.
 
 A run's test total includes checks that are not comparisons with R, and the tests of a reported assay end as skipped. The gated comparisons are the ones to read; each run writes them to its validation metrics CSV, with a column `gated`.
 
-Two runs are compared with `validation/python/compare_runs.py`, which writes a report into `data/{dataset}/comparisons/`. It counts gated comparisons and lists reported ones apart.
+Two runs are compared with `validation/python/compare_runs.py`, which writes a report into `data/{dataset}/comparisons/`. It counts gated comparisons and lists reported ones apart. See "Comparing two runs" below.
 
 ### Step 5 (Perez only): ImmVar sensitivity analysis
 
@@ -134,8 +161,11 @@ Re-runs the full dreampy pipeline excluding the 50 ImmVar control donors, then c
 ```bash
 python validation/python/export_cd4_treg_inputs.py     # needs the filtered h5ad; its outputs are committed
 Rscript validation/R/reference_cd4_treg.R --workers=4  # needs R; its outputs are committed
-pytest validation/python/validate_cd4_treg.py -v -s    # needs only the repository
+CD4_TREG_OUT=validation/data/wells2025/cd4_treg/dev \
+    pytest validation/python/validate_cd4_treg.py -v -s   # needs only the repository
 ```
+
+The run writes by default into `cd4_treg/v<version>/`, the version being that of the installed dreampy: `v0_2_1/` for 0.2.1. That folder is the one committed for a release. Between releases the installed version is still that of the last release, whose folder holds its outputs and is refused (see "Output folders and the guard"), and a development version such as 0.2.1.dev0 names no folder at all. So a development run sets `CD4_TREG_OUT`, as above; `dev/` is not tracked. `CD4_TREG_JOBS` sets the number of worker processes for the fits (default: all).
 
 Three things the two main validations do not cover, on the cd4_treg assay of Wells 2025 (135 samples, 24 donors, 10 tissues), each against an R reference made by calling `dream` directly:
 
@@ -144,6 +174,27 @@ Three things the two main validations do not cover, on the cd4_treg assay of Wel
 - **Kenward-Roger degrees of freedom,** forced, on both models, on the same 500 genes.
 
 The comparison has two layers. Layer A gives dreampy R's own log2 CPM and weights and holds every quantity to 1e-4. Layer B starts from the counts and uses the gates of `validate_wells2025.py`. Result with 0.2.0: 151 passed, 4 skipped by design; no gene differs from R in boundary status or in leaving Kenward-Roger.
+
+## Comparing two runs
+
+```bash
+python validation/python/compare_runs.py --dataset wells2025 --a v0_2_0 --b proposed
+python validation/python/compare_runs.py --dataset perez2022 --a proposed/reml_weights --b two_start/reml_weights
+python validation/python/compare_runs.py --dataset cd4_treg --a v0_2_0 --b dev
+```
+
+`--a` and `--b` are folder names under the dataset's folder, or paths. `--dataset cd4_treg` names `data/wells2025/cd4_treg/`. The report goes to `<dataset folder>/comparisons/<A>_vs_<B>/` unless `--out` names another folder, which may not be inside either run; `--alpha` sets the threshold for crossings (default 0.05). The tool runs no model and judges nothing: it reports what differs.
+
+The report folder holds `report.md`, `gates.csv` (every gate of either run, side by side, and which change state), `differences.csv` (one row per unit, file and column), `status_changes.csv`, `significance_changes.csv` and `priors.csv`.
+
+**Units.** For Wells and Perez a unit is an assay. For cd4_treg it is a layer and a run of the comparison, such as `layer_a/sex_age_satterthwaite`, and the tables have a column `unit` where those of a dataset have `assay`. For cd4_treg:
+
+- Every quantity of the fit table is compared, named `quantity[column]`, and every number of the gene table. The weights of a model are compared once, with layer B's Satterthwaite run of that model, and the residuals with the Satterthwaite run of `sex_age` in each layer.
+- A gene's status is success, boundary, failed or `low_df`.
+- A gene crosses the threshold on its raw p-value, except in `layer_b/tissue_age_satterthwaite`, the run that fits every gene that passes the filter (8,139), where it crosses on its Benjamini-Hochberg adjusted p-value, within its column, over the genes with a finite p-value. The column `tested_on` says which, and `significance_changes.csv` has the same columns in every unit.
+- The prior of each run is read from `cd4_treg_py_priors.csv`, and the time from the `seconds` of `run_info.json`. The committed `v0_2_0/` has neither, nor the weights and residuals, which 0.2.1 added: the report lists such files as absent from that run, and shows its priors and times as not recorded. A file absent from one run is not an error.
+
+**Refused,** with exit status 2: a dataset or run folder not found; A and B the same folder, links followed; a folder that is not a run of the dataset's layout, a run of Wells or Perez given as cd4_treg or the reverse included; no unit with outputs in both runs. Otherwise the exit status is 0, whether or not the runs agree.
 
 ## The Perez plasmablast assay
 
