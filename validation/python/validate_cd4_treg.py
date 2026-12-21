@@ -88,6 +88,8 @@ that of run_folders.py.
   cd4_treg_py_residuals_<layer>_sex_age.csv
                                  the residuals of the sex_age model, genes by
                                  samples, from its Satterthwaite run
+  cd4_treg_py_priors.csv         the empirical Bayes prior of every run made:
+                                 layer, run, s2_prior, df_prior
   run_info.json                  the settings of the run, the versions, the
                                  layers run, their times and gene counts
 
@@ -253,6 +255,8 @@ DISAGREEMENTS: list[dict] = []
 # For run_info.json: the seconds of each layer run, and its genes by run.
 LAYER_SECONDS: dict[str, float] = {}
 LAYER_GENES: dict[str, dict[str, int]] = {}
+# The empirical Bayes prior of each run made, for cd4_treg_py_priors.csv.
+PRIOR_ROWS: list[dict] = []
 
 
 # =============================================================================
@@ -574,6 +578,9 @@ def finish_layer(results: dict, ref: dict, layer: str) -> dict:
         tidy["classes"] = classify(tidy, run, ref, layer)
         tidy["warnings"] = results[run]["warnings"]
         write_run(tidy, run, ref, layer)
+        PRIOR_ROWS.append(
+            dict(layer=layer, run=run, s2_prior=tidy["s2_prior"], df_prior=tidy["df_prior"])
+        )
         out[run] = tidy
     LAYER_GENES[layer] = {run: len(out[run]["genes"]) for run in RUN_NAMES}
     return out
@@ -637,6 +644,10 @@ def _write_reports() -> None:
         pd.DataFrame(METRICS).to_csv(OUT_DIR / f"{ASSAY}_py_metrics.csv", index=False)
     if STATUS_ROWS:
         pd.DataFrame(STATUS_ROWS).to_csv(OUT_DIR / f"{ASSAY}_py_status.csv", index=False)
+    if PRIOR_ROWS:
+        pd.DataFrame(PRIOR_ROWS).to_csv(
+            OUT_DIR / f"{ASSAY}_py_priors.csv", index=False, float_format="%.17g"
+        )
     columns = ["layer", "run", "gene", "kind", "r", "dreampy"]
     frame = pd.DataFrame(DISAGREEMENTS) if DISAGREEMENTS else pd.DataFrame(columns=columns)
     frame.to_csv(OUT_DIR / f"{ASSAY}_py_disagreements.csv", index=False)
