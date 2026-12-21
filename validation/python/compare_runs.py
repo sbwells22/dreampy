@@ -3,7 +3,7 @@ compare_runs.py — compare two runs of a validation script.
 
 A run is a folder of outputs written by one of the validation scripts. This
 tool takes two of them, A and B, and reports what differs. It runs no model and
-reads nothing but those folders and, for a dataset, the dataset's timing folder.
+reads nothing but those folders.
 
 Two layouts of run folder are read, each by a reader of its own behind one
 interface, so that the comparison and the report work on units:
@@ -39,8 +39,10 @@ What it reports:
      the genes with a finite p.
   5. The empirical Bayes prior of each unit. A cd4_treg run made before the
      priors were written (0.2.0) has them "not recorded".
-  6. Wall-clock time: for a dataset, from the timing files of each run's label;
-     for cd4_treg, from the run's run_info.json.
+  6. Wall-clock time, each run's own, from the "seconds" of its run_info.json:
+     for a dataset, preprocessing, model fitting and total, then the fitting
+     time of each assay; for cd4_treg, each layer and their total. Not from
+     the timing folder, where every run of a configuration has one label.
 
 Usage:
   python validation/python/compare_runs.py --dataset wells2025 --a v0_1_2 --b baseline_check
@@ -311,7 +313,7 @@ class DatasetRun:
         return read_gates(self.dir, self.dataset)
 
     def timings(self):
-        return timings_for(self.dataset_dir, self.dataset, self.info.get("label", ""))
+        return dataset_seconds(self.info)
 
 
 class Cd4TregRun:
@@ -421,13 +423,7 @@ class Cd4TregRun:
         return table
 
     def timings(self):
-        seconds = self.info.get("seconds")
-        if not isinstance(seconds, dict) or not seconds:
-            return []
-        try:
-            return [float(sum(float(v) for v in seconds.values()))]
-        except (TypeError, ValueError):
-            return []
+        return cd4_treg_seconds(self.info)
 
 
 def read_cd4_treg_fit(path):
@@ -805,25 +801,88 @@ def compare_gates(gates_a, gates_b, key=GATE_KEY, metrics=GATE_METRICS):
 # =============================================================================
 
 
-def timings_for(dataset_dir, dataset, label):
-    """Total seconds of every recorded run with this label, oldest first."""
-    if not label:
-        return []
-    totals = []
-    pattern = f"py_{dataset}_timing_{label}_*.txt"
-    for path in sorted((dataset_dir / "timing").glob(pattern)):
-        # "proposed" must not pick up "proposed_reml_weights": what follows the
-        # label has to be the timestamp, which starts with a digit.
-        rest = path.name[len(f"py_{dataset}_timing_{label}_") :]
-        if not rest[:1].isdigit():
-            continue
-        try:
-            match = re.search(r"^total:\s*([0-9.]+)\s*sec", path.read_text(), flags=re.MULTILINE)
-        except OSError:
-            continue
-        if match:
-            totals.append(float(match.group(1)))
-    return totals
+DATASET_TIME_ROWS = ("preprocessing", "model_fitting", "total")
+ASSAY_TIME_PREFIX = "fitting: "
+
+
+def as_seconds(value):
+    """A number of seconds, or None: text, a boolean, a negative or a non-finite value is not one."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    value = float(value)
+    return value if np.isfinite(value) and value >= 0 else None
+
+
+def _recorded_seconds(info):
+    """The "seconds" table of a run_info.json, or None when the run did not record one."""
+    if not isinstance(info, dict):
+        return None
+    seconds = info.get("seconds")
+    return seconds if isinstance(seconds, dict) else None
+
+
+def dataset_seconds(info):
+    """
+    A dataset run's own times, by row of the report, or None if not recorded.
+
+    preprocessing, model_fitting and total from "seconds"; then the fitting
+    time of each assay from "per_assay_fitting_seconds", as "fitting: <assay>".
+    A value that is not a number of seconds is None.
+    """
+    seconds = _recorded_seconds(info)
+    if seconds is None:
+        return None
+    rows = {name: as_seconds(seconds.get(name)) for name in DATASET_TIME_ROWS}
+    per_assay = info.get("per_assay_fitting_seconds")
+    if isinstance(per_assay, dict):
+        for assay, value in per_assay.items():
+            rows[f"{ASSAY_TIME_PREFIX}{assay}"] = as_seconds(value)
+    return rows
+
+
+def cd4_treg_seconds(info):
+    """
+    A cd4_treg run's own times, by row of the report, or None if not recorded.
+
+    Each layer run, from "seconds", and their total: the sum of the layers
+    with a number of seconds, None if none has one.
+    """
+    seconds = _recorded_seconds(info)
+    if seconds is None:
+        return None
+    rows = {str(layer): as_seconds(value) for layer, value in seconds.items()}
+    known = [value for value in rows.values() if value is not None]
+    rows["total"] = float(sum(known)) if known else None
+    return rows
+
+
+def time_rows(times_a, times_b, layout):
+    """The rows of the time table, in the order of the report, for either run."""
+    names = set(times_a or {}) | set(times_b or {})
+    if layout == CD4_TREG:
+        return sorted(names - {"total"}) + (["total"] if "total" in names else [])
+    fixed = [name for name in DATASET_TIME_ROWS if name in names]
+    assays = sorted(name for name in names if name.startswith(ASSAY_TIME_PREFIX))
+    others = sorted(names - set(fixed) - set(assays))
+    return fixed + others + assays
+
+
+def time_table(times_a, times_b, layout):
+    """A's seconds, B's, and B's over A's, a row per time; NaN where there is none."""
+    rows = []
+    for name in time_rows(times_a, times_b, layout):
+        a = (times_a or {}).get(name)
+        b = (times_b or {}).get(name)
+        ratio = b / a if a is not None and b is not None and a > 0 else None
+        rows.append(
+            {
+                "": name,
+                "A (sec)": np.nan if a is None else a,
+                "B (sec)": np.nan if b is None else b,
+                "B over A": np.nan if ratio is None else ratio,
+            }
+        )
+    return pd.DataFrame(rows, columns=["", "A (sec)", "B (sec)", "B over A"])
 
 
 # =============================================================================
@@ -1075,36 +1134,24 @@ def build_report(context):
 
     # ---- timing
     lines.append("\n## 6. Wall-clock time\n")
-    timing_rows = []
-    for side in ("a", "b"):
-        label = c[f"info_{side}"].get("label", "")
-        totals = c[f"timings_{side}"]
-        timing_rows.append(
-            {
-                "run": side.upper(),
-                "label": label or "not recorded",
-                "runs recorded": len(totals),
-                "fastest (sec)": min(totals) if totals else np.nan,
-                "slowest (sec)": max(totals) if totals else np.nan,
-            }
-        )
-    lines.append(markdown_table(pd.DataFrame(timing_rows)))
-    if c["timings_a"] and c["timings_b"]:
-        ratio = min(c["timings_b"]) / min(c["timings_a"])
-        lines.append(f"\nFastest B over fastest A: {ratio:.3f} ({100 * (ratio - 1):+.1f}%).\n")
-        if min(len(c["timings_a"]), len(c["timings_b"])) < 2:
-            lines.append("One run on a side gives no measure of run-to-run variation.\n")
-    else:
-        lines.append("\nNo ratio: a side has no recorded run under its label.\n")
-    if layout == CD4_TREG:
+    times_a, times_b = c["timings_a"], c["timings_b"]
+    if times_a is None and times_b is None:
         lines.append(
-            "\nTimes come from the `seconds` of each run's `run_info.json`, the layers run "
-            "summed. Runs are comparable only on the same machine with the same number of jobs.\n"
+            "Not recorded in either run: neither has the `seconds` of its run in a "
+            "`run_info.json`.\n"
         )
     else:
+        for side, times in (("A", times_a), ("B", times_b)):
+            if times is None:
+                lines.append(
+                    f"Not recorded in {side}: the run has no `seconds` in a `run_info.json`.\n"
+                )
+        lines.append(markdown_table(time_table(times_a, times_b, layout)))
         lines.append(
-            "\nTimes come from `timing/py_<dataset>_timing_<label>_<time>.txt`. "
-            "Runs are comparable only on the same machine with the same number of jobs.\n"
+            "\nEach side is the run's own time, from the `seconds` of its `run_info.json`"
+            + (", the layers it ran and their total" if layout == CD4_TREG else "")
+            + ". One run on a side gives no measure of run-to-run variation. Runs are "
+            "comparable only on the same machine with the same number of jobs.\n"
         )
     return "\n".join(lines)
 

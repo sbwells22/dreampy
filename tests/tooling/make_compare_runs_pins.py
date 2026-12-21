@@ -8,7 +8,7 @@ them when the pins were made.
 writes, under tests/data/compare_runs/:
 
     input/pinset/run_a, run_b, run_c   three run folders
-    input/pinset/timing                timing files of their labels
+    input/pinset/timing                timing files, which the tool must not read
     expected/a_vs_b, expected/a_vs_c   what compare_runs.py wrote
 
 test_compare_runs.py runs the tool on the inputs and requires the same six
@@ -21,9 +21,11 @@ in one; a file absent from one run; a column and a gene in one run only;
 differences of rounding, of substance, and finite in one run only; changes of
 status, to failed and to low_df among them; genes that cross the adjusted p
 in either direction; a changed prior; gates that change result, a gate in one
-run only, and one reported and not gated; timing files, one of them under a
-label that begins with another's and must not be taken for it. The second
-comparison has a run with no gate table and no run_info.json.
+run only, and one reported and not gated. Runs A and B have the same label,
+as two runs of one configuration have, and their own times in run_info.json,
+among them an assay timed in one run only and a time recorded as text; the
+timing files of that label hold other times, which must not be reported. The
+second comparison has a run with no gate table and no run_info.json.
 
 Every number of the inputs has at most 12 significant digits, and one has 15,
 for the change of rounding size. A number of 17 digits, as a float written in
@@ -218,11 +220,13 @@ def gate_row(assay, quantity, coefficient, passed, correlation, frac, gated=True
     )
 
 
-def run_info(label):
+def run_info(label, seconds, per_assay):
     return {
         "dataset": DATASET,
         "config": "proposed",
         "label": label,
+        "seconds": seconds,
+        "per_assay_fitting_seconds": per_assay,
         "restart": True,
         "boundary_check": "step",
         "theta_upper": None,
@@ -312,15 +316,29 @@ def make_inputs() -> Path:
         ]
     ).to_csv(run_b / f"{DATASET}_validation_metrics.csv", index=False)
 
-    for folder, label in ((run_a, "lab_a"), (run_b, "lab_b")):
-        (folder / "run_info.json").write_text(json.dumps(run_info(label), indent=2) + "\n")
+    # Both runs have the label "proposed"; each has its own times. Run B has
+    # no time for gamma, which it did not fit, and beta's is text.
+    infos = (
+        (
+            run_a,
+            {"preprocessing": 1.5, "model_fitting": 9.0, "total": 10.5},
+            {"alpha": 4.0, "beta": 3.0, "gamma": 2.0},
+        ),
+        (
+            run_b,
+            {"preprocessing": 1.5, "model_fitting": 7.25, "total": 8.75},
+            {"alpha": 3.5, "beta": "not timed"},
+        ),
+    )
+    for folder, seconds, per_assay in infos:
+        info = run_info("proposed", seconds, per_assay)
+        (folder / "run_info.json").write_text(json.dumps(info, indent=2) + "\n")
 
     timing = dataset_dir / "timing"
     for name, total in (
-        ("py_pinset_timing_lab_a_01Jan2026_000000.txt", 10.0),
-        ("py_pinset_timing_lab_a_reml_weights_01Jan2026_000000.txt", 99.0),
-        ("py_pinset_timing_lab_b_01Jan2026_000000.txt", 12.5),
-        ("py_pinset_timing_lab_b_02Jan2026_000000.txt", 11.0),
+        ("py_pinset_timing_proposed_01Jan2026_000000.txt", 10.0),
+        ("py_pinset_timing_proposed_reml_weights_01Jan2026_000000.txt", 99.0),
+        ("py_pinset_timing_proposed_02Jan2026_000000.txt", 12.5),
     ):
         (timing / name).write_text(f"preprocessing: 1.0 sec\ntotal: {total:.1f} sec\n")
     return dataset_dir

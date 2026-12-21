@@ -89,13 +89,16 @@ The intercept is in `significance_changes.csv` but not in this table.
 
 ## 6. Wall-clock time
 
-| run | label | runs recorded | fastest (sec) | slowest (sec) |
-|---|---|---|---|---|
-| A | lab_a | 1 | 10 | 10 |
-| B | not recorded | 0 |  |  |
+Not recorded in B: the run has no `seconds` in a `run_info.json`.
+
+|  | A (sec) | B (sec) | B over A |
+|---|---|---|---|
+| preprocessing | 1.5 |  |  |
+| model_fitting | 9 |  |  |
+| total | 10.5 |  |  |
+| fitting: alpha | 4 |  |  |
+| fitting: beta | 3 |  |  |
+| fitting: gamma | 2 |  |  |
 
 
-No ratio: a side has no recorded run under its label.
-
-
-Times come from `timing/py_<dataset>_timing_<label>_<time>.txt`. Runs are comparable only on the same machine with the same number of jobs.
+Each side is the run's own time, from the `seconds` of its `run_info.json`. One run on a side gives no measure of run-to-run variation. Runs are comparable only on the same machine with the same number of jobs.

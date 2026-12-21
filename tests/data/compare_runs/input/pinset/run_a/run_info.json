@@ -1,7 +1,17 @@
 {
   "dataset": "pinset",
   "config": "proposed",
-  "label": "lab_a",
+  "label": "proposed",
+  "seconds": {
+    "preprocessing": 1.5,
+    "model_fitting": 9.0,
+    "total": 10.5
+  },
+  "per_assay_fitting_seconds": {
+    "alpha": 4.0,
+    "beta": 3.0,
+    "gamma": 2.0
+  },
   "restart": true,
   "boundary_check": "step",
   "theta_upper": null,

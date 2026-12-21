@@ -136,13 +136,21 @@ The intercept is in `significance_changes.csv` but not in this table.
 
 ## 6. Wall-clock time
 
-| run | label | runs recorded | fastest (sec) | slowest (sec) |
-|---|---|---|---|---|
-| A | proposed | 35 | 409.4 | 665.4 |
-| B | proposed | 35 | 409.4 | 665.4 |
+|  | A (sec) | B (sec) | B over A |
+|---|---|---|---|
+| preprocessing | 161.3 | 166.2 | 1.03038 |
+| model_fitting | 261.9 | 258.4 | 0.986636 |
+| total | 423.2 | 424.6 | 1.00331 |
+| fitting: B | 31.4 | 31.5 | 1.00318 |
+| fitting: NK | 24.1 | 24.7 | 1.0249 |
+| fitting: PB | 3.4 | 3.4 | 1 |
+| fitting: Prolif | 6.7 | 6.8 | 1.01493 |
+| fitting: T4 | 46.6 | 44 | 0.944206 |
+| fitting: T8 | 42.3 | 43.6 | 1.03073 |
+| fitting: cDC | 15.8 | 16.2 | 1.02532 |
+| fitting: cM | 46.7 | 44.3 | 0.948608 |
+| fitting: ncM | 25.2 | 24.7 | 0.980159 |
+| fitting: pDC | 4.6 | 4.1 | 0.891304 |
 
 
-Fastest B over fastest A: 1.000 (+0.0%).
-
-
-Times come from `timing/py_<dataset>_timing_<label>_<time>.txt`. Runs are comparable only on the same machine with the same number of jobs.
+Each side is the run's own time, from the `seconds` of its `run_info.json`. One run on a side gives no measure of run-to-run variation. Runs are comparable only on the same machine with the same number of jobs.

@@ -591,7 +591,9 @@ def test_a_run_without_priors_has_them_not_recorded(compare_runs, root):
     priors = read(out, "priors.csv")
     assert priors["s2_prior_a"].isna().all() and priors["df_prior_a"].isna().all()
     assert priors["s2_prior_b"].notna().all()
-    assert "not recorded" in (out / "report.md").read_text()
+    report = (out / "report.md").read_text()
+    section = report[report.index("## 5.") : report.index("## 6.")]
+    assert "Not recorded in A" in section
 
 
 # -----------------------------------------------------------------------------

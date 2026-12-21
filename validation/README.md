@@ -187,6 +187,8 @@ python validation/python/compare_runs.py --dataset cd4_treg --a v0_2_0 --b dev
 
 The report folder holds `report.md`, `gates.csv` (every gate of either run, side by side, and which change state), `differences.csv` (one row per unit, file and column), `status_changes.csv`, `significance_changes.csv` and `priors.csv`.
 
+The wall-clock time of each side is that run's own, from the `seconds` of its `run_info.json`: preprocessing, model fitting, total and each assay's fitting for Wells and Perez, each layer and their total for cd4_treg, with B's over A's. It is never taken from `timing/`, where every run of a configuration has the same label. A run without those seconds, such as `v0_1_2/`, shows its times as not recorded.
+
 **Units.** For Wells and Perez a unit is an assay. For cd4_treg it is a layer and a run of the comparison, such as `layer_a/sex_age_satterthwaite`, and the tables have a column `unit` where those of a dataset have `assay`. For cd4_treg:
 
 - Every quantity of the fit table is compared, named `quantity[column]`, and every number of the gene table. The weights of a model are compared once, with layer B's Satterthwaite run of that model, and the residuals with the Satterthwaite run of `sex_age` in each layer.
