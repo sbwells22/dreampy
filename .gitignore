@@ -283,3 +283,15 @@ baseline_*.txt
 test_scripts
 .DS_Store
 dreampy.code-workspace
+# The cd4_treg comparison of Wells 2025. Its inputs, its R reference, the
+# comparison reports and the folder of each release are tracked; any other
+# folder is a development run. In a release's folder the two dense matrices,
+# the weights and the residuals, are not tracked: a run on the author's
+# machine keeps them.
+validation/data/wells2025/cd4_treg/*
+!validation/data/wells2025/cd4_treg/inputs/
+!validation/data/wells2025/cd4_treg/r_ref/
+!validation/data/wells2025/cd4_treg/comparisons/
+!validation/data/wells2025/cd4_treg/v[0-9]*_[0-9]*_[0-9]*/
+validation/data/wells2025/cd4_treg/v[0-9]*_[0-9]*_[0-9]*/cd4_treg_py_weights_*.csv
+validation/data/wells2025/cd4_treg/v[0-9]*_[0-9]*_[0-9]*/cd4_treg_py_residuals_*.csv
