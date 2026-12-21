@@ -25,6 +25,12 @@ run only, and one reported and not gated; timing files, one of them under a
 label that begins with another's and must not be taken for it. The second
 comparison has a run with no gate table and no run_info.json.
 
+Every number of the inputs has at most 12 significant digits, and one has 15,
+for the change of rounding size. A number of 17 digits, as a float written in
+full has, can be read with a different last bit on another processor (arm64
+against x86-64) by pandas' parser, and the pins must hold on every machine
+continuous integration uses. Up to 15 digits the parser's arithmetic is exact.
+
 The report holds the absolute paths of the run folders. They are written as
 <root> in the expected files, and the test does the same.
 
@@ -58,6 +64,8 @@ REPORT_FILES = (
 ROOT_PLACEHOLDER = "<root>"
 
 SEED = 11
+SIGNIFICANT_DIGITS = 12
+MAX_DIGITS_WRITTEN = 15
 N_GENES = 12
 SAMPLES = [f"s{i}" for i in range(6)]
 COEFFICIENTS = ["(Intercept)", "cond1"]
@@ -75,6 +83,31 @@ def normalise(text: str, root: Path) -> str:
     return text.replace(str(root.resolve()), ROOT_PLACEHOLDER)
 
 
+def short(values):
+    """Values with at most SIGNIFICANT_DIGITS significant digits; NaN stays NaN."""
+    array = np.asarray(values, dtype=float)
+    flat = [float(f"{v:.{SIGNIFICANT_DIGITS}g}") if np.isfinite(v) else v for v in array.ravel()]
+    return np.array(flat).reshape(array.shape)
+
+
+def _digits(value: float) -> int:
+    """The significant digits of a float as repr writes it."""
+    mantissa = repr(float(value)).lower().split("e")[0].lstrip("-").replace(".", "")
+    return len(mantissa.lstrip("0")) or 1
+
+
+def check_short(table: pd.DataFrame, where: str) -> None:
+    """Stop if a number would be written with more than MAX_DIGITS_WRITTEN digits."""
+    for column in table.columns:
+        if not pd.api.types.is_float_dtype(table[column]):
+            continue
+        for value in table[column].dropna():
+            if _digits(value) > MAX_DIGITS_WRITTEN:
+                raise ValueError(
+                    f"{where}, {column}: {value!r} has more than {MAX_DIGITS_WRITTEN} digits"
+                )
+
+
 # -----------------------------------------------------------------------------
 # One assay
 # -----------------------------------------------------------------------------
@@ -82,35 +115,35 @@ def normalise(text: str, root: Path) -> str:
 
 def assay_tables(rng, prefix):
     genes = [f"{prefix}{i:02d}" for i in range(N_GENES)]
-    sigma = rng.uniform(0.2, 1.5, N_GENES)
-    var_donor = rng.uniform(0.0, 0.4, N_GENES)
+    sigma = short(rng.uniform(0.2, 1.5, N_GENES))
+    var_donor = short(rng.uniform(0.0, 0.4, N_GENES))
     var_donor[:2] = 0.0
     lmer = pd.DataFrame({"gene": genes})
     for name in COEFFICIENTS:
-        lmer[f"coef_{name}"] = rng.normal(0, 2, N_GENES)
-        lmer[f"stdev_unscaled_{name}"] = rng.uniform(0.1, 0.5, N_GENES)
+        lmer[f"coef_{name}"] = short(rng.normal(0, 2, N_GENES))
+        lmer[f"stdev_unscaled_{name}"] = short(rng.uniform(0.1, 0.5, N_GENES))
     lmer["sigma"] = sigma
     lmer["varComp_donor"] = var_donor
-    lmer["varComp_resid"] = sigma**2
-    lmer["rdf"] = rng.uniform(3.0, 5.0, N_GENES)
+    lmer["varComp_resid"] = short(sigma**2)
+    lmer["rdf"] = short(rng.uniform(3.0, 5.0, N_GENES))
     lmer["edf"] = np.nan
 
     satterthwaite = pd.DataFrame({"gene": genes})
     for name in COEFFICIENTS:
-        satterthwaite[f"df_residual_{name}"] = rng.uniform(2.0, 5.0, N_GENES)
+        satterthwaite[f"df_residual_{name}"] = short(rng.uniform(2.0, 5.0, N_GENES))
 
     ebayes = pd.DataFrame({"gene": genes})
     ebayes["s2_prior"] = 0.5
     ebayes["df_prior"] = 4.0
-    ebayes["s2_post"] = rng.uniform(0.1, 1.0, N_GENES)
+    ebayes["s2_post"] = short(rng.uniform(0.1, 1.0, N_GENES))
     for name in COEFFICIENTS:
-        ebayes[f"df_total_{name}"] = rng.uniform(6.0, 9.0, N_GENES)
-        ebayes[f"t_{name}"] = rng.normal(0, 3, N_GENES)
-        ebayes[f"p_{name}"] = rng.uniform(0.0, 0.2, N_GENES)
-        ebayes[f"b_{name}"] = rng.normal(0, 2, N_GENES)
-        ebayes[f"adj_p_{name}"] = np.linspace(0.01, 0.12, N_GENES)
+        ebayes[f"df_total_{name}"] = short(rng.uniform(6.0, 9.0, N_GENES))
+        ebayes[f"t_{name}"] = short(rng.normal(0, 3, N_GENES))
+        ebayes[f"p_{name}"] = short(rng.uniform(0.0, 0.2, N_GENES))
+        ebayes[f"b_{name}"] = short(rng.normal(0, 2, N_GENES))
+        ebayes[f"adj_p_{name}"] = short(np.linspace(0.01, 0.12, N_GENES))
 
-    weights = pd.DataFrame(rng.uniform(0.5, 3.0, (N_GENES, len(SAMPLES))), columns=SAMPLES)
+    weights = pd.DataFrame(short(rng.uniform(0.5, 3.0, (N_GENES, len(SAMPLES)))), columns=SAMPLES)
     weights.insert(0, "gene", genes)
 
     status = pd.DataFrame(
@@ -134,7 +167,10 @@ def assay_tables(rng, prefix):
 
 def write_assay(run_dir: Path, assay: str, tables: dict) -> None:
     for kind, table in tables.items():
-        table.to_csv(run_dir / f"{assay}_py_{kind}.csv", index=False, float_format="%.17g")
+        check_short(table, f"{run_dir.name}/{assay}_py_{kind}")
+        # Written as Python writes a float: the shortest text that reads back
+        # to the same value, which is at most the digits the value has.
+        table.to_csv(run_dir / f"{assay}_py_{kind}.csv", index=False)
 
 
 def copy_tables(tables):
@@ -210,6 +246,9 @@ def make_inputs() -> Path:
     beta = assay_tables(rng, "gb")
     gamma = assay_tables(rng, "gc")
 
+    # A sigma whose change in B is of rounding size: 15 digits in B.
+    alpha["lmer"].loc[3, "sigma"] = 0.75
+
     # Run A: alpha, beta and gamma, gamma in A only.
     for assay, tables in (("alpha", alpha), ("beta", beta), ("gamma", gamma)):
         write_assay(run_a, assay, tables)
@@ -218,17 +257,20 @@ def make_inputs() -> Path:
     # file and with another prior.
     b_alpha = copy_tables(alpha)
     lmer = b_alpha["lmer"]
-    lmer.loc[3, "sigma"] *= 1 + 1e-12  # rounding
-    lmer.loc[4, "coef_cond1"] += 1e-3  # substance
+    lmer.loc[3, "sigma"] = 0.750000000000001  # rounding: 1.3e-15 of the value
+    lmer.loc[4, "coef_cond1"] = float(short(lmer.loc[4, "coef_cond1"] + 1e-3))  # substance
     lmer.loc[5, "varComp_donor"] = np.nan  # finite in A only
     lmer["extra_in_b"] = 1.0  # a column in B only
     lmer = pd.concat(
         [lmer, pd.DataFrame([{**lmer.iloc[0].to_dict(), "gene": "ga_new"}])], ignore_index=True
     )  # a gene in B only
     b_alpha["lmer"] = lmer
-    b_alpha["satterthwaite"].loc[6, "df_residual_cond1"] += 0.25
+    satterthwaite = b_alpha["satterthwaite"]
+    satterthwaite.loc[6, "df_residual_cond1"] = float(
+        short(satterthwaite.loc[6, "df_residual_cond1"] + 0.25)
+    )
     weights = b_alpha["voom_weights"]
-    weights.loc[7, "s2"] *= 1.01
+    weights.loc[7, "s2"] = float(short(weights.loc[7, "s2"] * 1.01))
     status = b_alpha["fit_status"]
     status.loc[0, ["status", "boundary_components"]] = ["success", ""]
     status.loc[2, ["status", "boundary_components"]] = ["boundary", "donor"]

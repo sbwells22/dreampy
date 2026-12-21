@@ -57,7 +57,7 @@ Summed over assays; the largest differences are the largest in any assay.
 | lmer | stdev_unscaled_(Intercept) | 2 | 24 | 0 | 0 | 0 | 0 | 0 |
 | lmer | coef_cond1 | 2 | 24 | 1 | 1 | 0 | 0.001 | 0.000468139 |
 | lmer | stdev_unscaled_cond1 | 2 | 24 | 0 | 0 | 0 | 0 | 0 |
-| lmer | sigma | 2 | 24 | 1 | 0 | 0 | 1.14242e-12 | 1e-12 |
+| lmer | sigma | 2 | 24 | 1 | 0 | 0 | 9.99201e-16 | 1.33227e-15 |
 | lmer | varComp_donor | 2 | 24 | 1 | 0 | 1 | 0 | 0 |
 | lmer | varComp_resid | 2 | 24 | 0 | 0 | 0 | 0 | 0 |
 | lmer | rdf | 2 | 24 | 0 | 0 | 0 | 0 | 0 |
