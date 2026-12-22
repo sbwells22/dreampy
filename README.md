@@ -221,6 +221,12 @@ script uses which.
    The versions the committed validation references were made with are in
    `validation/R/session_info.txt`.
 
+Two R scripts of the validation are run in the locked environment
+`envs/r_reference_0_2_0.yml` instead, as the test references are:
+`validation/R/reference_cd4_treg.R` (the cd4_treg validation) and
+`validation/R/voom_trend_perez2022.R` (where the precision weights of Perez
+part from R's). [`validation/README.md`](validation/README.md) says how each is run.
+
 3. Apple Silicon users may need:
 ```bash
    mkdir -p ~/.R && echo -e "CC17 = clang\nCC17STD = -std=gnu17" > ~/.R/Makevars

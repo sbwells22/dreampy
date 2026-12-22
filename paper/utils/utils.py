@@ -71,8 +71,8 @@ def get_anndata_size(adata, unit='GB'):
         elif hasattr(obj, 'memory_usage'):  # DataFrame
             total_bytes += obj.memory_usage(deep=True).sum()
 
-    nbytes += ad.obs.memory_usage(deep=True).sum()
-    nbytes += ad.var.memory_usage(deep=True).sum()
+    total_bytes += adata.obs.memory_usage(deep=True).sum()
+    total_bytes += adata.var.memory_usage(deep=True).sum()
     
     # Convert to requested unit
     if unit == 'GB':

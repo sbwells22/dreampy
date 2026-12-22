@@ -19,6 +19,8 @@ classifiers = [
     "Programming Language :: Python :: 3.12",
 ]
 requires-python = ">=3.12"
+# The lower bounds below are not tested. CI installs the locked environments of
+# envs/ and then dreampy with --no-deps, so it tests those versions only.
 dependencies = [
     "numpy>=1.24",
     "scipy>=1.11",

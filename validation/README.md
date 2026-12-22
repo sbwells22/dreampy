@@ -240,8 +240,19 @@ It needs the R reference CSVs of the assay, and writes into `data/perez2022/<ass
 
 - **Given R's inputs, dreampy is at R's point.** Of the 2,098 genes of pDC, 2,085 end at R's variance parameters, 12 at R's value of the criterion with other parameters, and for one dreampy's criterion is lower by 2e-6; of the 3,297 genes of Prolif, 3,269, 27 and one, lower by 1e-6. For no gene of either assay is R's criterion the lower.
 - **Four of the six failures are one gene each.** The gates on the test and total degrees of freedom of the intercept in pDC fail on SNAP23, and those of `sle` in Prolif on LCMT1: with the gene left out, the correlation with R is 1.000000 in pDC and 0.999965 in Prolif. End to end the two programs put these genes at different variance components; given R's inputs, dreampy puts each where R does.
-- **So the difference is made before the final fit, in the precision weights,** and not by the fit. Why dreampy's weights differ from R's for these genes is not known; it is left open.
-- The other two failures, the t-statistics of the intercept in pDC and the p-values of `sle` in Prolif, are on a share of the genes and not on one gene, and were not traced.
+- **So the difference is made before the final fit, in the precision weights,** and not by the fit.
+
+Where the weights part from R's was looked into on 22 Dec 2026, step by step, from R's log2 CPM (`R` makes its side with `validation/R/voom_trend_perez2022.R`, in the environment `envs/r_reference_0_2_0.yml`):
+
+```bash
+python validation/python/probe_perez2022_weights.py
+```
+
+- **The trend and its reading are R's** to rounding. The weights part at the first fits, the fits by maximum likelihood (ML) from which the trend is made: the two programs minimise the same criterion, and for some genes stop at different points of it.
+- **In pDC and Prolif dreampy stops short of R's point in 2 and 4 first fits** (pDC: CMPK1 and SNAP23; Prolif: CD59, FBXO7, MECP2 and NFKBIZ). LCMT1 is not among them. R stops short in more (48 and 5); those do not change dreampy's fits and are not a defect of dreampy's.
+- **The two failures on a share of the genes,** the t-statistics of the intercept in pDC and the p-values of `sle` in Prolif, pass when the final fit is given R's weights: 2.67% and 2.46% of the genes past the tolerance with dreampy's weights, 0.24% and 0% with R's.
+- **How much of each failing gate the genes where dreampy stops short account for is not measured,** and nor is why LCMT1 differs.
+- **This is a difference to be fixed:** the starting points of the first fits in `estimate_weights`. A fix moves numbers, so it is for 0.3.0, not for a patch release; until then these six comparisons fail as they did in 0.2.0.
 
 ## The count of Hessian eigenvalues
 
