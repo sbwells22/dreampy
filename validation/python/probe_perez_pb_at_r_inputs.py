@@ -329,11 +329,13 @@ def r_thetas(lmer: pd.DataFrame, grouping_names: list[str]) -> pd.DataFrame:
 # =============================================================================
 
 
-def criterion_at(theta, y, X, Z, weights, block_sizes) -> dict:
+def criterion_at(theta, y, X, Z, weights, block_sizes, reml: bool = True) -> dict:
     """
-    dreampy's REML criterion at theta, with the sigma and coefficients it implies.
+    dreampy's criterion at theta, with the sigma and coefficients it implies.
 
-    The weights are rescaled to mean one, as the fitter rescales them.
+    The criterion is the restricted likelihood's by default, and the
+    likelihood's with ``reml=False``. The weights are rescaled to mean one, as
+    the fitter rescales them.
     """
     scaled = weights / np.mean(weights)
     blank = {
@@ -346,7 +348,7 @@ def criterion_at(theta, y, X, Z, weights, block_sizes) -> dict:
         return {**blank, "error": "theta is not finite"}
     try:
         result = fitting.profile_loglik(
-            np.asarray(theta, dtype=float), y, X, Z, scaled, block_sizes, reml=True
+            np.asarray(theta, dtype=float), y, X, Z, scaled, block_sizes, reml=reml
         )
     except np.linalg.LinAlgError as error:
         return {**blank, "error": f"LinAlgError: {error}"}

@@ -229,6 +229,7 @@ validation/data/perez2022/weights_diagnosis/*
 !validation/data/perez2022/weights_diagnosis/voom_trend_provenance.csv
 !validation/data/perez2022/weights_diagnosis/voom_trend_conditions.csv
 !validation/data/perez2022/weights_diagnosis/voom_trend_session_info.txt
+!validation/data/perez2022/weights_diagnosis/py_probe_summary.csv
 
 validation/data/**/proposed/
 validation/data/**/two_start/
