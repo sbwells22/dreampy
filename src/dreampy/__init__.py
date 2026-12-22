@@ -58,6 +58,9 @@ Model outputs:
     residuals                Residuals of a fit, given the response
     partial_residuals        Residuals plus one term's contribution
 
+Variance explained:
+    variance_explained       Share of each feature's variance from each part of the model
+
 Results:
     get_results              Results table for one fit
     get_results_multi_assay  Combined results across assays, study-wide adjustment
@@ -100,6 +103,7 @@ from .preprocessing import (
 )
 from .pseudobulk import aggregate_pseudobulk
 from .results import get_results, get_results_multi_assay, summarize_fits
+from .variance_partition import variance_explained
 
 __all__ = [
     "ContrastWarning",
@@ -130,4 +134,5 @@ __all__ = [
     "residuals",
     "summarize_fits",
     "validate_formula",
+    "variance_explained",
 ]

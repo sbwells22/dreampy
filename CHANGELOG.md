@@ -11,6 +11,26 @@ API.
 
 ## [Unreleased]
 
+### Added
+
+- **`variance_explained(fit, fractions=True)`**, the variance-explained table
+  of variancePartition's `fitExtractVarPartModel`, computed from a fit that
+  is already made. One row for each feature, indexed by its name; a column
+  for each random effect, each fixed effect and the residual, then
+  `method` (`"REML"`, `"ML"` or `"lm"`). A mixed-model fit is split per
+  design column and a fixed-effects fit per term, by variancePartition
+  1.40.2's rules; with `fractions=True` a row sums to one. A feature without
+  a usable fit is NaN.
+  - **A default fit differs from variancePartition's table:** `fit_models`
+    fits by REML and `fitExtractVarPartModel` by ML. To reproduce
+    variancePartition, fit with `reml=False`.
+  - **A categorical fixed effect in a mixed model is given its shares per
+    column,** where variancePartition refuses the fit. The shares of the
+    factor's columns depend on how it is coded; dreampy codes it against its
+    first level in sorted order, as R does by default.
+  - A model without an intercept is refused, as variancePartition refuses
+    it.
+
 ### Changed
 
 - **A mixed-model fit with fewer than one residual degree of freedom gets no
