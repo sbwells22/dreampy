@@ -7,10 +7,10 @@ analysis of pseudobulk single-cell RNA-seq data.
 
 Quick start
 -----------
->>> import scanpy as sc
+>>> import anndata
 >>> import dreampy as dp
 >>>
->>> adata = sc.read_h5ad("my_data.h5ad")
+>>> adata = anndata.read_h5ad("my_data.h5ad")
 >>>
 >>> # Pseudobulk aggregation; the first groupby column defines the assays
 >>> pb = dp.aggregate_pseudobulk(adata, groupby=["celltype", "donor_id", "site"])
