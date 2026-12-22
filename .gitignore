@@ -232,6 +232,14 @@ validation/data/perez2022/weights_diagnosis/*
 !validation/data/perez2022/weights_diagnosis/py_probe_summary.csv
 !validation/data/perez2022/weights_diagnosis/py_by_class_summary.csv
 !validation/data/perez2022/weights_diagnosis/py_first_fit_starts.csv
+validation/data/simulation/weight_bank/*
+!validation/data/simulation/weight_bank/manifest.csv
+!validation/data/simulation/weight_bank/provenance.csv
+validation/data/simulation/reml_variance_fractions/*
+!validation/data/simulation/reml_variance_fractions/counts.csv
+!validation/data/simulation/reml_variance_fractions/summary_own.csv
+!validation/data/simulation/reml_variance_fractions/summary_paired.csv
+!validation/data/simulation/reml_variance_fractions/run_info.json
 
 validation/data/**/proposed/
 validation/data/**/two_start/
