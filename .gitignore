@@ -220,6 +220,15 @@ validation/data/perez2022/v0_2_0/*
 !validation/data/perez2022/v0_2_0/perez2022_validation_metrics.csv
 !validation/data/perez2022/v0_2_0/run_info.json
 !validation/data/perez2022/v0_2_0/perez2022_reported_*.csv
+validation/data/perez2022/weights_inputs/*
+!validation/data/perez2022/weights_inputs/*_metadata.csv
+!validation/data/perez2022/weights_inputs/weights_inputs_checksums.csv
+!validation/data/perez2022/weights_inputs/weights_inputs_provenance.csv
+validation/data/perez2022/weights_diagnosis/*
+!validation/data/perez2022/weights_diagnosis/voom_trend_summary.csv
+!validation/data/perez2022/weights_diagnosis/voom_trend_provenance.csv
+!validation/data/perez2022/weights_diagnosis/voom_trend_conditions.csv
+!validation/data/perez2022/weights_diagnosis/voom_trend_session_info.txt
 
 validation/data/**/proposed/
 validation/data/**/two_start/

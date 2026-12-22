@@ -1,0 +1,17 @@
+key,value
+script,validation/python/export_perez2022_weight_inputs.py
+dataset,perez2022_filtered.h5ad
+dataset_md5,8d12c4bef1e3f8975cfccf8664eb95b6
+assays,B;PB;pDC;Prolif
+groupby,author_cell_type;sample_id
+min_cells,20
+min_samples,4
+n_samples_B,329
+n_samples_PB,11
+n_samples_pDC,101
+n_samples_Prolif,134
+n_genes,18549
+dreampy_version,0.2.0
+anndata_version,0.12.10
+pandas_version,2.3.3
+numpy_version,2.4.2

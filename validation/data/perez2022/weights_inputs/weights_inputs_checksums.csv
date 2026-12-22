@@ -1,0 +1,9 @@
+file,bytes,md5
+B_counts.csv,14085751,24f7daebf08d562d8a9cf848772f6d15
+B_metadata.csv,19269,e95cb9c70fc477cad2f9b7a8f9bd4d55
+PB_counts.csv,547784,b789ccfff64781bfa8a852cd71bcc5c8
+PB_metadata.csv,673,761b96820fa2b153687fd86f131b2ef4
+pDC_counts.csv,4012864,898b9b4176935914cfc2519bdb32e176
+pDC_metadata.csv,5936,37813b6e3c97cda7a0480bc3aaaba797
+Prolif_counts.csv,5453003,4b95abf6dc0caf5abd1208e5467def15
+Prolif_metadata.csv,7681,cc0cb58ebd582d786de0351c14f066ac
