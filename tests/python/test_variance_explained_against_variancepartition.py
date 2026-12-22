@@ -24,6 +24,13 @@ The rules tested here:
        each column of each run in a test of its own, within 1e-10 relative
        to max(1, |R's value|).
     4. A table of dreampy's has variancePartition's columns in its order.
+    5. dreampy's own fit against R's fit: fit_models on the same response,
+       metadata and given weights, with the run's REML or ML and ddf=None,
+       then variance_explained. Every gene is fitted, as R fitted every gene.
+       Each column of each run in a test of its own: fractions within 1e-4,
+       components within 1e-4 relative to max(1, |R's value|). No gene is
+       past either; a gene that comes to be is to be classified by the
+       criterion at both points, not let through.
 
 The weights given to the calculation are R's weights(fit), which have mean
 one, with R's sigma: for a weighted fixed-effects fit R's sigma belongs to
@@ -33,8 +40,9 @@ unweighted run is given no weights.
 R names the columns of the factor cond "condb" and "condc"; dreampy names
 them "cond_b" and "cond_c". The table names the factor's term "cond" in both.
 
-Not covered here: a fit of dreampy's own against R's fit, which depends on
-where each optimiser stops and is compared separately.
+Not covered here: a mixed model with a categorical fixed effect, which
+variancePartition refuses; tests/python/test_variance_explained.py computes
+one by hand.
 """
 
 import functools
@@ -280,3 +288,52 @@ def test_columns_in_variancepartition_order(run):
     r_order = list(rows[rows["quantity"] == "component"]["name"])
     table = dp.variance_explained(_dreampy_fit(run))
     assert list(table.columns[:-1]) == [DREAMPY_NAME.get(name, name) for name in r_order]
+
+
+# =============================================================================
+# 5. dreampy's fit against R's fit
+# =============================================================================
+
+FIT_FRACTION_TOLERANCE = 1e-4
+FIT_COMPONENT_TOLERANCE = 1e-4
+
+
+@functools.cache
+def _dreampy_tables(run):
+    fit = _dreampy_fit(run)
+    return (
+        dp.variance_explained(fit, fractions=False),
+        dp.variance_explained(fit, fractions=True),
+    )
+
+
+def _past(dreampy, reference, tolerance, relative):
+    reference = reference.reindex(dreampy.index)
+    limit = tolerance * (np.maximum(1.0, reference.abs()) if relative else 1.0)
+    off = ~((dreampy - reference).abs() <= limit)
+    return {gene: (dreampy[gene], reference[gene]) for gene in dreampy.index[off]}
+
+
+@pytest.mark.parametrize("run", list(RUNS))
+def test_every_gene_is_fitted(run):
+    usable = {int(dp.FitStatus.SUCCESS), int(dp.FitStatus.BOUNDARY)}
+    status = pd.Series(_dreampy_fit(run).fit_status, index=list(_genes()))
+    assert set(status) <= usable, status[~status.isin(usable)].to_dict()
+
+
+@pytest.mark.parametrize(("run", "column"), CASES)
+def test_component_of_the_fit(run, column):
+    components, _ = _dreampy_tables(run)
+    off = _past(
+        components[column], _r(run, "component", column), FIT_COMPONENT_TOLERANCE, relative=True
+    )
+    assert not off, f"{len(off)} genes differ from R's fit (dreampy, R): {off}"
+
+
+@pytest.mark.parametrize(("run", "column"), CASES)
+def test_fraction_of_the_fit(run, column):
+    _, fractions = _dreampy_tables(run)
+    off = _past(
+        fractions[column], _r(run, "fraction", column), FIT_FRACTION_TOLERANCE, relative=False
+    )
+    assert not off, f"{len(off)} genes differ from R's fit (dreampy, R): {off}"
