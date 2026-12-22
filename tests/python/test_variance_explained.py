@@ -65,10 +65,18 @@ The rules tested here:
        the fit's own numbers; it does not change when the weights of a
        fixed-effects fit are multiplied by a constant; contrasts change nothing; a feature whose
        weights are NaN is a NaN row; a model without an intercept is refused.
+    9. On fits made by fit_models of a model whose only fixed term is the
+       intercept, each categorical variable a random intercept, by REML and
+       by ML, weighted and not: every feature is fitted; the columns are the
+       random effects and Residuals; the table equals the rules applied here
+       to the fit's own numbers; the fractions sum to one; the method column
+       says the estimator.
 
 Not covered here: the comparison with variancePartition, which has its own
 tests on the reference files under tests/data/variance_explained/; how the
-estimator (REML or ML) biases the fractions.
+estimator (REML or ML) biases the fractions; whether fit_models reaches the
+optimum of a model with only random effects, which these tests take from the
+fit as it is.
 """
 
 import functools
@@ -791,6 +799,10 @@ N_SAMPLES = N_DONORS * PER_DONOR
 N_GENES = 12
 FIXED = "~ cond + age"
 MIXED = "~ age + score + (1|donor)"
+# Only an intercept among the fixed effects: cond, three levels crossed with
+# donor, is a random intercept, as variancePartition fits a categorical
+# variable.
+RANDOM_ONLY = "~ (1|cond) + (1|donor)"
 
 
 def test_variance_explained_is_exported():
@@ -825,7 +837,9 @@ def _data():
     return Y, metadata, weights, genes
 
 
-def _fit_models(formula, weights=True, scale=1.0, contrasts=None, Y=None, weight_rows=None):
+def _fit_models(
+    formula, weights=True, scale=1.0, contrasts=None, Y=None, weight_rows=None, reml=True
+):
     data_Y, metadata, data_w, genes = _data()
     w = data_w * scale if weights else None
     if weight_rows is not None:
@@ -838,6 +852,7 @@ def _fit_models(formula, weights=True, scale=1.0, contrasts=None, Y=None, weight
             metadata,
             weights=w,
             gene_names=genes,
+            reml=reml,
             ddf=None,
             n_jobs=1,
             contrasts=contrasts,
@@ -964,3 +979,64 @@ def test_a_fit_of_a_model_without_an_intercept_is_refused(formula):
     fit = _fit_models(formula)
     with pytest.raises(ValueError, match=r"[Ii]ntercept"):
         _table(fit)
+
+
+# =============================================================================
+# 7. A model whose only fixed term is the intercept, made by fit_models
+# =============================================================================
+
+ESTIMATORS = [pytest.param(True, id="REML"), pytest.param(False, id="ML")]
+WEIGHTING = [pytest.param(True, id="weighted"), pytest.param(False, id="unweighted")]
+
+
+@functools.cache
+def _random_only(weights, reml):
+    return _fit_models(RANDOM_ONLY, weights=weights, reml=reml)
+
+
+@pytest.mark.parametrize("reml", ESTIMATORS)
+@pytest.mark.parametrize("weights", WEIGHTING)
+def test_random_only_every_feature_is_fitted(weights, reml):
+    """SUCCESS, or BOUNDARY: the data have no effect of cond, so its variance
+    is at zero for some genes, which the table gives as 0."""
+    fit = _random_only(weights, reml)
+    statuses = {FitStatus(s) for s in fit.fit_status}
+    assert statuses <= {FitStatus.SUCCESS, FitStatus.BOUNDARY}
+
+
+@pytest.mark.parametrize("reml", ESTIMATORS)
+@pytest.mark.parametrize("weights", WEIGHTING)
+def test_random_only_the_design_is_the_intercept(weights, reml):
+    assert list(_random_only(weights, reml).coef_names) == ["(Intercept)"]
+
+
+@pytest.mark.parametrize("reml", ESTIMATORS)
+@pytest.mark.parametrize("weights", WEIGHTING)
+def test_random_only_columns_are_the_random_effects_and_residuals(weights, reml):
+    table = _table(_random_only(weights, reml))
+    assert list(table.columns) == ["cond", "donor", "Residuals", "method"]
+
+
+@pytest.mark.parametrize("reml", ESTIMATORS)
+@pytest.mark.parametrize("weights", WEIGHTING)
+@pytest.mark.parametrize("column", ["cond", "donor", "Residuals"])
+def test_random_only_component_follows_the_rules(weights, reml, column):
+    fit = _random_only(weights, reml)
+    table = _table(fit, fractions=False)
+    for gene in fit.gene_names:
+        expected = _rules_applied_here(fit, gene)[column]
+        assert table.loc[gene, column] == pytest.approx(expected, rel=1e-12, abs=1e-14), gene
+
+
+@pytest.mark.parametrize("reml", ESTIMATORS)
+@pytest.mark.parametrize("weights", WEIGHTING)
+def test_random_only_fractions_sum_to_one(weights, reml):
+    table = _table(_random_only(weights, reml))
+    sums = table.loc[:, :"Residuals"].sum(axis=1).to_numpy()
+    np.testing.assert_allclose(sums, 1.0, rtol=0, atol=1e-12)
+
+
+@pytest.mark.parametrize(("reml", "expected"), [(True, "REML"), (False, "ML")], ids=["REML", "ML"])
+def test_random_only_method_column(reml, expected):
+    table = _table(_random_only(True, reml))
+    assert (table["method"] == expected).all()
