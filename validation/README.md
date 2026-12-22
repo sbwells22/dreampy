@@ -24,10 +24,13 @@ validation/
 │   │   ├── pb_starts/
 │   │   ├── pdc_at_r_inputs/  prolif_at_r_inputs/  hessian_counts/   # gitignored (see below)
 │   │   └── timing/
-│   └── wells2025/
-│       ├── r_ref/  v0_1_2/  v0_2_0/  comparisons/  timing/
-│       └── cd4_treg/       # the cd4_treg validation: inputs/, r_ref/, v0_2_0/,
-│                           # comparisons/; any other folder is a development run (gitignored)
+│   ├── wells2025/
+│   │   ├── r_ref/  v0_1_2/  v0_2_0/  comparisons/  timing/
+│   │   └── cd4_treg/       # the cd4_treg validation: inputs/, r_ref/, v0_2_0/,
+│   │                       # comparisons/; any other folder is a development run (gitignored)
+│   └── simulation/
+│       ├── weight_bank/              # empirical weights from the tutorial dataset
+│       └── reml_variance_fractions/  # the REML and ML simulation (see below)
 ├── python/
 │   ├── preprocess_perez2022.py
 │   ├── preprocess_wells2025.py
@@ -42,6 +45,8 @@ validation/
 │   ├── probe_perez_pb_at_r_inputs.py
 │   ├── probe_perez_pb_starts.py
 │   ├── count_hessian_eigenvalues.py
+│   ├── build_tutorial_weight_bank.py
+│   ├── simulate_reml_variance_fractions.py
 │   └── limma_contrast_approximation.py
 ├── R/
 │   ├── reference_perez2022.R
@@ -248,6 +253,42 @@ python validation/python/count_hessian_eigenvalues.py --dataset wells2025
 The Satterthwaite degrees of freedom need the inverse of a Hessian, which dreampy takes as lmerTest does, over the eigenvalues above 1e-8 only. Every fit records how many eigenvalues that leaves out. This script runs the validation pipeline and tallies those counts; it computes nothing itself and compares nothing with R. It needs the filtered h5ad of the dataset and writes into `data/<dataset>/hessian_counts/`, which is gitignored.
 
 Run on 17 Dec 2026: in the 13 assays of Wells and the nine gated assays of Perez, 150,774 fitted features, the rule leaves out no eigenvalue of any feature. In the plasmablast assay it does so for 192 of 1,025 features: 191 with the status `low_df`, which report nothing, and one that is reported, BSG.
+
+## REML and ML in the variance-explained table
+
+`dp.variance_explained(fit)` reads the variance components of a fit as they are. `fit_models` fits by REML by default, and variancePartition's `fitExtractVarPartModel` by ML (`REML = FALSE`), so a table from a default fit is not variancePartition's. This simulation measures how far each estimator is from the truth, and how far apart they are.
+
+```bash
+python validation/python/build_tutorial_weight_bank.py --jobs -1
+python validation/python/simulate_reml_variance_fractions.py --jobs -1
+```
+
+The first script makes a bank of real precision weights from the tutorial dataset (`data/tutorial/`), by the tutorial's own steps, one assay per cell type, and writes them to `data/simulation/weight_bank/`; the weights themselves are gitignored, and the manifest with their checksums and the provenance are committed. It needs anndata and scikit-misc. The second checks the bank against the manifest and writes to `data/simulation/reml_variance_fractions/`; its per-gene table, `genes.csv`, is gitignored, and the counts, the two summaries and `run_info.json` are committed. Both refuse a folder that already holds their outputs unless given `--overwrite`.
+
+**The design.** 24 cells: n = 20, 50 or 150 samples, in donors of 5; 1 or 3 fixed-effect covariates, drawn from a standard normal once per cell; a random intercept for donor, or for donor and batch, with 4 batches and sample j of donor d in batch (d + j) mod 4; unweighted, or with the weights of a gene of the bank resampled to n and rescaled to mean 1. The truth: a fixed share of 0.2, divided equally between the covariates; donor 0.3, or donor 0.2 and batch 0.1; residual 0.5. Each cell has 100 genes, seed 11, fitted by REML and by ML with `ddf=None`. Each gene's true table is the table's own rule at the true parameters and the gene's weights, so that an error is the estimator's and not the design's. Each fit's criterion is checked against a search of its own: a grid, polished, and with two random intercepts a refit from two starts.
+
+**Run on 22 Dec 2026**, once, in 154 s: 1,794 genes in the bank, from four cell types of 24 samples each. No fit failed or had fewer than one residual degree of freedom, and every fit was at the optimum, so each comparison below is over all 100 genes of a cell. A fit with a component at zero is kept: at n = 20 with two random intercepts, 45 to 54 of 100 REML fits and 54 to 64 ML fits have one, and at n = 150 none to 10.
+
+Mean signed error, estimate minus truth, the range over the four cells of each row (1 or 3 covariates, unweighted or weighted):
+
+| n | Random intercepts | Donor component, REML | ML | Donor fraction, REML | ML | Donor fraction, REML − ML |
+|---|---|---|---|---|---|---|
+| 20 | 1 | −0.052 to +0.043 | −0.147 to −0.060 | −0.095 to −0.034 | −0.149 to −0.086 | +0.038 to +0.057 |
+| 20 | 2 | −0.017 to +0.032 | −0.077 to −0.039 | −0.050 to −0.024 | −0.079 to −0.056 | +0.026 to +0.047 |
+| 50 | 1 | −0.014 to −0.009 | −0.052 to −0.045 | −0.033 to −0.020 | −0.055 to −0.043 | +0.015 to +0.024 |
+| 50 | 2 | −0.009 to +0.026 | −0.027 to +0.004 | −0.020 to +0.004 | −0.027 to −0.005 | +0.005 to +0.012 |
+| 150 | 1 | −0.003 to +0.010 | −0.016 to −0.004 | −0.012 to −0.003 | −0.020 to −0.009 | +0.006 to +0.009 |
+| 150 | 2 | −0.010 to +0.009 | −0.014 to +0.002 | −0.014 to +0.011 | −0.011 to +0.012 | −0.003 to −0.001 |
+
+The true donor component is 0.3 with one random intercept and 0.2 with two. What the run shows, counting a cell's error as a bias where it is more than 2.8 standard errors from zero:
+
+- **ML underestimates the random effects and the residual; REML is close to unbiased.** The donor component is biased in 8 of 24 cells under ML and none under REML; the residual in 10 under ML and 1 under REML. The batch component, with 4 batches at every n, stays biased under ML at n = 150 (−0.040 to −0.022), where REML's is −0.021 to +0.004.
+- **The fixed component is too large under both estimators alike,** by up to +0.117, the most at n = 20 with 3 covariates (−0.003 to +0.117 over the 24 cells, below zero in one): the variance of the fitted fixed part includes the error of its coefficients. That comes from the table's rule, which variancePartition's is, and not from the estimator.
+- **The fractions are biased under both,** the fixed part's excess being in every denominator, and less under REML: the donor fraction in 12 of 24 cells under ML and 4 under REML, the fixed fraction in 15 and 7.
+- **REML minus ML**, gene by gene, so that the truth cancels: in the donor fraction at most +0.057, at n = 20, and under 0.01 at n = 150; in the batch fraction about +0.02 at every n.
+- **Weights change none of this:** weighted and unweighted cells agree in direction and size.
+
+So in this grid a table from a default fit, by REML, is the closer to the truth, and the difference from variancePartition's is at most about 0.06 in a fraction. variancePartition's documentation says the reverse, that ML "produced unbiased estimates" and REML "can show substantial bias"; this simulation does not bear that out for these designs. It covers random intercepts only, Gaussian errors, one set of true variances and 4 batches, and says nothing outside them. The 12 unweighted cells, which do not use the bank, gave the same counts and the same errors to 1e-7 on a second machine.
 
 ## Standalone scripts
 

@@ -87,6 +87,11 @@ def variance_explained(fit: DEFit, fractions: bool = True) -> pd.DataFrame:
           fit = dp.fit_models(adata, formula, reml=False, ddf=None)
           table = dp.variance_explained(fit)
 
+      How far each estimator is from the truth, in a simulation over
+      sample sizes, covariates, random intercepts and weights, is in the
+      repository's validation/README.md, "REML and ML in the
+      variance-explained table".
+
     - **A categorical fixed effect in a mixed model.** variancePartition
       refuses such a fit, because each column's share depends on how the
       factor is coded. Here it is computed by the same rule, per column. The
