@@ -60,11 +60,11 @@ pip install -e .
 
 ## Quick start
 ```python
-import scanpy as sc
+import anndata
 import dreampy as dp
 
 # Load cell-level data
-adata = sc.read_h5ad("my_data.h5ad")
+adata = anndata.read_h5ad("my_data.h5ad")
 
 # Pseudobulk aggregation
 pb = dp.aggregate_pseudobulk(adata, groupby=["celltype", "donor_id", "site"])
@@ -94,6 +94,11 @@ repository:
   from cells to a results table.
 - [`notebooks/tutorial_contrasts.ipynb`](notebooks/tutorial_contrasts.ipynb):
   a factor of three levels, with every pair of levels compared by contrasts.
+
+The notebooks plot with matplotlib, which the `tutorial` extra installs:
+```bash
+pip install ".[tutorial]"
+```
 
 ## What to know when fitting
 

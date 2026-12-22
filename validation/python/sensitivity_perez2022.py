@@ -29,9 +29,9 @@ Environment:
 """
 
 import os
+import anndata
 import numpy as np
 import pandas as pd
-import scanpy as sc
 from pathlib import Path
 
 import dreampy as dp
@@ -95,7 +95,7 @@ def pipeline(INPUT_H5AD, REF_DIR):
     full_sample_counts = full_metrics.groupby("assay")["n_samples"].first().to_dict()
 
     # --- Load filtered data ---
-    ad = sc.read_h5ad(INPUT_H5AD)
+    ad = anndata.read_h5ad(INPUT_H5AD)
 
     ad = ad[ad.obs["study_cohort"] != "ImmVar"].copy()
 

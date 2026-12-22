@@ -30,8 +30,17 @@ API.
     first level in sorted order, as R does by default.
   - A model without an intercept is refused, as variancePartition refuses
     it.
+  - `notebooks/tutorial.ipynb` has a section on the table, from the fit
+    already made and from a second fit made as variancePartition makes it.
+- **The `tutorial` extra,** `pip install ".[tutorial]"`: matplotlib, with
+  which the tutorial notebooks plot.
 
 ### Changed
+
+- **scanpy is no longer installed with dreampy.** dreampy never imported it;
+  the notebooks, the README and the validation scripts read `.h5ad` files
+  with `anndata.read_h5ad`, which is the function `scanpy.read_h5ad` is. A
+  script that imports scanpy installs it itself.
 
 - **A mixed-model fit with fewer than one residual degree of freedom gets no
   test degrees of freedom computed.** Such a fit has the status

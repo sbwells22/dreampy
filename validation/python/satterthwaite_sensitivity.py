@@ -885,7 +885,7 @@ def run(dataset: str, out_dir: Path, assays, max_features, n_jobs: int, input_h5
         )
 
     import dreampy as dp
-    import scanpy as sc
+    import anndata
 
     settings = DATASETS[dataset]
     formula = settings["formula"]
@@ -898,7 +898,7 @@ def run(dataset: str, out_dir: Path, assays, max_features, n_jobs: int, input_h5
     print(f"dataset {dataset}; formula {formula}; settings {FIT_SETTINGS}; outputs {out_dir}")
     started = time.perf_counter()
 
-    ad = sc.read_h5ad(input_h5ad)
+    ad = anndata.read_h5ad(input_h5ad)
     pb = dp.aggregate_pseudobulk(ad, groupby=settings["groupby"])
     pb = dp.filter_samples(pb, min_cells=MIN_CELLS, min_samples=MIN_SAMPLES)
     pb = dp.compute_tmm_factors(pb, assay_col="assays")

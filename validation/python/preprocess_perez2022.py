@@ -24,9 +24,9 @@ import argparse
 import re
 import sys
 
+import anndata
 import numpy as np
 import pandas as pd
-import scanpy as sc
 from pathlib import Path
 
 # ── Defaults (edit these for interactive use) ───────────────────────────────
@@ -204,7 +204,7 @@ def main(input_path, whitelist_path, output_path):
         sys.exit(1)
 
     print(f"Loading {input_path}")
-    ad = sc.read_h5ad(input_path)
+    ad = anndata.read_h5ad(input_path)
     print(f"Loaded. Shape: {ad.shape}. Size: {get_anndata_size_gb(ad):.3f} GB")
 
     # ── Clean & downcast ────────────────────────────────────────────────────

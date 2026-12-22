@@ -87,10 +87,10 @@ perez2022_reported_PB.csv.
 import functools
 import json
 import os
+import anndata
 import numpy as np
 import pandas as pd
 import pytest
-import scanpy as sc
 from pathlib import Path
 
 import dreampy as dp
@@ -1209,7 +1209,7 @@ def pipeline():
     )
 
     # --- Load filtered data ---
-    ad = sc.read_h5ad(INPUT_H5AD)
+    ad = anndata.read_h5ad(INPUT_H5AD)
 
     # --- Step 0: Pseudobulk aggregation ---
     pb = dp.aggregate_pseudobulk(ad, groupby=GROUPBY)

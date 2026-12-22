@@ -1,9 +1,9 @@
 # Development tools for dreampy, installed on top of the macOS test lock.
 #
 # The test lock fixes the numerical packages the suite runs on. This file adds
-# what is needed to develop: lint, notebooks, plotting, and scanpy for the
-# tutorial. Versions are those of the environment that produced the 0.1.1
-# baseline (envs/env_0_1_1_baseline_explicit_osx_arm64.txt).
+# what is needed to develop: lint, notebooks and plotting. Versions are those
+# of the environment that produced the 0.1.1 baseline
+# (envs/env_0_1_1_baseline_explicit_osx_arm64.txt).
 #
 # To build the development environment (run from the repository root):
 #
@@ -23,9 +23,6 @@ mypy=1.19.1
 
 # Tests
 pytest-cov=7.0.0
-
-# Tutorial and analysis
-scanpy=1.12
 
 # Plotting
 matplotlib=3.10.8

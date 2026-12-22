@@ -307,7 +307,7 @@ def run(dataset: str, out_dir: Path, assays, genes, n_jobs: int, input_h5ad: Pat
             f"{input_h5ad} not found. Run preprocess_{dataset}.py first, or pass --input."
         )
 
-    import scanpy as sc
+    import anndata
 
     import dreampy as dp
 
@@ -325,7 +325,7 @@ def run(dataset: str, out_dir: Path, assays, genes, n_jobs: int, input_h5ad: Pat
     print(f"dataset {dataset}; formula {formula}; settings {FIT_SETTINGS}; outputs {out_dir}")
     started = time.perf_counter()
 
-    ad = sc.read_h5ad(input_h5ad)
+    ad = anndata.read_h5ad(input_h5ad)
     pb = dp.aggregate_pseudobulk(ad, groupby=settings["groupby"])
     assays_before = _assay_names(pb)
     with warnings.catch_warnings():

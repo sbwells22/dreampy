@@ -92,7 +92,7 @@ Paths are compared once symbolic links are followed, so a link to a stored folde
 
 ## Prerequisites
 
-**Python:** dreampy installed with dependencies, plus scanpy for h5ad loading.
+**Python:** dreampy installed with its dependencies. The scripts read `.h5ad` files with anndata, one of them.
 
 **R:** dreamlet, variancePartition, SingleCellExperiment, edgeR, limma, lme4, zellkonverter, BiocParallel.
 
