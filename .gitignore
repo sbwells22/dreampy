@@ -220,6 +220,11 @@ validation/data/perez2022/v0_2_0/*
 !validation/data/perez2022/v0_2_0/perez2022_validation_metrics.csv
 !validation/data/perez2022/v0_2_0/run_info.json
 !validation/data/perez2022/v0_2_0/perez2022_reported_*.csv
+validation/data/perez2022/v0_2_1/*
+!validation/data/perez2022/v0_2_1/perez2022_fit_status_summary.csv
+!validation/data/perez2022/v0_2_1/perez2022_validation_metrics.csv
+!validation/data/perez2022/v0_2_1/run_info.json
+!validation/data/perez2022/v0_2_1/perez2022_reported_*.csv
 validation/data/perez2022/weights_inputs/*
 !validation/data/perez2022/weights_inputs/*_metadata.csv
 !validation/data/perez2022/weights_inputs/weights_inputs_checksums.csv
@@ -297,6 +302,13 @@ validation/data/wells2025/v0_2_0/cd4_cm*.csv
 validation/data/wells2025/v0_2_0/cd4_naive*.csv
 validation/data/wells2025/v0_2_0/cd4_tem*.csv
 validation/data/wells2025/v0_2_0/cd4_trm*.csv
+
+validation/data/wells2025/v0_2_1/cd8_*.csv
+validation/data/wells2025/v0_2_1/cd3_*.csv
+validation/data/wells2025/v0_2_1/cd4_cm*.csv
+validation/data/wells2025/v0_2_1/cd4_naive*.csv
+validation/data/wells2025/v0_2_1/cd4_tem*.csv
+validation/data/wells2025/v0_2_1/cd4_trm*.csv
 
 validation/python/*.txt
 
