@@ -1,0 +1,5 @@
+assay,file,n_genes,n_samples,n_genes_left_out,md5
+celltype_A,weights_celltype_A.csv,453,24,0,14b5bcf1711bb4fd80d790c92b41c004
+celltype_B,weights_celltype_B.csv,450,24,0,d0ad15873558290eb1209a3f1f905a06
+celltype_C,weights_celltype_C.csv,447,24,0,b345651b86d9978d5d7196f181cb9230
+celltype_D,weights_celltype_D.csv,444,24,0,2eb37f3f37a0da34d680c6580ecd77f6

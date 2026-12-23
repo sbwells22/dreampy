@@ -37,6 +37,10 @@ Settings, read from the environment:
                              which is baseline_check, proposed or two_start,
                              with a subfolder reml_weights when the weights
                              are fitted by REML.
+  PEREZ2022_OVERWRITE      1 lets the run write into the stored outputs of a
+                             release (see below). Unset or empty: it does not.
+                             Any other value is an error.
+  An empty PEREZ2022_REF or PEREZ2022_OUT is taken as unset.
 
   The input is validation/data/perez2022/perez2022_filtered.h5ad. It is not read
   from the environment.
@@ -52,8 +56,12 @@ Output, in validation/data/perez2022/timing:
   - py_perez2022_timing_<label>_<timestamp>.txt: per-assay timing breakdown.
     The label is the config, with _reml_weights added for REML weights.
 
-The stored outputs of 0.1.2, in v0_1_2, and the R references are never written
-to: the script stops if the output folder is one of them or the dataset folder.
+Before anything is written the script stops if the output folder is, or is
+inside, the stored outputs of 0.1.2 (v0_1_2), the R references or the timing
+folder, or is the dataset folder itself. It stops too if the output folder is,
+or is inside, the folder of a release (v and three numbers, such as v0_2_0)
+that holds anything, unless PEREZ2022_OVERWRITE=1; a new or empty release
+folder is written to. The check is that of run_folders.py.
 
 Prerequisites:
   1. preprocess_perez2022.py has produced perez2022_filtered.h5ad
@@ -79,13 +87,14 @@ perez2022_reported_PB.csv.
 import functools
 import json
 import os
+import anndata
 import numpy as np
 import pandas as pd
 import pytest
-import scanpy as sc
 from pathlib import Path
 
 import dreampy as dp
+from run_folders import check_output_folder
 
 # =============================================================================
 # Tolerances
@@ -207,12 +216,13 @@ COMPARE_WITH_R = not WEIGHTS_REML
 
 RUN_LABEL = FIT_CONFIG + ("_reml_weights" if WEIGHTS_REML else "")
 
-REF_DIR = Path(os.environ.get("PEREZ2022_REF", DATA_DIR / "r_ref"))
+# An empty PEREZ2022_REF or PEREZ2022_OUT is taken as unset, not as the current folder.
+REF_DIR = Path(os.environ.get("PEREZ2022_REF") or DATA_DIR / "r_ref")
 
 _default_out = DATA_DIR / CONFIG_FOLDERS[FIT_CONFIG]
 if WEIGHTS_REML:
     _default_out = _default_out / "reml_weights"
-OUT_DIR = Path(os.environ.get("PEREZ2022_OUT", _default_out))
+OUT_DIR = Path(os.environ.get("PEREZ2022_OUT") or _default_out)
 
 TIMING_DIR = DATA_DIR / "timing"
 
@@ -221,24 +231,22 @@ STORED_DIR = DATA_DIR / "v0_1_2"
 
 
 def _check_out_dir():
-    """Stop before anything is written to the stored outputs or the references."""
-    out = OUT_DIR.resolve()
-    for protected, what in (
-        (STORED_DIR, "the stored outputs of 0.1.2"),
-        (REF_DIR, "the R references"),
-        (TIMING_DIR, "the timing files"),
-    ):
-        protected = Path(protected).resolve()
-        if out == protected or protected in out.parents:
-            raise RuntimeError(
-                f"The output folder {OUT_DIR} is, or is inside, {what} ({protected}). "
-                f"Set PEREZ2022_OUT to another folder."
-            )
-    if out == DATA_DIR.resolve():
-        raise RuntimeError(
-            f"The output folder {OUT_DIR} is the dataset folder itself. Outputs go "
-            f"in a folder of their own; set PEREZ2022_OUT or leave it unset."
-        )
+    """
+    Stop before anything is written to a folder the run must not write into.
+
+    See run_folders.check_output_folder. The stored outputs of 0.1.2, the R
+    references and the timing folder are refused whatever the switch says.
+    """
+    check_output_folder(
+        OUT_DIR,
+        DATA_DIR,
+        "PEREZ2022_OVERWRITE",
+        refused=[
+            (STORED_DIR, "the stored outputs of 0.1.2"),
+            (REF_DIR, "the R references"),
+            (TIMING_DIR, "the timing files"),
+        ],
+    )
 
 
 _check_out_dir()
@@ -1201,7 +1209,7 @@ def pipeline():
     )
 
     # --- Load filtered data ---
-    ad = sc.read_h5ad(INPUT_H5AD)
+    ad = anndata.read_h5ad(INPUT_H5AD)
 
     # --- Step 0: Pseudobulk aggregation ---
     pb = dp.aggregate_pseudobulk(ad, groupby=GROUPBY)

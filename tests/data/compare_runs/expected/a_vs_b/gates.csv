@@ -1,0 +1,7 @@
+assay,quantity,coefficient,passed_a,gated_a,n_compared_a,correlation_a,frac_exceed_a,rmse_a,max_abs_pct_diff_a,passed_b,gated_b,n_compared_b,correlation_b,frac_exceed_b,rmse_b,max_abs_pct_diff_b,in,reported,change
+alpha,coefficients,cond1,True,True,12,0.9995,0.0,0.01,1.5,False,True,12.0,0.997,0.03,0.01,1.5,both,False,pass to fail
+alpha,sigma,,False,True,12,0.998,0.02,0.01,1.5,True,True,12.0,0.9995,0.0,0.01,1.5,both,False,fail to pass
+alpha,theta_donor,,True,True,12,0.9999,0.0,0.01,1.5,True,True,12.0,0.9999,0.0,0.01,1.5,both,False,
+beta,coefficients,cond1,True,True,12,0.9999,0.0,0.01,1.5,True,True,12.0,0.9999,0.0,0.01,1.5,both,False,
+beta,sigma,,False,False,12,0.99,0.05,0.01,1.5,True,False,12.0,0.9999,0.0,0.01,1.5,both,True,
+gamma,sigma,,True,True,12,0.9999,0.0,0.01,1.5,,,,,,,,a only,False,

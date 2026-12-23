@@ -1,0 +1,63 @@
+{
+  "dataset": "wells2025",
+  "assay": "cd4_treg",
+  "config": "default",
+  "restart": true,
+  "boundary_check": "step",
+  "theta_upper": null,
+  "weights_estimator": "ML",
+  "fit_estimator": "REML",
+  "span": 0.5,
+  "min_count": 5,
+  "min_prop": 0.4,
+  "models": {
+    "tissue_age": "~ 0 + tissue_age + (1|donor_id)",
+    "sex_age": "~ sex + age_groups + (1|donor_id) + (1|tissue_abbrev)"
+  },
+  "runs": {
+    "tissue_age_satterthwaite": {
+      "model": "tissue_age",
+      "ddf": "Satterthwaite"
+    },
+    "tissue_age_kenward_roger": {
+      "model": "tissue_age",
+      "ddf": "Kenward-Roger"
+    },
+    "sex_age_satterthwaite": {
+      "model": "sex_age",
+      "ddf": "Satterthwaite"
+    },
+    "sex_age_kenward_roger": {
+      "model": "sex_age",
+      "ddf": "Kenward-Roger"
+    }
+  },
+  "layers_run": [
+    "layer_a",
+    "layer_b"
+  ],
+  "n_jobs": -1,
+  "dreampy_version": "0.2.0",
+  "ref_dir": "/Users/sw2233/code/single-cell/projects/dreampy/validation/data/wells2025/cd4_treg/r_ref",
+  "input_dir": "/Users/sw2233/code/single-cell/projects/dreampy/validation/data/wells2025/cd4_treg/inputs",
+  "out_dir": "validation/data/wells2025/cd4_treg/v0_2_1",
+  "timestamp": "2026-12-23T15:27:45",
+  "seconds": {
+    "layer_a": 4.0,
+    "layer_b": 24.2
+  },
+  "n_genes": {
+    "layer_a": {
+      "tissue_age_satterthwaite": 500,
+      "tissue_age_kenward_roger": 500,
+      "sex_age_satterthwaite": 500,
+      "sex_age_kenward_roger": 500
+    },
+    "layer_b": {
+      "tissue_age_satterthwaite": 8139,
+      "tissue_age_kenward_roger": 500,
+      "sex_age_satterthwaite": 500,
+      "sex_age_kenward_roger": 500
+    }
+  }
+}

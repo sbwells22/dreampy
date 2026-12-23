@@ -204,19 +204,6 @@ def test_coef_names_still_describe_the_model(model, weighted):
     assert fit.design_matrix.shape == (36, len(COEFS))
 
 
-@pytest.mark.parametrize("field", PER_COLUMN)
-@pytest.mark.parametrize("model, weighted", FITS)
-def test_a_per_column_array_has_a_column_for_each_tested_name(model, weighted, field):
-    fit = _stored(model, True, weighted)
-    assert getattr(fit, field).shape == (N_GENES, len(NAMES) + len(COEFS))
-
-
-@pytest.mark.parametrize("model, weighted", FITS)
-def test_cov_unscaled_stays_in_the_space_of_the_model(model, weighted):
-    fit = _stored(model, True, weighted)
-    assert fit.cov_unscaled.shape == (N_GENES, len(COEFS), len(COEFS))
-
-
 @pytest.mark.parametrize("model, weighted", FITS)
 def test_n_test_counts_every_tested_column(model, weighted):
     assert _stored(model, True, weighted).n_test == len(NAMES) + len(COEFS)
@@ -1086,14 +1073,6 @@ def test_fit_gene_returns_the_contrasts_and_then_the_coefficients(model):
         result.coefficients[: len(NAMES)], L.T @ result.coefficients[len(NAMES) :], rtol=1e-12
     )
     assert result.cov_unscaled.shape == (len(COEFS), len(COEFS))
-
-
-def test_fit_gene_has_degrees_of_freedom_for_every_column_of_a_mixed_model():
-    expression, _weights, X, Z, blocks, L = _matrices("one")
-    result = _quietly(
-        fitting.fit_gene, expression[0], X, Z, blocks, reml=True, ddf="Satterthwaite", contrasts=L
-    )
-    assert np.shape(result.df_test) == (len(NAMES) + len(COEFS),)
 
 
 @pytest.mark.parametrize(

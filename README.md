@@ -60,11 +60,11 @@ pip install -e .
 
 ## Quick start
 ```python
-import scanpy as sc
+import anndata
 import dreampy as dp
 
 # Load cell-level data
-adata = sc.read_h5ad("my_data.h5ad")
+adata = anndata.read_h5ad("my_data.h5ad")
 
 # Pseudobulk aggregation
 pb = dp.aggregate_pseudobulk(adata, groupby=["celltype", "donor_id", "site"])
@@ -95,9 +95,14 @@ repository:
 - [`notebooks/tutorial_contrasts.ipynb`](notebooks/tutorial_contrasts.ipynb):
   a factor of three levels, with every pair of levels compared by contrasts.
 
+The notebooks plot with matplotlib, which the `tutorial` extra installs:
+```bash
+pip install ".[tutorial]"
+```
+
 ## What to know when fitting
 
-These notes describe dreampy 0.2.0.
+These notes describe dreampy 0.2.1.
 
 **Formulas**
 
@@ -220,6 +225,12 @@ script uses which.
    This installs the versions Bioconductor currently serves; it pins nothing.
    The versions the committed validation references were made with are in
    `validation/R/session_info.txt`.
+
+Two R scripts of the validation are run in the locked environment
+`envs/r_reference_0_2_0.yml` instead, as the test references are:
+`validation/R/reference_cd4_treg.R` (the cd4_treg validation) and
+`validation/R/voom_trend_perez2022.R` (where the precision weights of Perez
+part from R's). [`validation/README.md`](validation/README.md) says how each is run.
 
 3. Apple Silicon users may need:
 ```bash

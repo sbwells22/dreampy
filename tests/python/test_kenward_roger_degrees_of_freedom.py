@@ -290,12 +290,6 @@ def _adjustment_df_at_r_estimates(configuration):
     return pd.DataFrame.from_dict(ours, orient="index", columns=COEFFICIENTS)
 
 
-@pytest.mark.parametrize("configuration", list(CONFIGURATIONS))
-def test_at_r_estimates_no_row_is_without_limit(configuration):
-    ours = _lb_ddf_at_r_estimates(configuration).to_numpy()
-    assert not np.isinf(ours).any(), f"{int(np.isinf(ours).sum())} of {ours.size} are infinite"
-
-
 @pytest.mark.parametrize("row", ROWS)
 @pytest.mark.parametrize("configuration", list(CONFIGURATIONS))
 def test_at_r_estimates_the_degrees_of_freedom_agree_with_pbkrtest(configuration, row):

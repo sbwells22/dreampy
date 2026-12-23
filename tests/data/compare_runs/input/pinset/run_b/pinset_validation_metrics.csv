@@ -1,0 +1,6 @@
+assay,n_samples,n_genes_total,n_genes_shared,quantity,coefficient,n_compared,mean_ratio,median_ratio,ratio_min,ratio_max,mean_pct_diff,max_abs_pct_diff,rmse,correlation,frac_exceed,corr_min,atol,frac_max,gate,passed,gated
+alpha,6,12,12,coefficients,cond1,12,,,,,,1.5,0.01,0.997,0.03,0.999,0.01,0.01,corr+frac,False,True
+alpha,6,12,12,sigma,,12,,,,,,1.5,0.01,0.9995,0.0,0.999,0.01,0.01,corr+frac,True,True
+alpha,6,12,12,theta_donor,,12,,,,,,1.5,0.01,0.9999,0.0,0.999,0.01,0.01,corr+frac,True,True
+beta,6,12,12,coefficients,cond1,12,,,,,,1.5,0.01,0.9999,0.0,0.999,0.01,0.01,corr+frac,True,True
+beta,6,12,12,sigma,,12,,,,,,1.5,0.01,0.9999,0.0,0.999,0.01,0.01,corr+frac,True,False

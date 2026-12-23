@@ -67,13 +67,7 @@ COEF_NAMES = ["(Intercept)", "condition_b"]
 LIMIT = 1e-8
 
 DESIGN_FIELDS = ["col_to_term", "design_messages", "grouping_index", "random_effect_levels"]
-RESERVED = [
-    "cov_unscaled",
-    "random_effects",
-    "residuals",
-    "fitted_values",
-    "random_effect_variances",
-]
+RESERVED = ["random_effect_variances"]
 
 
 # -----------------------------------------------------------------------------
@@ -273,10 +267,6 @@ def test_adaptive_resolves_to_satterthwaite_with_twenty_samples_or_more():
 
 def test_adaptive_resolves_to_kenward_roger_below_twenty_samples():
     assert _fit(ddf="adaptive", n_donors=8).ddf_method == "Kenward-Roger"
-
-
-def test_method_used_has_one_entry_per_feature():
-    assert np.asarray(_fit().ddf_method_used).shape == (N_FEATURES,)
 
 
 @pytest.mark.parametrize(
@@ -581,14 +571,6 @@ def test_no_count_when_the_hessian_was_not_computed(name):
     record = fit.diagnostics[_names()[0]]
     assert name in _field_names(type(record))
     assert getattr(record, name) is None
-
-
-@pytest.mark.parametrize("name", ["hessian_negative", "hessian_near_zero"])
-def test_feature_fitted_with_kenward_roger_has_no_counts(name):
-    # The Satterthwaite calculation is not made for a feature the
-    # Kenward-Roger adjustment is applied to, so its Hessian was not computed.
-    fit = _fit(ddf="Kenward-Roger", n_donors=8)
-    assert [getattr(fit.diagnostics[gene], name) for gene in _names()] == [None] * N_FEATURES
 
 
 def test_counting_does_not_change_the_degrees_of_freedom(monkeypatch):

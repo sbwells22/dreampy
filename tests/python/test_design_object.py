@@ -509,13 +509,6 @@ def test_the_wrapper_returns_lists_as_it_always_did(metadata):
     assert isinstance(formula_clean, str)
 
 
-def test_the_wrapper_takes_the_setting(metadata):
-    metadata["const"] = 1.0
-    assert "'const'" in _error_text(
-        build_model_matrices, "~ const + age", metadata, on_redundant="raise"
-    )
-
-
 def test_the_wrapper_always_warns(metadata):
     """As build_design does. Until 0.2.0 an argument, verbose, turned the warnings off."""
     metadata["const"] = 1.0

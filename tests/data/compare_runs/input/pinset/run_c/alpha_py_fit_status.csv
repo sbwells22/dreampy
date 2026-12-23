@@ -1,0 +1,13 @@
+gene,status,boundary_components,sigma,t_finite,message
+ga00,boundary,donor,0.43435059554,True,
+ga01,boundary,donor,0.225317813934,True,
+ga02,success,,0.802184084448,True,
+ga03,success,,1.14241410795,True,
+ga04,success,,0.746264685964,True,
+ga05,success,,0.831055227618,True,
+ga06,success,,0.216615058968,True,
+ga07,success,,0.833583089516,True,
+ga08,success,,1.42434864805,True,
+ga09,success,,1.30603361619,True,
+ga10,success,,1.14895381129,True,
+ga11,success,,0.34135689343,True,

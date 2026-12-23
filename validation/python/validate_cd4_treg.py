@@ -56,8 +56,19 @@ A gene without a usable fit in dreampy (failed, or fewer than one residual
 degree of freedom) is listed and left out of the numeric comparisons. In
 layer A there must be none.
 
-Files written, to validation/data/wells2025/cd4_treg/v0_2_0/ or to the folder
-named by CD4_TREG_OUT:
+Files written, to the folder named by CD4_TREG_OUT, or by default to
+validation/data/wells2025/cd4_treg/v<version>/, the version being that of the
+installed dreampy (v0_2_1 for 0.2.1). A development version, such as
+0.2.1.dev0, names no folder: set CD4_TREG_OUT. Until the version is bumped at a
+release the default is the folder of the release before, which holds outputs
+and is refused: a development run sets CD4_TREG_OUT.
+
+Before anything is written the run stops if the output folder is, or is inside,
+the R reference, the inputs or the R references of Wells 2025, or is the
+cd4_treg folder itself; and if it is, or is inside, the folder of a release
+(v and three numbers, such as v0_2_0) that holds anything, unless
+CD4_TREG_OVERWRITE=1. A new or empty release folder is written to. The check is
+that of run_folders.py.
 
   cd4_treg_py_metrics.csv        one row per comparison: layer, run, quantity,
                                  how many values, the largest difference, the
@@ -71,6 +82,19 @@ named by CD4_TREG_OUT:
   cd4_treg_py_gene_<layer>_<run>.csv
                                  per gene: status, sigma, rdf, s2_post, theta,
                                  the method used
+  cd4_treg_py_weights_layer_b_<model>.csv
+                                 layer B's weights for the genes of the subset,
+                                 genes by samples, one file per model
+  cd4_treg_py_residuals_<layer>_sex_age.csv
+                                 the residuals of the sex_age model, genes by
+                                 samples, from its Satterthwaite run
+  cd4_treg_py_priors.csv         the empirical Bayes prior of every run made:
+                                 layer, run, s2_prior, df_prior
+  run_info.json                  the settings of the run, the versions, the
+                                 layers run, their times and gene counts
+
+In the committed folder of a release the weights and residuals are left out
+(.gitignore): they are large, and a run on the author's machine keeps them.
 
 Usage, from the repository root:
 
@@ -82,18 +106,28 @@ Usage, from the repository root:
 
   # worker processes for the fits (default: all)
   CD4_TREG_JOBS=4 pytest validation/python/validate_cd4_treg.py -v
+
+  # a development run, into a folder of its own
+  CD4_TREG_OUT=validation/data/wells2025/cd4_treg/dev \
+      pytest validation/python/validate_cd4_treg.py -v
+
+Two runs are compared with validation/python/compare_runs.py.
 """
 
 from __future__ import annotations
 
+import inspect
+import json
 import os
 import time
 import warnings
+from datetime import datetime
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import pytest
+from run_folders import check_output_folder, release_folder_name
 
 import dreampy as dp
 from dreampy.de_types import FitStatus
@@ -105,7 +139,20 @@ ASSAY = "cd4_treg"
 INPUT_DIR = DATA_DIR / ASSAY / "inputs"
 REF_DIR = DATA_DIR / ASSAY / "r_ref"
 DREAMLET_REF_DIR = DATA_DIR / "r_ref"
-OUT_DIR = Path(os.environ.get("CD4_TREG_OUT", DATA_DIR / ASSAY / "v0_2_0"))
+OVERWRITE_SWITCH = "CD4_TREG_OVERWRITE"
+
+
+def _default_out_dir() -> Path:
+    """The folder of the installed release, such as cd4_treg/v0_2_1."""
+    try:
+        name = release_folder_name(dp.__version__)
+    except ValueError as error:
+        raise ValueError(f"{error} Set CD4_TREG_OUT.") from error
+    return DATA_DIR / ASSAY / name
+
+
+# An empty CD4_TREG_OUT is taken as unset, not as the current folder.
+OUT_DIR = Path(os.environ.get("CD4_TREG_OUT") or _default_out_dir())
 N_JOBS = int(os.environ.get("CD4_TREG_JOBS", "-1"))
 
 # The settings of the R reference and of validate_wells2025.py.
@@ -205,6 +252,11 @@ skip_no_reference = pytest.mark.skipif(
 METRICS: list[dict] = []
 STATUS_ROWS: list[dict] = []
 DISAGREEMENTS: list[dict] = []
+# For run_info.json: the seconds of each layer run, and its genes by run.
+LAYER_SECONDS: dict[str, float] = {}
+LAYER_GENES: dict[str, dict[str, int]] = {}
+# The empirical Bayes prior of each run made, for cd4_treg_py_priors.csv.
+PRIOR_ROWS: list[dict] = []
 
 
 # =============================================================================
@@ -510,6 +562,13 @@ def write_run(tidy: dict, run: str, ref: dict, layer: str) -> None:
     by_gene.to_csv(
         OUT_DIR / f"{ASSAY}_py_gene_{layer}_{run}.csv", index_label="gene", float_format="%.17g"
     )
+    if "residuals" in tidy:
+        model = RUNS[run]["model"]
+        tidy["residuals"].to_csv(
+            OUT_DIR / f"{ASSAY}_py_residuals_{layer}_{model}.csv",
+            index_label="gene",
+            float_format="%.17g",
+        )
 
 
 def finish_layer(results: dict, ref: dict, layer: str) -> dict:
@@ -519,16 +578,76 @@ def finish_layer(results: dict, ref: dict, layer: str) -> dict:
         tidy["classes"] = classify(tidy, run, ref, layer)
         tidy["warnings"] = results[run]["warnings"]
         write_run(tidy, run, ref, layer)
+        PRIOR_ROWS.append(
+            dict(layer=layer, run=run, s2_prior=tidy["s2_prior"], df_prior=tidy["df_prior"])
+        )
         out[run] = tidy
+    LAYER_GENES[layer] = {run: len(out[run]["genes"]) for run in RUN_NAMES}
     return out
+
+
+def _check_out_dir() -> None:
+    """
+    Stop before anything is written to a folder the run must not write into.
+
+    See run_folders.check_output_folder. The R reference, the inputs and the R
+    references of Wells 2025 are refused whatever the switch says.
+    """
+    check_output_folder(
+        OUT_DIR,
+        DATA_DIR / ASSAY,
+        OVERWRITE_SWITCH,
+        refused=[
+            (REF_DIR, f"the R reference of {ASSAY}"),
+            (INPUT_DIR, f"the inputs of {ASSAY}"),
+            (DREAMLET_REF_DIR, "the R references of Wells 2025"),
+        ],
+    )
+
+
+def _run_info() -> dict:
+    """The settings of the run, beside its outputs."""
+    defaults = inspect.signature(dp.fit_models).parameters
+    return {
+        "dataset": "wells2025",
+        "assay": ASSAY,
+        "config": "default",
+        "restart": defaults["restart"].default,
+        "boundary_check": defaults["boundary_check"].default,
+        # None: no upper bound on theta.
+        "theta_upper": None
+        if np.isinf(defaults["theta_upper"].default)
+        else float(defaults["theta_upper"].default),
+        "weights_estimator": "ML",
+        "fit_estimator": "REML",
+        "span": SPAN,
+        "min_count": MIN_COUNT,
+        "min_prop": MIN_PROP,
+        "models": {name: model["formula"] for name, model in MODELS.items()},
+        "runs": {name: dict(run) for name, run in RUNS.items()},
+        "layers_run": sorted(LAYER_SECONDS),
+        "n_jobs": N_JOBS,
+        "dreampy_version": getattr(dp, "__version__", "unknown"),
+        "ref_dir": str(REF_DIR),
+        "input_dir": str(INPUT_DIR),
+        "out_dir": str(OUT_DIR),
+        "timestamp": datetime.now().isoformat(timespec="seconds"),
+        "seconds": {layer: round(seconds, 1) for layer, seconds in LAYER_SECONDS.items()},
+        "n_genes": LAYER_GENES,
+    }
 
 
 def _write_reports() -> None:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
+    (OUT_DIR / "run_info.json").write_text(json.dumps(_run_info(), indent=2) + "\n")
     if METRICS:
         pd.DataFrame(METRICS).to_csv(OUT_DIR / f"{ASSAY}_py_metrics.csv", index=False)
     if STATUS_ROWS:
         pd.DataFrame(STATUS_ROWS).to_csv(OUT_DIR / f"{ASSAY}_py_status.csv", index=False)
+    if PRIOR_ROWS:
+        pd.DataFrame(PRIOR_ROWS).to_csv(
+            OUT_DIR / f"{ASSAY}_py_priors.csv", index=False, float_format="%.17g"
+        )
     columns = ["layer", "run", "gene", "kind", "r", "dreampy"]
     frame = pd.DataFrame(DISAGREEMENTS) if DISAGREEMENTS else pd.DataFrame(columns=columns)
     frame.to_csv(OUT_DIR / f"{ASSAY}_py_disagreements.csv", index=False)
@@ -541,9 +660,7 @@ def _write_reports() -> None:
 
 @pytest.fixture(scope="session")
 def reference():
-    protected = [REF_DIR.resolve(), INPUT_DIR.resolve(), DREAMLET_REF_DIR.resolve()]
-    if OUT_DIR.resolve() in protected:
-        pytest.fail(f"The output folder {OUT_DIR} holds a reference or the inputs.")
+    _check_out_dir()
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     ref = load_reference()
     yield ref
@@ -554,6 +671,7 @@ def reference():
 def layer_a(reference):
     """The four runs at R's own log2 counts per million and weights."""
     ref = reference
+    started = time.perf_counter()
     subset = list(ref["logcpm"].index)
     Y, W, genes = {}, {}, {}
     for run, spec in RUNS.items():
@@ -564,7 +682,9 @@ def layer_a(reference):
         W[run] = weights.to_numpy()
         genes[run] = subset
     print(f"\nLayer A: {len(subset)} genes at R's inputs")
-    return finish_layer(run_fits(Y, W, genes, ref, "layer_a"), ref, "layer_a")
+    out = finish_layer(run_fits(Y, W, genes, ref, "layer_a"), ref, "layer_a")
+    LAYER_SECONDS["layer_a"] = time.perf_counter() - started
+    return out
 
 
 @pytest.fixture(scope="session")
@@ -630,6 +750,12 @@ def layer_b(reference):
     print(f"  preprocessing and weights: {time.perf_counter() - started:.1f} s")
 
     in_subset = [g for g in kept if g in set(ref["subset"])]
+    for model_name, weights in pre["weights"].items():
+        weights.loc[in_subset].to_csv(
+            OUT_DIR / f"{ASSAY}_py_weights_layer_b_{model_name}.csv",
+            index_label="gene",
+            float_format="%.17g",
+        )
     Y, W, genes = {}, {}, {}
     for run, spec in RUNS.items():
         chosen = kept if run == ALL_GENES_RUN else in_subset
@@ -638,6 +764,7 @@ def layer_b(reference):
         genes[run] = chosen
     out = finish_layer(run_fits(Y, W, genes, ref, "layer_b"), ref, "layer_b")
     out["pre"] = pre
+    LAYER_SECONDS["layer_b"] = time.perf_counter() - started
     return out
 
 

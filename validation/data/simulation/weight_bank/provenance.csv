@@ -1,0 +1,13 @@
+key,value
+dataset,data/tutorial/tutorial_dataset.h5ad
+dataset_md5,be9c225d5d46eff9447ce991b5f4a3ae
+levels,control;severe
+groupby,celltype;sample_id;site
+formula,~ condition + (1|site)
+min_cells,5
+min_samples,3
+dreampy_version,0.2.0
+anndata_version,0.12.10
+numpy_version,2.4.2
+pandas_version,2.3.3
+scipy_version,1.17.1

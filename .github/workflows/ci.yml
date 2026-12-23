@@ -122,7 +122,9 @@ jobs:
           python -m pip install --no-deps .
 
       - name: Require Py-BOBYQA
-        # Without it the fitter falls back to another optimiser without failing.
+        # dreampy is installed with --no-deps, so Py-BOBYQA must come from the
+        # locked environment. Without it every mixed-model fit raises ImportError;
+        # this step fails first, with one clear line.
         run: |
           conda activate dreampy-test
           python -c "import pybobyqa; print('Py-BOBYQA', pybobyqa.__version__)"

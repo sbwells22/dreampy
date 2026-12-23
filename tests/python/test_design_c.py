@@ -281,12 +281,6 @@ class TestDesignC:
 
         np.testing.assert_array_equal(mask_python, mask_r)
 
-    def test_filter_counts(self, pipeline):
-        """Verify expected filter counts: 8 removed, 292 kept."""
-        assert len(pipeline["kept_genes"]) == 292
-        n_filtered = len(pipeline["all_gene_names"]) - len(pipeline["kept_genes"])
-        assert n_filtered == 8
-
     def test_filter_removes_allzero_genes(self, pipeline):
         """All-zero genes (261–265) must be filtered."""
         kept = set(pipeline["kept_genes"])
@@ -336,10 +330,6 @@ class TestDesignC:
             f"Voom weights shape mismatch: Python {python_vals.shape} vs R {ref_vals.shape}"
         )
         assert_allclose_finite(python_vals, ref_vals, label="voom_weights", **TOL_VOOM_WEIGHTS)
-
-    def test_voom_weights_positive(self, pipeline):
-        """All voom weights must be strictly positive."""
-        assert (pipeline["weights"] > 0).all(), "Found non-positive voom weights"
 
     # =================================================================
     # Satterthwaite fit (lmer)

@@ -1,0 +1,13 @@
+,package,dataset,preprocess,model_fit,total,source
+0,dreamlet,wells2025,85.117,231.444,316.561,R_wells2025_timing_05Mar2026_205212.txt
+1,dreamlet,wells2025,87.226,242.983,330.209,R_wells2025_timing_05Mar2026_210453.txt
+2,dreamlet,wells2025,83.987,240.127,324.114,R_wells2025_timing_05Mar2026_211219.txt
+3,dreamlet,wells2025,84.011,233.673,317.684,R_wells2025_timing_05Mar2026_212250.txt
+4,dreamlet,wells2025,86.204,233.728,319.932,R_wells2025_timing_05Mar2026_212928.txt
+5,dreampy,wells2025,126.9,158.0,285.0,v0_2_0/run_info.json
+6,dreamlet,perez2022,60.117,167.466,227.583,R_perez2022_timing_05Mar2026_205800.txt
+7,dreamlet,perez2022,60.068,164.9,224.968,R_perez2022_timing_05Mar2026_213509.txt
+8,dreamlet,perez2022,59.89,166.677,226.567,R_perez2022_timing_05Mar2026_214022.txt
+9,dreamlet,perez2022,60.889,168.694,229.583,R_perez2022_timing_05Mar2026_214616.txt
+10,dreamlet,perez2022,59.809,165.06,224.869,R_perez2022_timing_05Mar2026_215308.txt
+11,dreampy,perez2022,161.3,261.9,423.2,v0_2_0/run_info.json

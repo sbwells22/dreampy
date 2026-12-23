@@ -1,0 +1,21 @@
+{
+  "dataset": "pinset",
+  "config": "proposed",
+  "label": "proposed",
+  "seconds": {
+    "preprocessing": 1.5,
+    "model_fitting": 7.25,
+    "total": 8.75
+  },
+  "per_assay_fitting_seconds": {
+    "alpha": 3.5,
+    "beta": "not timed"
+  },
+  "restart": true,
+  "boundary_check": "step",
+  "theta_upper": null,
+  "weights_estimator": "ML",
+  "fit_estimator": "REML",
+  "dreampy_version": "0.2.0",
+  "timestamp": "2026-12-21T12:00:00"
+}

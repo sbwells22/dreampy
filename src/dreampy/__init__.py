@@ -7,10 +7,10 @@ analysis of pseudobulk single-cell RNA-seq data.
 
 Quick start
 -----------
->>> import scanpy as sc
+>>> import anndata
 >>> import dreampy as dp
 >>>
->>> adata = sc.read_h5ad("my_data.h5ad")
+>>> adata = anndata.read_h5ad("my_data.h5ad")
 >>>
 >>> # Pseudobulk aggregation; the first groupby column defines the assays
 >>> pb = dp.aggregate_pseudobulk(adata, groupby=["celltype", "donor_id", "site"])
@@ -58,6 +58,9 @@ Model outputs:
     residuals                Residuals of a fit, given the response
     partial_residuals        Residuals plus one term's contribution
 
+Variance explained:
+    variance_explained       Share of each feature's variance from each part of the model
+
 Results:
     get_results              Results table for one fit
     get_results_multi_assay  Combined results across assays, study-wide adjustment
@@ -82,7 +85,7 @@ Types:
     FitStatus                Per-gene fit status codes
 """
 
-__version__ = "0.2.0"
+__version__ = "0.2.1"
 
 from .contrasts import ContrastWarning, coef_names, make_contrasts
 from .de_types import DEFit, FeatureFit, FitStatus
@@ -100,6 +103,7 @@ from .preprocessing import (
 )
 from .pseudobulk import aggregate_pseudobulk
 from .results import get_results, get_results_multi_assay, summarize_fits
+from .variance_partition import variance_explained
 
 __all__ = [
     "ContrastWarning",
@@ -130,4 +134,5 @@ __all__ = [
     "residuals",
     "summarize_fits",
     "validate_formula",
+    "variance_explained",
 ]

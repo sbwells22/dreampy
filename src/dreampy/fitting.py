@@ -2802,13 +2802,24 @@ def _member_effects_by_grouping(
     return effects
 
 
+def _below_one_residual_df(converged: bool, sigma: float, df_resid: float) -> bool:
+    """
+    Whether a mixed-model fit that succeeded has fewer than one residual
+    degree of freedom, by more than the tolerance.
+
+    The one rule for LOW_DF: fit_lmm() applies it to skip the test degrees of
+    freedom, fit_gene() to mark the result, and fit_models() to set the
+    feature aside. A fit that did not converge, or has no usable residual
+    variance, has failed for that reason and is not below the line.
+    """
+    if not converged or not np.isfinite(sigma) or sigma <= 0:
+        return False  # failed already, for another reason
+    return bool(np.isfinite(df_resid) and df_resid < 1.0 - _RESIDUAL_DF_TOLERANCE)
+
+
 def _has_no_residual_df(result: FeatureFit) -> bool:
     """Whether a mixed-model fit that succeeded has fewer than one residual degree of freedom."""
-    sigma = result.sigma
-    if not result.converged or not np.isfinite(sigma) or sigma <= 0:
-        return False  # failed already, for another reason
-    df_resid = result.df_resid
-    return bool(np.isfinite(df_resid) and df_resid < 1.0 - _RESIDUAL_DF_TOLERANCE)
+    return _below_one_residual_df(result.converged, result.sigma, result.df_resid)
 
 
 def fit_lmm(
@@ -2838,6 +2849,7 @@ def fit_lmm(
     boundary_check: str = "step",
     theta_upper: float = np.inf,
     contrasts: np.ndarray | None = None,
+    _skip_test_df_below_one_rdf: bool = False,
 ) -> LMMResult:
     """
     Fit a weighted linear mixed model with k>=1 random intercept terms.
@@ -3327,13 +3339,20 @@ def fit_lmm(
         )
         df_resid = max(n - p, 0)
 
-    # Compute Satterthwaite degrees of freedom if requested
+    # Compute Satterthwaite degrees of freedom if requested. With
+    # _skip_test_df_below_one_rdf, which fit_gene() passes and nothing else
+    # should, a fit below one residual degree of freedom gets none: it is set
+    # aside as LOW_DF, and its test degrees of freedom would be thrown away.
+    # They and the four counts are then None, as when they are not asked for.
+    skip_test_df = _skip_test_df_below_one_rdf and _below_one_residual_df(
+        converged, sigma_e, df_resid
+    )
     df_satterthwaite = None
     hessian_negative = None
     hessian_near_zero = None
     df_not_computed = None
     df_at_lower_limit = None
-    if compute_satterthwaite:
+    if compute_satterthwaite and not skip_test_df:
         try:
             (
                 df_satterthwaite,
@@ -3758,8 +3777,15 @@ def fit_gene(
     -----
     The matrices are taken as given: no check of the rank of X or of the
     values of y, X, Z and the weights. fit_models() and build_design() are
-    the checked route. A fit with fewer than one residual degree of freedom
-    is returned as it is; fit_models() is where it becomes a failed feature.
+    the checked route.
+
+    A mixed-model fit with fewer than one residual degree of freedom, by the
+    rule of FitStatus.LOW_DF, gets no test degrees of freedom: neither
+    Satterthwaite nor Kenward-Roger is computed, whatever ddf says. It is
+    returned with low_df True, df_test and ddf_method None, the four counts of
+    the Satterthwaite calculation None in its diagnostics, and the other
+    numbers the fitter produced. fit_models() is where it becomes a LOW_DF
+    feature with every statistic NaN.
 
     Returns
     -------
@@ -3852,6 +3878,7 @@ def fit_gene(
             optimizer=optimizer,
             maxiter=maxiter,
             tol=tol,
+            _skip_test_df_below_one_rdf=True,
             **kwargs,
         )
 
@@ -3865,16 +3892,24 @@ def fit_gene(
     # take it from.
     usable = bool(result.converged) and np.isfinite(result.sigma_e) and result.sigma_e > 0
 
+    # A fit below one residual degree of freedom is usable and is set aside
+    # all the same, by the rule fit_lmm() skipped its Satterthwaite degrees of
+    # freedom by. It gets no test degrees of freedom, and no Kenward-Roger
+    # adjustment or fall-back; its other numbers are kept, for the fit object
+    # to mask.
+    low_df = _below_one_residual_df(result.converged, result.sigma_e, result.df_resid)
+    has_test_df = usable and not low_df
+
     # Get base values from fit
     stdev_unscaled = _contrasts_then(result.contrast_stdev_unscaled, result.stdev_unscaled)
     cov_unscaled = result.cov_unscaled
-    df_satterthwaite = result.df_satterthwaite if usable else None
-    ddf_method_used = effective_ddf if usable else None
+    df_satterthwaite = result.df_satterthwaite if has_test_df else None
+    ddf_method_used = effective_ddf if has_test_df else None
     diagnostics = result.diagnostics
     fell_back = False
 
     # Apply Kenward-Roger adjustment if requested
-    if usable and effective_ddf == "Kenward-Roger":
+    if has_test_df and effective_ddf == "Kenward-Roger":
         try:
             # Slice Z into per-term blocks
             Z_blocks = []
@@ -3961,6 +3996,7 @@ def fit_gene(
         cov_unscaled=cov_unscaled,
         fitted_values=result.fitted_values,
         diagnostics=diagnostics,
+        low_df=low_df,
     )
 
 

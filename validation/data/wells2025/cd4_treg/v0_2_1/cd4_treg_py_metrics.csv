@@ -1,0 +1,112 @@
+layer,run,quantity,n_values,max_abs_diff,max_rel_diff,pearson_r,gate,n_past_tolerance,passed
+layer_a,tissue_age_satterthwaite,estimate,15500,1.1115859299692943e-07,7.916463570568203e-08,0.9999999999999999,"|diff| <= 0.0001 * max(1, |R|)",0,True
+layer_b,tissue_age_satterthwaite,estimate,99529,5.523864628709241e-06,5.523864628709241e-06,0.9999999999999998,"corr_min=0.999, atol=0.01, frac_max=0.01",0,True
+layer_a,tissue_age_kenward_roger,estimate,15500,1.1115859299692943e-07,7.916463570568203e-08,0.9999999999999999,"|diff| <= 0.0001 * max(1, |R|)",0,True
+layer_b,tissue_age_kenward_roger,estimate,15500,4.232149056093704e-06,3.2155822634744036e-06,0.9999999999999994,"corr_min=0.999, atol=0.01, frac_max=0.01",0,True
+layer_a,sex_age_satterthwaite,estimate,1500,2.2490111710737892e-06,8.859296810326267e-07,0.9999999999999989,"|diff| <= 0.0001 * max(1, |R|)",0,True
+layer_b,sex_age_satterthwaite,estimate,1500,8.561569336594174e-06,8.561569336594174e-06,0.9999999999998729,"corr_min=0.999, atol=0.01, frac_max=0.01",0,True
+layer_a,sex_age_kenward_roger,estimate,1500,2.2490111710737892e-06,8.859296810326267e-07,0.9999999999999989,"|diff| <= 0.0001 * max(1, |R|)",0,True
+layer_b,sex_age_kenward_roger,estimate,1500,8.561569336594174e-06,8.561569336594174e-06,0.9999999999998729,"corr_min=0.999, atol=0.01, frac_max=0.01",0,True
+layer_a,tissue_age_satterthwaite,stdev_unscaled,15500,3.4234228896146135e-07,2.3095749782075515e-07,0.9999999999999988,"|diff| <= 0.0001 * max(1, |R|)",0,True
+layer_b,tissue_age_satterthwaite,stdev_unscaled,99529,3.30887673793967e-06,3.2830396148809203e-06,0.9999999999999982,"corr_min=0.999, atol=0.01, frac_max=0.01",0,True
+layer_a,tissue_age_kenward_roger,stdev_unscaled,15500,3.4298750262173883e-07,2.3182672812856898e-07,0.999999999999999,"|diff| <= 0.0001 * max(1, |R|)",0,True
+layer_b,tissue_age_kenward_roger,stdev_unscaled,15500,1.9004692020097025e-06,1.9004692020097025e-06,0.9999999999999932,"corr_min=0.999, atol=0.01, frac_max=0.01",0,True
+layer_a,sex_age_satterthwaite,stdev_unscaled,1500,5.2311503354607325e-06,5.2311503354607325e-06,0.9999999999927677,"|diff| <= 0.0001 * max(1, |R|)",0,True
+layer_b,sex_age_satterthwaite,stdev_unscaled,1500,5.722351366976852e-06,5.722351366976852e-06,0.9999999999459467,"corr_min=0.999, atol=0.01, frac_max=0.01",0,True
+layer_a,sex_age_kenward_roger,stdev_unscaled,1500,5.243097539797681e-06,5.243097539797681e-06,0.9999999999928154,"|diff| <= 0.0001 * max(1, |R|)",0,True
+layer_b,sex_age_kenward_roger,stdev_unscaled,1500,5.735242500581883e-06,5.735242500581883e-06,0.9999999999467446,"corr_min=0.999, atol=0.01, frac_max=0.01",0,True
+layer_a,tissue_age_satterthwaite,df_residual,15500,4.604958637344225e-05,7.224048174060482e-07,0.9999999999999947,"|diff| <= 0.0001 * max(1, |R|)",0,True
+layer_b,tissue_age_satterthwaite,df_residual,99529,0.002406165173596264,7.301851813911806e-05,0.9999999999998427,"corr_min=0.999, atol=0.5, frac_max=0.01",0,True
+layer_a,tissue_age_kenward_roger,df_residual,15500,4.994518030798645e-05,3.022197266030105e-07,0.9999999999999982,"|diff| <= 0.0001 * max(1, |R|)",0,True
+layer_b,tissue_age_kenward_roger,df_residual,15500,0.0003847224757009826,1.3081315417619372e-05,0.9999999999999777,"corr_min=0.999, atol=0.5, frac_max=0.01",0,True
+layer_a,sex_age_satterthwaite,df_residual,1500,0.0012291539511792848,9.70703192292593e-05,0.9999999999614884,"|diff| <= 0.0001 * max(1, |R|)",0,True
+layer_b,sex_age_satterthwaite,df_residual,1500,0.001404944971765687,0.00013710897341224544,0.9999999999251459,"corr_min=0.999, atol=0.5, frac_max=0.01",0,True
+layer_a,sex_age_kenward_roger,df_residual,1500,0.00015399596489018563,7.362342226587023e-06,0.9999999999896113,"|diff| <= 0.0001 * max(1, |R|)",0,True
+layer_b,sex_age_kenward_roger,df_residual,1500,0.0005348670628286811,2.726260345372257e-05,0.9999999998896721,"corr_min=0.999, atol=0.5, frac_max=0.01",0,True
+layer_b,tissue_age_satterthwaite,df_total,99529,0.0023927371469625314,6.058813320164374e-05,0.9999999999998425,"corr_min=0.999, atol=1.0, frac_max=0.01",0,True
+layer_a,tissue_age_kenward_roger,df_total,15500,4.223232286904022e-05,7.867726945968876e-07,0.9999999999999986,"|diff| <= 0.0001 * max(1, |R|)",0,True
+layer_b,tissue_age_kenward_roger,df_total,15500,0.0003923500484930287,9.918641865619043e-06,0.9999999999999779,"corr_min=0.999, atol=1.0, frac_max=0.01",0,True
+layer_a,sex_age_satterthwaite,df_total,1500,0.001223317653771261,6.737765733671772e-05,0.9999999999614885,"|diff| <= 0.0001 * max(1, |R|)",0,True
+layer_b,sex_age_satterthwaite,df_total,1500,0.0014587255044364866,9.501663183194619e-05,0.9999999999251461,"corr_min=0.999, atol=1.0, frac_max=0.01",0,True
+layer_a,sex_age_kenward_roger,df_total,1500,0.00014815966748926712,6.132162442481942e-06,0.9999999999896116,"|diff| <= 0.0001 * max(1, |R|)",0,True
+layer_b,sex_age_kenward_roger,df_total,1500,0.0004810865301614342,1.973664708189407e-05,0.9999999998896724,"corr_min=0.999, atol=1.0, frac_max=0.01",0,True
+layer_b,tissue_age_satterthwaite,t,99529,8.901003278793951e-05,1.2109113835867547e-05,0.9999999999999948,"corr_min=0.999, atol=0.05, frac_max=0.01",0,True
+layer_a,tissue_age_kenward_roger,t,15500,3.600484478738508e-05,2.1320563411897073e-07,0.9999999999999979,"|diff| <= 0.0001 * max(1, |R|)",0,True
+layer_b,tissue_age_kenward_roger,t,15500,8.229312739160832e-05,1.1241282245944006e-05,0.9999999999999967,"corr_min=0.999, atol=0.05, frac_max=0.01",0,True
+layer_a,sex_age_satterthwaite,t,1500,0.0008241245154820831,1.4236500040759852e-05,0.9999999999988138,"|diff| <= 0.0001 * max(1, |R|)",0,True
+layer_b,sex_age_satterthwaite,t,1500,0.0010041473980777482,5.762382121099474e-05,0.9999999999931468,"corr_min=0.999, atol=0.05, frac_max=0.01",0,True
+layer_a,sex_age_kenward_roger,t,1500,0.0007725612926705594,1.3348017860034911e-05,0.9999999999988736,"|diff| <= 0.0001 * max(1, |R|)",0,True
+layer_b,sex_age_kenward_roger,t,1500,0.0009880673842559418,5.6382838851121164e-05,0.9999999999933546,"corr_min=0.999, atol=0.05, frac_max=0.01",0,True
+layer_b,tissue_age_satterthwaite,p_value,89529,9.315046689439832e-06,9.315046689439832e-06,0.9999999999999667,"corr_min=0.999, atol=0.001, frac_max=0.01",0,True
+layer_a,tissue_age_kenward_roger,p_value,5500,1.0122748417273897e-07,1.0122748417273897e-07,0.9999999999999987,"|diff| <= 0.0001 * max(1, |R|)",0,True
+layer_b,tissue_age_kenward_roger,p_value,5500,8.450780515589784e-06,8.450780515589784e-06,0.9999999999997644,"corr_min=0.999, atol=0.001, frac_max=0.01",0,True
+layer_a,sex_age_satterthwaite,p_value,1500,5.375355484837918e-06,5.375355484837918e-06,0.9999999999993273,"|diff| <= 0.0001 * max(1, |R|)",0,True
+layer_b,sex_age_satterthwaite,p_value,1500,3.3119282517091175e-05,3.3119282517091175e-05,0.9999999999080463,"corr_min=0.999, atol=0.001, frac_max=0.01",0,True
+layer_a,sex_age_kenward_roger,p_value,1500,5.20490764965853e-06,5.20490764965853e-06,0.9999999999993738,"|diff| <= 0.0001 * max(1, |R|)",0,True
+layer_b,sex_age_kenward_roger,p_value,1500,3.413898500187473e-05,3.413898500187473e-05,0.9999999999073313,"corr_min=0.999, atol=0.001, frac_max=0.01",0,True
+layer_b,tissue_age_satterthwaite,lods,99529,0.0003090637811880015,6.119936171871748e-06,0.9999999999999982,"corr_min=0.999, atol=0.5, frac_max=0.02",0,True
+layer_a,tissue_age_kenward_roger,lods,15500,1.2069310884044171e-05,1.2204255614989279e-06,1.0,"|diff| <= 0.0001 * max(1, |R|)",0,True
+layer_b,tissue_age_kenward_roger,lods,15500,0.00027826967128419255,1.2614138600624511e-05,0.9999999999999978,"corr_min=0.999, atol=0.5, frac_max=0.02",0,True
+layer_a,sex_age_satterthwaite,lods,1500,0.0028624002121091507,3.562723551294236e-05,0.999999999998999,"|diff| <= 0.0001 * max(1, |R|)",0,True
+layer_b,sex_age_satterthwaite,lods,1500,0.0031810426704339534,9.934262839291289e-05,0.999999999994103,"corr_min=0.999, atol=0.5, frac_max=0.02",0,True
+layer_a,sex_age_kenward_roger,lods,1500,0.0027590202213332304,3.3814130783339086e-05,0.9999999999990443,"|diff| <= 0.0001 * max(1, |R|)",0,True
+layer_b,sex_age_kenward_roger,lods,1500,0.002968607388709188,9.319645334919871e-05,0.9999999999943096,"corr_min=0.999, atol=0.5, frac_max=0.02",0,True
+layer_a,tissue_age_satterthwaite,sigma,500,2.4632585193806733e-08,2.4632585193806733e-08,0.9999999999999997,"|diff| <= 0.0001 * max(1, |R|)",0,True
+layer_b,tissue_age_satterthwaite,sigma,8139,3.43734661956141e-07,3.43734661956141e-07,0.9999999999999987,"corr_min=0.999, atol=0.05, frac_max=0.02",0,True
+layer_a,tissue_age_kenward_roger,sigma,500,2.4632585193806733e-08,2.4632585193806733e-08,0.9999999999999997,"|diff| <= 0.0001 * max(1, |R|)",0,True
+layer_b,tissue_age_kenward_roger,sigma,500,3.43734661956141e-07,3.43734661956141e-07,0.9999999999999913,"corr_min=0.999, atol=0.05, frac_max=0.02",0,True
+layer_a,sex_age_satterthwaite,sigma,500,1.3763448148962354e-06,1.3763448148962354e-06,0.9999999999996985,"|diff| <= 0.0001 * max(1, |R|)",0,True
+layer_b,sex_age_satterthwaite,sigma,500,4.258658726774556e-06,4.258658726774556e-06,0.9999999999792889,"corr_min=0.999, atol=0.05, frac_max=0.02",0,True
+layer_a,sex_age_kenward_roger,sigma,500,1.3763448148962354e-06,1.3763448148962354e-06,0.9999999999996985,"|diff| <= 0.0001 * max(1, |R|)",0,True
+layer_b,sex_age_kenward_roger,sigma,500,4.258658726774556e-06,4.258658726774556e-06,0.9999999999792889,"corr_min=0.999, atol=0.05, frac_max=0.02",0,True
+layer_a,tissue_age_satterthwaite,rdf,500,2.0057306642229378e-06,1.8630709454789158e-08,0.9999999999999982,"|diff| <= 0.0001 * max(1, |R|)",0,True
+layer_b,tissue_age_satterthwaite,rdf,8139,0.00013092481640342157,1.1453797130274763e-06,0.9999999999999164,"corr_min=0.999, atol=0.5, frac_max=0.01",0,True
+layer_a,tissue_age_kenward_roger,rdf,500,2.0057306642229378e-06,1.8630709454789158e-08,0.9999999999999982,"|diff| <= 0.0001 * max(1, |R|)",0,True
+layer_b,tissue_age_kenward_roger,rdf,500,3.901257088045895e-06,4.0603704992711016e-08,0.9999999999999964,"corr_min=0.999, atol=0.5, frac_max=0.01",0,True
+layer_a,sex_age_satterthwaite,rdf,500,0.0010158379378850668,8.786744401434937e-06,0.9999999999212673,"|diff| <= 0.0001 * max(1, |R|)",0,True
+layer_b,sex_age_satterthwaite,rdf,500,0.0011088267142724817,1.0271044408018856e-05,0.9999999996665867,"corr_min=0.999, atol=0.5, frac_max=0.01",0,True
+layer_a,sex_age_kenward_roger,rdf,500,0.0010158379378850668,8.786744401434937e-06,0.9999999999212673,"|diff| <= 0.0001 * max(1, |R|)",0,True
+layer_b,sex_age_kenward_roger,rdf,500,0.0011088267142724817,1.0271044408018856e-05,0.9999999996665867,"corr_min=0.999, atol=0.5, frac_max=0.01",0,True
+layer_a,tissue_age_satterthwaite,s2_post,500,2.0073757989180763e-07,1.0704792896554238e-07,0.9999999999999993,"|diff| <= 0.0001 * max(1, |R|)",0,True
+layer_b,tissue_age_satterthwaite,s2_post,8139,4.333114125287807e-07,3.7182341844355093e-07,0.9999999999999991,"corr_min=0.999, atol=0.01, frac_max=0.01",0,True
+layer_a,tissue_age_kenward_roger,s2_post,500,2.0073757989180763e-07,1.0704792896554238e-07,0.9999999999999993,"|diff| <= 0.0001 * max(1, |R|)",0,True
+layer_b,tissue_age_kenward_roger,s2_post,500,3.8446248085133305e-07,3.8446248085133305e-07,0.9999999999999932,"corr_min=0.999, atol=0.01, frac_max=0.01",0,True
+layer_a,sex_age_satterthwaite,s2_post,500,1.5235140873315345e-06,1.3401683411906617e-06,0.9999999999997866,"|diff| <= 0.0001 * max(1, |R|)",0,True
+layer_b,sex_age_satterthwaite,s2_post,500,8.894889795829641e-06,5.101883774227822e-06,0.9999999999832757,"corr_min=0.999, atol=0.01, frac_max=0.01",0,True
+layer_a,sex_age_kenward_roger,s2_post,500,1.5235140873315345e-06,1.3401683411906617e-06,0.9999999999997866,"|diff| <= 0.0001 * max(1, |R|)",0,True
+layer_b,sex_age_kenward_roger,s2_post,500,8.894889795829641e-06,5.101883774227822e-06,0.9999999999832757,"corr_min=0.999, atol=0.01, frac_max=0.01",0,True
+layer_a,tissue_age_satterthwaite,theta_donor_id,499,8.431291993460377e-07,2.4021129475815414e-07,0.9999999999999943,"|diff| <= 0.0001 * max(1, |R|)",0,True
+layer_b,tissue_age_satterthwaite,theta_donor_id,8054,5.5121601804722364e-06,5.5121601804722364e-06,0.9999999999999815,"corr_min=0.999, atol=0.01, frac_max=0.02",0,True
+layer_a,tissue_age_kenward_roger,theta_donor_id,499,8.431291993460377e-07,2.4021129475815414e-07,0.9999999999999943,"|diff| <= 0.0001 * max(1, |R|)",0,True
+layer_b,tissue_age_kenward_roger,theta_donor_id,499,6.78629306971601e-07,2.0894536623128346e-07,0.999999999999995,"corr_min=0.999, atol=0.01, frac_max=0.02",0,True
+layer_a,sex_age_satterthwaite,theta_donor_id,466,1.3577018585397838e-05,1.2341870971340903e-05,0.9999999999917728,"|diff| <= 0.0001 * max(1, |R|)",0,True
+layer_a,sex_age_satterthwaite,theta_tissue_abbrev,466,5.780977546795962e-05,5.780977546795962e-05,0.9999999999108794,"|diff| <= 0.0001 * max(1, |R|)",0,True
+layer_b,sex_age_satterthwaite,theta_donor_id,466,3.453206416416388e-05,3.453206416416388e-05,0.9999999999330198,"corr_min=0.999, atol=0.01, frac_max=0.02",0,True
+layer_b,sex_age_satterthwaite,theta_tissue_abbrev,466,6.933200917851046e-05,6.933200917851046e-05,0.999999999755648,"corr_min=0.999, atol=0.01, frac_max=0.02",0,True
+layer_a,sex_age_kenward_roger,theta_donor_id,466,1.3577018585397838e-05,1.2341870971340903e-05,0.9999999999917728,"|diff| <= 0.0001 * max(1, |R|)",0,True
+layer_a,sex_age_kenward_roger,theta_tissue_abbrev,466,5.780977546795962e-05,5.780977546795962e-05,0.9999999999108794,"|diff| <= 0.0001 * max(1, |R|)",0,True
+layer_b,sex_age_kenward_roger,theta_donor_id,466,3.453206416416388e-05,3.453206416416388e-05,0.9999999999330198,"corr_min=0.999, atol=0.01, frac_max=0.02",0,True
+layer_b,sex_age_kenward_roger,theta_tissue_abbrev,466,6.933200917851046e-05,6.933200917851046e-05,0.999999999755648,"corr_min=0.999, atol=0.01, frac_max=0.02",0,True
+layer_a,tissue_age_satterthwaite,s2_prior,1,4.4972596771608586e-08,4.4972596771608586e-08,,"|diff| <= 0.0001 * max(1, |R|)",0,True
+layer_b,tissue_age_satterthwaite,s2_prior,1,7.388052646051246e-08,7.388052646051246e-08,,rtol=0.005,0,True
+layer_a,tissue_age_kenward_roger,s2_prior,1,4.4972596771608586e-08,4.4972596771608586e-08,,"|diff| <= 0.0001 * max(1, |R|)",0,True
+layer_b,tissue_age_kenward_roger,s2_prior,1,4.339064663128056e-08,4.339064663128056e-08,,rtol=0.005,0,True
+layer_a,sex_age_satterthwaite,s2_prior,1,2.9495653378064368e-08,2.9495653378064368e-08,,"|diff| <= 0.0001 * max(1, |R|)",0,True
+layer_b,sex_age_satterthwaite,s2_prior,1,1.416592247949211e-07,1.416592247949211e-07,,rtol=0.005,0,True
+layer_a,sex_age_kenward_roger,s2_prior,1,2.9495653378064368e-08,2.9495653378064368e-08,,"|diff| <= 0.0001 * max(1, |R|)",0,True
+layer_b,sex_age_kenward_roger,s2_prior,1,1.416592247949211e-07,1.416592247949211e-07,,rtol=0.005,0,True
+layer_a,tissue_age_satterthwaite,df_prior,1,7.712857406083629e-06,1.6032845731433362e-06,,"|diff| <= 0.0001 * max(1, |R|)",0,True
+layer_b,tissue_age_satterthwaite,df_prior,1,1.3428026631068235e-05,2.7026263376150026e-06,,rtol=0.005,0,True
+layer_a,tissue_age_kenward_roger,df_prior,1,7.712857406083629e-06,1.6032845731433362e-06,,"|diff| <= 0.0001 * max(1, |R|)",0,True
+layer_b,tissue_age_kenward_roger,df_prior,1,7.627572786716996e-06,1.5855563166285624e-06,,rtol=0.005,0,True
+layer_a,sex_age_satterthwaite,df_prior,1,5.836297406247581e-06,1.2270882080968452e-06,,"|diff| <= 0.0001 * max(1, |R|)",0,True
+layer_b,sex_age_satterthwaite,df_prior,1,5.378053266902327e-05,1.1307418534340213e-05,,rtol=0.005,0,True
+layer_a,sex_age_kenward_roger,df_prior,1,5.836297406247581e-06,1.2270882080968452e-06,,"|diff| <= 0.0001 * max(1, |R|)",0,True
+layer_b,sex_age_kenward_roger,df_prior,1,5.378053266902327e-05,1.1307418534340213e-05,,rtol=0.005,0,True
+layer_a,sex_age_satterthwaite,residuals,67500,1.4265623911491332e-05,1.3960847618371686e-05,0.9999999999993627,"|diff| <= 0.0001 * max(1, |R|)",0,True
+layer_b,sex_age_satterthwaite,residuals,67500,6.791077821910463e-05,6.614985236019777e-05,0.9999999999799258,"corr_min=0.999, atol=0.01, frac_max=0.01",0,True
+layer_b,inputs,norm_factors,135,3.1086244689504383e-15,2.3546302136173037e-15,0.9999999999999994,rtol=1e-05,0,True
+layer_b,inputs,lib_size,135,0.0,0.0,1.0,rtol=1e-05,0,True
+layer_b,inputs,log2cpm,67500,5.329070518200751e-15,1.3877787807814457e-15,0.9999999999999999,rtol=1e-06,0,True
+layer_b,weights_tissue_age,weights,67500,0.0001454091617603126,2.3743561351217825e-05,0.999999999999935,corr_min=0.99,0,True
+layer_b,weights_sex_age,weights,67500,0.0003045817572235876,8.891715495664695e-05,0.9999999999276972,corr_min=0.99,0,True

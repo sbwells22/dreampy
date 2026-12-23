@@ -1,0 +1,46 @@
+{
+  "dataset": "perez2022",
+  "config": "proposed",
+  "label": "proposed",
+  "restart": true,
+  "boundary_check": "step",
+  "theta_upper": null,
+  "weights_estimator": "ML",
+  "fit_estimator": "REML",
+  "compared_with_r": true,
+  "formula": "~ sle + (1 | donor_id) + (1 | Processing_Cohort)",
+  "n_jobs": -1,
+  "dreampy_version": "0.2.0",
+  "ref_dir": "/Users/sw2233/code/single-cell/projects/dreampy/validation/data/perez2022/r_ref",
+  "out_dir": "validation/data/perez2022/v0_2_1",
+  "timestamp": "2026-12-23T15:26:17",
+  "seconds": {
+    "preprocessing": 162.1,
+    "model_fitting": 263.9,
+    "total": 426.0
+  },
+  "per_assay_fitting_seconds": {
+    "B": 31.4,
+    "NK": 24.6,
+    "PB": 3.3,
+    "Prolif": 6.7,
+    "T4": 45.9,
+    "T8": 43.6,
+    "cDC": 16.2,
+    "cM": 47.8,
+    "ncM": 24.9,
+    "pDC": 4.1
+  },
+  "n_genes": {
+    "B": 6781,
+    "NK": 5437,
+    "PB": 1025,
+    "Prolif": 3302,
+    "T4": 8632,
+    "T8": 8013,
+    "cDC": 4253,
+    "cM": 8728,
+    "ncM": 5353,
+    "pDC": 2102
+  }
+}

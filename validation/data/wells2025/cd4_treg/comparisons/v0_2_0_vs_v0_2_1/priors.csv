@@ -1,0 +1,9 @@
+unit,s2_prior_a,s2_prior_b,df_prior_a,df_prior_b,same
+layer_a/sex_age_kenward_roger,,0.1218824793998002,,4.7562108462012365,False
+layer_a/sex_age_satterthwaite,,0.1218824793998002,,4.7562108462012365,False
+layer_a/tissue_age_kenward_roger,,0.1199345159786206,,4.810652562481055,False
+layer_a/tissue_age_satterthwaite,,0.1199345159786206,,4.810652562481055,False
+layer_b/sex_age_kenward_roger,,0.1218823672362287,,4.756162901965974,False
+layer_b/sex_age_satterthwaite,,0.1218823672362287,,4.756162901965974,False
+layer_b/tissue_age_kenward_roger,,0.1199345175605708,,4.810652647765674,False
+layer_b/tissue_age_satterthwaite,,0.1225782769501662,,4.968496811135072,False

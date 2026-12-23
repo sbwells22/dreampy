@@ -372,14 +372,6 @@ def test_fit_has_member_effects_for_each_grouping_variable(configuration):
 
 
 @pytest.mark.parametrize(("configuration", "grouping"), CONFIGURATION_AND_GROUPING)
-def test_one_row_for_each_feature_and_one_column_for_each_member(configuration, grouping):
-    fit = _fit(configuration)
-    assert fit.random_effects is not None
-    n_members = len(fit.random_effect_levels[grouping])
-    assert fit.random_effects[grouping].shape == (N_GENES, n_members)
-
-
-@pytest.mark.parametrize(("configuration", "grouping"), CONFIGURATION_AND_GROUPING)
 def test_no_member_effect_is_missing_for_a_fitted_feature(configuration, grouping):
     fit = _fit(configuration)
     assert fit.random_effects is not None

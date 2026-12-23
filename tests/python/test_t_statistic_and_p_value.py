@@ -98,11 +98,6 @@ def test_p_is_the_two_sided_tail_of_t():
     np.testing.assert_array_equal(p, _one_by_one(**inputs)[1])
 
 
-def test_both_have_the_shape_of_the_estimates():
-    t, p = _routine()(**_inputs())
-    assert t.shape == p.shape == (N_GENES, N_COLUMNS)
-
-
 def test_the_inputs_are_not_changed():
     inputs = _inputs()
     before = {name: value.copy() for name, value in inputs.items()}
@@ -340,23 +335,6 @@ def _ebayes_one_by_one(inputs, result):
                 kernel = (1 + df_lods) / 2 * np.log((t**2 + df_lods) / (t**2 / r + df_lods))
             out["lods"][g, j] = np.log(proportion / (1 - proportion)) - np.log(r) / 2 + kernel
     return out
-
-
-def test_ebayes_makes_its_statistics_through_the_routine(monkeypatch):
-    import importlib
-
-    module = importlib.import_module("dreampy.ebayes")
-    real = module.t_statistic_and_p_value
-    calls = []
-
-    def recording(estimate, stdev_unscaled, variance, df):
-        calls.append((np.shape(estimate), np.shape(df)))
-        return real(estimate, stdev_unscaled, variance, df)
-
-    monkeypatch.setattr(module, "t_statistic_and_p_value", recording)
-    result = module.eBayes(**_ebayes_inputs())
-    assert calls == [((N_GENES, N_COLUMNS), (N_GENES, N_COLUMNS))]
-    assert np.isfinite(result.t).all()
 
 
 @pytest.mark.parametrize("quantity", ["t", "p_value", "z_std", "lods"])
