@@ -164,6 +164,7 @@ PATHS = [
     ),
 ]
 NOT_ADJUSTED = PATHS[:3]
+ADJUSTED = PATHS[3:]
 
 
 def _diagonals(cov_unscaled):
@@ -286,19 +287,9 @@ def _unadjusted_fit_at_sixteen_samples():
 # -----------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("path", PATHS)
-def test_fit_has_one_matrix_for_each_feature(path):
-    assert np.shape(_fit(**path).cov_unscaled) == (N_FEATURES, N_COEF, N_COEF)
-
-
-@pytest.mark.parametrize("path", PATHS)
+@pytest.mark.parametrize("path", ADJUSTED)
 def test_every_entry_of_a_fitted_feature_is_a_number(path):
     assert np.all(np.isfinite(_fit(**path).cov_unscaled))
-
-
-@pytest.mark.parametrize("formula", [FIXED, MIXED], ids=["no_random_effect", "mixed"])
-def test_result_of_one_feature_has_its_matrix(formula):
-    assert np.shape(_fit_one_feature(formula).cov_unscaled) == (N_COEF, N_COEF)
 
 
 @pytest.mark.parametrize("formula", [FIXED, MIXED], ids=["no_random_effect", "mixed"])

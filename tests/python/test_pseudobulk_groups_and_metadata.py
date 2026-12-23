@@ -30,6 +30,11 @@ The rules pinned:
     give a warning, and the sums are truncated; integer and boolean input
     give none.
 
+    The groupby argument. It is a list of one name or more. A name that is
+    not a column of the cells' metadata raises ValueError, which names every
+    missing column, suggests a column whose name contains it or is contained
+    in it, case aside, and lists the columns there are.
+
     Two behaviours of 0.2.0 that look like faults are pinned as they are:
     a groupby column whose values differ but read the same as text (1 and
     "1") raises KeyError; and, under pandas below 3, a missing value in a
@@ -471,3 +476,73 @@ def test_a_matrix_of_zeros_gives_no_warning_and_zero_sums():
         pb = dp.aggregate_pseudobulk(ad, groupby=["ct", "d"])
 
     assert pb.X.nnz == 0
+
+
+# =============================================================================
+# The groupby argument
+# =============================================================================
+
+CELLS_FOR_GROUPBY = {"ct": ["T", "B"], "donor": ["d1", "d2"]}
+
+
+def _groupby_error(groupby, cells=CELLS_FOR_GROUPBY):
+    with pytest.raises(ValueError) as raised:
+        dp.aggregate_pseudobulk(make(cells), groupby=groupby)
+    return str(raised.value)
+
+
+def test_a_groupby_column_not_in_the_metadata_raises():
+    with pytest.raises(ValueError, match="'dnor'"):
+        dp.aggregate_pseudobulk(make(CELLS_FOR_GROUPBY), groupby=["ct", "dnor"])
+
+
+def test_the_error_names_the_argument():
+    assert "groupby" in _groupby_error(["ct", "dnor"])
+
+
+@pytest.mark.parametrize("missing", ["a1", "b2"])
+def test_every_missing_column_is_named(missing):
+    assert f"'{missing}'" in _groupby_error(["ct", "a1", "b2"])
+
+
+@pytest.mark.parametrize("column", ["ct", "donor"])
+def test_the_columns_there_are_are_listed(column):
+    message = _groupby_error(["ct", "dnor"])
+    assert "Available columns" in message
+    assert f"'{column}'" in message.split("Available columns")[1]
+
+
+@pytest.mark.parametrize(
+    "missing",
+    [
+        pytest.param("donor", id="contained_in_a_column"),
+        pytest.param("Donor", id="contained_in_a_column_case_aside"),
+        pytest.param("donor_id_x", id="containing_a_column"),
+    ],
+)
+def test_a_near_name_is_suggested(missing):
+    cells = {"ct": ["T", "B"], "donor_id": ["d1", "d2"]}
+    message = _groupby_error(["ct", missing], cells)
+    assert f"'{missing}' -> ['donor_id']" in message
+
+
+def test_without_a_near_name_there_is_no_suggestion():
+    assert "Did you mean" not in _groupby_error(["ct", "dnor"])
+
+
+@pytest.mark.parametrize(
+    "groupby",
+    [
+        pytest.param("ct", id="text"),
+        pytest.param(("ct", "donor"), id="tuple"),
+        pytest.param(None, id="none"),
+    ],
+)
+def test_groupby_that_is_not_a_list_raises_type_error(groupby):
+    with pytest.raises(TypeError, match="groupby"):
+        dp.aggregate_pseudobulk(make(CELLS_FOR_GROUPBY), groupby=groupby)
+
+
+def test_an_empty_groupby_raises():
+    with pytest.raises(ValueError, match="groupby cannot be an empty list"):
+        dp.aggregate_pseudobulk(make(CELLS_FOR_GROUPBY), groupby=[])

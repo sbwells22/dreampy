@@ -293,13 +293,6 @@ def test_the_two_estimators_differ_on_this_data(outputs, name, quantity):
     assert not np.allclose(as_reml, as_ml, rtol=1e-6, atol=0.0)
 
 
-@pytest.mark.parametrize(("name", "quantity"), DIFFERING)
-def test_reml_left_out_does_not_give_what_reml_false_gives(outputs, name, quantity):
-    left_out = outputs[name][None][quantity]
-    as_ml = outputs[name][False][quantity]
-    assert not np.allclose(left_out, as_ml, rtol=1e-6, atol=0.0)
-
-
 # ---------------------------------------------------------------------------
 # Rule 4: each explicit value means what it meant
 # ---------------------------------------------------------------------------

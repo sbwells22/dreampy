@@ -84,7 +84,7 @@ KIND_IDS = ["fixed", "mixed"]
 RTOL = 1e-10
 ERROR_TEXT = "singular matrix"
 
-RESERVED = ["cov_unscaled", "random_effects", "random_effect_variances"]
+RESERVED = ["random_effect_variances"]
 
 
 # -----------------------------------------------------------------------------

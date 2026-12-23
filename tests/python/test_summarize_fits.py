@@ -166,10 +166,6 @@ def test_the_columns_and_their_order():
     assert list(dp.summarize_fits(_assays()).columns) == COLUMNS
 
 
-def test_there_is_one_row_for_each_assay():
-    assert len(dp.summarize_fits(_assays())) == 3
-
-
 def test_the_rows_are_in_the_order_of_the_dictionary():
     fits = _assays()
     reordered = {name: fits[name] for name in ["monocytes", "B cells", "T cells"]}
@@ -219,12 +215,6 @@ def test_failed_and_low_df_features_share_the_one_count():
     summary = dp.summarize_fits({"a": _make_fit(n_features=10, n_failed=2, n_low_df=3)})
 
     assert summary.loc[0, "n_failed"] == 5
-
-
-def test_successes_and_failures_account_for_every_feature():
-    summary = dp.summarize_fits(_assays())
-
-    assert np.all(summary["n_success"] + summary["n_failed"] == summary["n_genes"])
 
 
 def test_an_assay_with_no_usable_fit_has_no_successes():

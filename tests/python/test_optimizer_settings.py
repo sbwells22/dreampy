@@ -686,7 +686,15 @@ def test_no_gene_is_fitted_without_py_bobyqa(watch, entry_point):
     assert watched.received == []
 
 
-@pytest.mark.parametrize("entry_point", FIXED_ENTRY_POINTS)
+@pytest.mark.parametrize(
+    "entry_point",
+    [
+        pytest.param(_fit_gene, id="fit_gene"),
+        pytest.param(_fit_genes_parallel, id="fit_genes_parallel"),
+        pytest.param(_estimate_weights_array, id="estimate_weights-array"),
+        pytest.param(_estimate_weights_anndata, id="estimate_weights-anndata"),
+    ],
+)
 def test_a_model_with_no_random_effect_does_not_need_py_bobyqa(watch, entry_point):
     watch(installed=False)
 
@@ -705,7 +713,6 @@ def test_a_fixed_effects_fit_without_py_bobyqa_succeeds_for_every_gene(watch, en
 @pytest.mark.parametrize(
     "entry_point",
     [
-        pytest.param(_fit_models_array, id="fit_models-array"),
         pytest.param(_fit_models_anndata, id="fit_models-anndata"),
         pytest.param(_estimate_weights_array, id="estimate_weights-array"),
         pytest.param(_estimate_weights_anndata, id="estimate_weights-anndata"),

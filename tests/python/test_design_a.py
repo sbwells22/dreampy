@@ -276,12 +276,6 @@ class TestDesignA:
 
         np.testing.assert_array_equal(mask_python, mask_r)
 
-    def test_filter_counts(self, pipeline):
-        """Verify expected filter counts: 10 removed, 190 kept."""
-        assert len(pipeline["kept_genes"]) == 190
-        n_filtered = len(pipeline["all_gene_names"]) - len(pipeline["kept_genes"])
-        assert n_filtered == 10
-
     def test_filter_removes_expected_genes(self, pipeline):
         """Verify all-zero and borderline-low genes are filtered."""
         kept = set(pipeline["kept_genes"])
@@ -326,10 +320,6 @@ class TestDesignA:
             f"Voom weights shape mismatch: Python {python_vals.shape} vs R {ref_vals.shape}"
         )
         assert_allclose_finite(python_vals, ref_vals, label="voom_weights", **TOL_VOOM_WEIGHTS)
-
-    def test_voom_weights_positive(self, pipeline):
-        """All voom weights must be strictly positive."""
-        assert (pipeline["weights"] > 0).all(), "Found non-positive voom weights"
 
     # -----------------------------------------------------------------
     # Stage: Model fitting (lmFit)

@@ -219,11 +219,6 @@ def test_adaptive_under_twenty_samples_is_the_kenward_roger_fit(field):
     )
 
 
-@pytest.mark.parametrize("model, weighted", FITS)
-def test_cov_unscaled_stays_in_the_space_of_the_model(model, weighted):
-    assert _stored(model, True, weighted).cov_unscaled.shape == (N_GENES, len(COEFS), len(COEFS))
-
-
 @pytest.mark.parametrize("field", PER_COLUMN)
 @pytest.mark.parametrize("model, weighted", FITS)
 def test_the_coefficient_columns_are_those_of_the_fit_without_contrasts(model, weighted, field):

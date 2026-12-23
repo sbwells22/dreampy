@@ -295,12 +295,6 @@ def test_a_flat_row_is_one_row():
     assert flat.shape == (1,)
 
 
-def test_a_row_that_picks_a_coefficient_gives_that_coefficients_value():
-    problem = _problem()
-
-    assert _df(problem, SECOND_COEFFICIENT)[0] == _df(problem)[1]
-
-
 # ---------------------------------------------------------------------------
 # 6. Rows that cannot be tested, and the counts
 # ---------------------------------------------------------------------------

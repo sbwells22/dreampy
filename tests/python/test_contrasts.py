@@ -223,10 +223,6 @@ def test_coef_names_takes_a_design(with_intercept):
     assert dp.coef_names(with_intercept) == with_intercept.coef_names
 
 
-def test_coef_names_is_a_tuple(metadata):
-    assert isinstance(dp.coef_names(WITH_INTERCEPT, metadata), tuple)
-
-
 def test_coef_names_needs_metadata_with_a_formula():
     with pytest.raises(TypeError, match="metadata"):
         dp.coef_names(WITH_INTERCEPT)

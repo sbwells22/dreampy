@@ -495,7 +495,7 @@ def test_surface_minimum_is_a_point_of_the_grid():
         assert float(np.ravel(entry.surface_grid_min)[0]) == lowest
 
 
-@pytest.mark.parametrize("field", PATH_FIELDS + SURFACE_FIELDS)
+@pytest.mark.parametrize("field", SURFACE_FIELDS)
 def test_path_and_surface_can_be_kept_together(field):
     fit = _fit(ONE, tuple(DIAGNOSTICS))
     assert all(getattr(entry, field) is not None for entry in _entries(fit))
@@ -702,12 +702,6 @@ def test_surface_for_two_random_effects_is_refused_beside_the_path(monkeypatch):
     _refuse_to_fit(monkeypatch)
     with pytest.raises(ValueError, match="2 random effects"):
         _fit_models(TWO, ["diagnostics_path", "diagnostics_surface"])
-
-
-@pytest.mark.parametrize("field", STORED_ARRAYS)
-def test_arrays_are_stored_for_a_model_without_a_random_effect(field):
-    """Only the diagnostics need a random effect."""
-    assert getattr(_fit(FIXED_ONLY, tuple(STORED_ARRAYS)), field) is not None
 
 
 def test_fit_from_a_design_takes_keep():

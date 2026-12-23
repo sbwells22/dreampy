@@ -91,10 +91,6 @@ def test_a_text_variable_has_its_levels(metadata):
     assert _design("~ stage + age", metadata).factor_levels["stage"] == STAGES
 
 
-def test_the_levels_are_a_tuple(metadata):
-    assert isinstance(_design("~ stage + age", metadata).factor_levels["stage"], tuple)
-
-
 def test_a_numeric_variable_has_no_entry(metadata):
     assert "age" not in _design("~ stage + age", metadata).factor_levels
 

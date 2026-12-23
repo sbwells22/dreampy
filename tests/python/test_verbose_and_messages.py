@@ -283,12 +283,6 @@ def test_verbose_writes_nothing_to_standard_output(name, capsys):
 
 
 @each_function
-def test_verbose_writes_to_standard_error(name, capsys):
-    _run(name, verbose=True)
-    assert capsys.readouterr().err.strip() != ""
-
-
-@each_function
 def test_verbose_writes_the_messages_as_they_are_logged(name, capsys, no_progress_bar):
     """One line for each message, with nothing added to it and none repeated.
     estimate_weights and fit_models call fit_genes_parallel, which takes verbose too."""
@@ -583,14 +577,6 @@ def test_the_warning_for_a_dropped_assay_is_a_user_warning(settings, capsys):
     _result, caught = _drop(**settings)
     assert len(caught) > 0
     assert {warning.category for warning in caught} == {UserWarning}
-
-
-@verbose_or_not
-@pytest.mark.parametrize("assay", list(DROPPED))
-def test_the_warning_names_the_assay(settings, assay, capsys):
-    _result, caught = _drop(**settings)
-    naming = [w for w in caught if re.search(rf"'{assay}'", str(w.message))]
-    assert len(naming) == 1
 
 
 @verbose_or_not

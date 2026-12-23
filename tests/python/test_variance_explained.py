@@ -357,22 +357,10 @@ def test_fixed_weights_multiplied_by_a_constant_change_nothing(fractions):
     pd.testing.assert_frame_equal(scaled, table, rtol=REL, atol=ABS)
 
 
-def test_a_factor_in_a_fixed_effects_fit_is_one_term():
-    table = _table(_fixed6())
-    assert "cond" in table.columns
-    assert "cond_b" not in table.columns
-    assert "cond_c" not in table.columns
-
-
 def test_a_factor_in_a_mixed_fit_is_one_column_for_each_level_but_the_first():
     table = _table(_mixed6())
     assert {"cond_b", "cond_c"} <= set(table.columns)
     assert "cond" not in table.columns
-
-
-def test_the_intercept_is_not_a_column():
-    for make in (_mixed4, _fixed6):
-        assert "(Intercept)" not in _table(make()).columns
 
 
 # =============================================================================

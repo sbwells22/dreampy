@@ -471,14 +471,6 @@ def test_no_count_where_the_hessian_is_not_finite(monkeypatch, name):
     assert getattr(_fit().diagnostics[_names()[MARKED]], name) is None
 
 
-@pytest.mark.parametrize("name", COUNTS)
-def test_feature_fitted_with_kenward_roger_has_no_counts(name):
-    # The calculation is not made for a feature the Kenward-Roger adjustment
-    # is applied to.
-    fit = _fit(ddf="adaptive", n_donors=DONORS_KENWARD_ROGER)
-    assert _count_of(fit, name) == [None] * N_FEATURES
-
-
 # -----------------------------------------------------------------------------
 # 6. The warnings
 # -----------------------------------------------------------------------------

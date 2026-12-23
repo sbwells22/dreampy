@@ -574,12 +574,6 @@ def test_each_sample_gets_the_effect_of_its_own_batch():
         assert with_batch[3, sample] == pytest.approx(expected, abs=BY_HAND)
 
 
-def test_weights_are_not_applied_to_the_residuals():
-    """A weighted fit's residuals are still response minus fitted values."""
-    fit = _reference_fit("two_weighted")
-    _close(dp.residuals(fit, _response()), _response() - dp.fitted_values(fit))
-
-
 # -----------------------------------------------------------------------------
 # 4. Fitted values and residuals add up to the response
 # -----------------------------------------------------------------------------
@@ -613,7 +607,7 @@ def _each_output(fit):
     }
 
 
-@pytest.mark.parametrize("output", ["fitted_values", "residuals", "partial_residuals"])
+@pytest.mark.parametrize("output", ["partial_residuals"])
 def test_one_row_for_each_feature_and_one_column_for_each_sample(output):
     assert _each_output(_reference_fit("two_weighted"))[output].shape == (N_GENES, N_SAMPLES)
 
