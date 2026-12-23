@@ -49,7 +49,7 @@ INPUT_H5AD = str(REPO_ROOT / "validation/data/perez2022/perez2022_filtered.h5ad"
 REF_DIR = Path(
     os.environ.get(
         "PEREZ2022_REF",
-        Path(__file__).parent.parent / "data" / "perez2022",
+        Path(__file__).parent.parent / "data" / "perez2022" / "v0_2_0",
     )
 )
 
