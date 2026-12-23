@@ -85,7 +85,7 @@ Types:
     FitStatus                Per-gene fit status codes
 """
 
-__version__ = "0.2.0"
+__version__ = "0.2.1"
 
 from .contrasts import ContrastWarning, coef_names, make_contrasts
 from .de_types import DEFit, FeatureFit, FitStatus

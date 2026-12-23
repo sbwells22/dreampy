@@ -11,6 +11,14 @@ API.
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-23
+
+A patch release. It adds `variance_explained` and changes no reported
+result: every reported value of the two validation datasets, and of the
+comparison of one assay with dreamlet in `validation/data/wells2025/cd4_treg/`,
+is identical to 0.2.0's. Nothing a script written for 0.2.0 relies on is
+removed or renamed.
+
 ### Added
 
 - **`variance_explained(fit, fractions=True)`**, the variance-explained table
@@ -34,6 +42,22 @@ API.
     already made and from a second fit made as variancePartition makes it.
 - **The `tutorial` extra,** `pip install ".[tutorial]"`: matplotlib, with
   which the tutorial notebooks plot.
+- Tests of `variance_explained` against variancePartition 1.40.2's
+  `fitExtractVarPartModel`, in six runs: a mixed model by REML and by ML and
+  a fixed-effects model, each unweighted and weighted. The reference values
+  are made by `tests/R/generate_variance_explained_refs.R` in
+  `envs/r_reference_0_2_0.yml` and are in `tests/data/variance_explained/`.
+- A simulation of the table fitted by REML and by ML,
+  `validation/python/simulate_reml_variance_fractions.py`, with its report in
+  `validation/README.md` ("REML and ML in the variance-explained table").
+- Scripts that trace the difference of the precision weights from R's in the
+  Perez 2022 dataset: `validation/python/export_perez2022_weight_inputs.py`,
+  `validation/R/voom_trend_perez2022.R` and the `probe_perez2022_*.py`
+  scripts. `validation/README.md` gives what they found.
+- `validation/python/compare_runs.py` compares two runs of the cd4_treg
+  comparison, as it compares two runs of a dataset. `validate_cd4_treg.py`
+  also writes the prior of each run, a `run_info.json`, and the weights and
+  residuals of the genes of the subset.
 
 ### Changed
 
@@ -61,6 +85,23 @@ API.
   not check an integer or boolean matrix for values that are not whole
   numbers, which it cannot hold. Its result is unchanged: the samples, their
   names and order, the metadata with its dtypes, and the counts.
+- **The validation scripts refuse to write into the stored outputs of a
+  release.** `validate_wells2025.py`, `validate_perez2022.py` and
+  `validate_cd4_treg.py` stop before writing when the output folder, or a
+  folder above it within the dataset's data folder, is named for a release
+  (`v0_2_0`) and already holds files. `WELLS2025_OVERWRITE=1`,
+  `PEREZ2022_OVERWRITE=1` or `CD4_TREG_OVERWRITE=1` allows it. An empty
+  output or reference variable (`WELLS2025_OUT`, `PEREZ2022_REF` and the
+  like) is taken as unset.
+- `validate_cd4_treg.py` writes by default to the folder of the installed
+  version, `v0_2_1` for 0.2.1, and refuses a version that is not three
+  numbers.
+- `compare_runs.py` takes each run's time from its own `run_info.json`. It
+  read every timing file of the run's configuration, so two runs of one
+  configuration were reported with the same times.
+- The code and notebook of the paper's figures, `utils/`, `plotting/`,
+  `figures/` and `notebooks/figures.ipynb`, are under `paper/`. The notebook
+  reads a named validation run of each dataset.
 
 ## [0.2.0] - 2026-12-19
 
@@ -1032,7 +1073,8 @@ problem into an error. Read "Behaviour changes" before upgrading.
 
 Initial release.
 
-[Unreleased]: https://github.com/sbwells22/dreampy/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/sbwells22/dreampy/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/sbwells22/dreampy/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/sbwells22/dreampy/compare/v0.1.2...v0.2.0
 [0.1.2]: https://github.com/sbwells22/dreampy/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/sbwells22/dreampy/compare/v0.1.0...v0.1.1

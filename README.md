@@ -102,7 +102,7 @@ pip install ".[tutorial]"
 
 ## What to know when fitting
 
-These notes describe dreampy 0.2.0.
+These notes describe dreampy 0.2.1.
 
 **Formulas**
 
